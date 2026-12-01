@@ -75,7 +75,7 @@ window.startCodecProbe=async()=>{
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--exe',type=Path,default=ROOT/'build/sol091/apps/desktop/Release/sol.exe')
+    parser.add_argument('--exe',type=Path,default=Path(os.environ.get('RED_BROWSER_TEST_EXE',ROOT/'build/Release/apps/desktop/Release/sol.exe')))
     parser.add_argument('--source',type=Path,default=SOURCE)
     args=parser.parse_args();os.environ['RED_BROWSER_TEST_EXE']=str(args.exe.resolve(strict=True))
     fixtures={k:(args.source/name).read_bytes() for k,name in {'video':'bear-640x360-v_frag-cenc.mp4','audio':'bear-640x360-a_frag-cenc.mp4'}.items()}

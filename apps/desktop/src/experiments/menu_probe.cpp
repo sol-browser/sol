@@ -598,7 +598,9 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
           [...document.querySelectorAll('[data-subsection]')].map(row => row.dataset.subsection).join(',') === 'general,startup,downloads,links';
         const little = document.querySelector('#little-sol-heading')?.closest('section');
         const rows = [...little.querySelectorAll('.settings-option-row')];
-        const littleRows = rows.length === 3 && rows.every((row, i) => !!row.querySelector('[role="switch"]') &&
+        // The shortcut (with help text) and the notification-area click (none); links
+        // left Little Sol for link routing in 0.10.0.
+        const littleRows = rows.length === 2 && rows.every((row, i) => !!row.querySelector('[role="switch"]') &&
           (i === 1 ? !row.querySelector('p') : !!row.querySelector('p'))) && !hasOverflow();
         await go('#little-sol-heading + button');
         const shortcutLink = !!document.querySelector('.settings-shortcut-row');

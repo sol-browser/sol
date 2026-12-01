@@ -63,6 +63,7 @@ def main():
         'http_pdf_opens_in_viewer': 1 in viewer,
         'typed_local_pdf_accepted': any(d['code'] == 0 for d in details('protocols_file_navigate')),
         'local_pdf_opens_in_viewer': 2 in viewer,
+        'local_pdf_has_tab_icon': any(r['event'] == 'protocols_local_pdf_icon' for r in rows),
         'website_cannot_open_local_file': bool(after_file) and after_file[0]['url'] == start,
         'app_link_reaches_chrome_handler': any(d['scheme'] == 'red-probe-app' and d['allowed'] for d in external),
         'app_link_keeps_page': bool(after_external) and after_external[0]['url'] == start,

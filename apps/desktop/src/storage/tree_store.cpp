@@ -7,6 +7,9 @@
 #include <chrono>
 #include <map>
 #include <set>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <sqlite3.h>
 #include "integrations/providers.h"
 #include "trust_policy.h"
@@ -16,6 +19,22 @@
 namespace red {
 namespace {
 constexpr int kApplicationId = 0x52454442;
+using StoreClock = std::chrono::steady_clock;
+class StoreTimer {
+ public:
+  explicit StoreTimer(double* target) : target_(target) {
+    if (target_) started_ = StoreClock::now();
+  }
+  ~StoreTimer() { Stop(); }
+  void Stop() {
+    if (!target_) return;
+    *target_ = std::chrono::duration<double, std::milli>(StoreClock::now() - started_).count();
+    target_ = nullptr;
+  }
+ private:
+  double* target_;
+  StoreClock::time_point started_;
+};
 TreeResult Error(int code, const char* message) { TreeResult r; r.code = code; r.error = message; return r; }
 class Statement {
  public:
@@ -323,6 +342,10 @@ std::string BrowsingProfileId(const TreeSnapshot& tree, const std::string& id) {
 }
 TreeStore::~TreeStore() { if (db_) sqlite3_close(db_); }
 bool TreeStore::ValidateSnapshot(const TreeSnapshot& snapshot) { return Valid(snapshot); }
+bool CanSelectInSpace(const TreeSnapshot& tree, const TreeNode& node, const Space& space) {
+  return !node.folder && !node.archived &&
+      (node.favorite ? node.profile == space.profile : SpaceOf(tree, node) == space.id);
+}
 bool TreeStore::Exec(const char* sql) { return sqlite3_exec(db_, sql, nullptr, nullptr, nullptr) == SQLITE_OK; }
 TreeResult TreeStore::Open(const std::filesystem::path& path) {
   if (db_) return Error(500, "Store already open");
@@ -485,7 +508,8 @@ TreeResult TreeStore::Open(const std::filesystem::path& path) {
     return Error(500, "Workspace integrity check failed");
   return Read();
 }
-TreeResult TreeStore::Load() {
+TreeResult TreeStore::Load(TreeApplyTiming* timing) {
+  StoreTimer read(timing ? &timing->read_ms : nullptr);
   TreeResult result;
   result.snapshot.profiles.clear();
   Statement profiles(db_, "SELECT id,name FROM browsing_profiles ORDER BY id");
@@ -554,6 +578,8 @@ TreeResult TreeStore::Load() {
     split.group.layout = *layout;
     (split.archived ? result.snapshot.archived_splits : result.snapshot.splits).push_back(std::move(split.group));
   }
+  read.Stop();
+  StoreTimer validation(timing ? &timing->load_validation_ms : nullptr);
   if (!Valid(result.snapshot)) return Error(500, "Invalid workspace tree");
   return result;
 }
@@ -563,14 +589,28 @@ TreeResult TreeStore::Read() {
   if (!result || !Exec("COMMIT")) { Exec("ROLLBACK"); if (result) return Error(500, "Workspace read failed"); }
   return result;
 }
-TreeResult TreeStore::Apply(const TreeCommand& command, const TreeSnapshot* window) {
+TreeResult TreeStore::Apply(const TreeCommand& command, const TreeSnapshot* window, TreeApplyTiming* timing,
+                            bool presented_selection) {
+  StoreTimer begin(timing ? &timing->begin_ms : nullptr);
   if (!db_ || !Exec("BEGIN IMMEDIATE")) return Error(503, "Workspace database busy");
+  begin.Stop();
   auto rollback = [&](int code, const char* message) { Exec("ROLLBACK"); return Error(code, message); };
-  auto result = Load();
+  auto result = Load(timing);
   if (!result) return rollback(result.code, result.error.c_str());
-  if (command.expected_revision != result.snapshot.revision) return rollback(409, "Workspace changed; refresh and retry");
-  const auto before = result.snapshot;
+  StoreTimer change(timing ? &timing->change_ms : nullptr);
   auto& tree = result.snapshot;
+  const bool revision_changed = command.expected_revision != tree.revision;
+  if (revision_changed) {
+    if (!presented_selection || !window || command.action != TreeAction::Activate)
+      return rollback(409, "Workspace changed; refresh and retry");
+    const auto* shown_space = window->ActiveSpace();
+    const auto* current_space = FindSpace(tree, window->active_space);
+    const auto* target = FindConst(tree, command.id);
+    if (!shown_space || !current_space || shown_space->profile != current_space->profile || !target ||
+        (!command.space.empty() && command.space != current_space->id) || !CanSelectInSpace(tree, *target, *current_space))
+      return rollback(409, "Workspace changed; refresh and retry");
+  }
+  const auto before = tree;
   const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
   if (command.action == TreeAction::AutoArchive) {
     std::vector<std::string> ids{command.id};
@@ -587,8 +627,11 @@ TreeResult TreeStore::Apply(const TreeCommand& command, const TreeSnapshot* wind
       if (tree.active_id==id) tree.active_id.clear();
       for (auto& space:tree.spaces) if (space.active_id==id) space.active_id.clear();
     }
+    change.Stop();
+    StoreTimer validation(timing ? &timing->validation_ms : nullptr);
     if (!Valid(tree)) return rollback(400,"Invalid automatic archive");
-    return Save(std::move(result),before);
+    validation.Stop();
+    return Save(std::move(result), before, timing);
   }
   // The persistent tree is shared; selections belong to the command's window.
   // Validate the projection against current nodes before applying a mutation.
@@ -597,7 +640,7 @@ TreeResult TreeStore::Apply(const TreeCommand& command, const TreeSnapshot* wind
     tree.active_id = window->active_id;
     if (const auto* active = FindConst(tree, tree.active_id); !active || active->folder || active->archived ||
         (!SpaceOf(tree, *active).empty() && SpaceOf(tree, *active) != tree.active_space)) tree.active_id.clear();
-    for (auto& space : tree.spaces) for (const auto& saved : window->spaces)
+    if (!revision_changed) for (auto& space : tree.spaces) for (const auto& saved : window->spaces)
       if (space.id == saved.id) space.active_id = saved.active_id;
   }
   auto node = Find(tree, command.id);
@@ -1007,10 +1050,16 @@ TreeResult TreeStore::Apply(const TreeCommand& command, const TreeSnapshot* wind
     return std::any_of(split.pages.begin(),split.pages.end(),[&](const auto& id) { const auto* page = FindConst(tree,id); return !page || !page->archived; });
   });
   if (auto* space = FindSpace(tree, tree.active_space); space && !tree.active_id.empty()) space->active_id = tree.active_id;
+  change.Stop();
+  StoreTimer validation(timing ? &timing->validation_ms : nullptr);
   if (!Valid(tree)) return rollback(400, "Tree limits or invariants violated (10000 nodes, 64 levels)");
-  return Save(std::move(result), before);
+  validation.Stop();
+  // Selection updates recovery metadata, while the structural revision is
+  // shared by windows and used to validate tree edits.
+  return Save(std::move(result), before, timing, command.action != TreeAction::Activate);
 }
-TreeResult TreeStore::Save(TreeResult result, const TreeSnapshot& before) {
+TreeResult TreeStore::Save(TreeResult result, const TreeSnapshot& before, TreeApplyTiming* timing, bool advance_revision) {
+  StoreTimer write_timer(timing ? &timing->write_ms : nullptr);
   auto& tree = result.snapshot;
   auto rollback = [&](int code, const char* message) { Exec("ROLLBACK"); return Error(code, message); };
   if (tree.profiles != before.profiles) {
@@ -1041,12 +1090,27 @@ TreeResult TreeStore::Save(TreeResult result, const TreeSnapshot& before) {
       "ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,title=excluded.title,url=excluded.url,position=excluded.position,pinned=excluded.pinned,expanded=excluded.expanded,favorite=excluded.favorite,archived=excluded.archived,page_title=excluded.page_title,custom_title=excluded.custom_title,archived_at=excluded.archived_at,space_id=excluded.space_id,last_active_at=excluded.last_active_at,profile_id=excluded.profile_id,x_badge_hidden=excluded.x_badge_hidden,closed_at=excluded.closed_at,icon=excluded.icon");
   Statement erase(db_, "DELETE FROM nodes WHERE id=?");
   if (!write.value || !erase.value) return rollback(500, "Cannot prepare workspace update");
-  for (const auto& old : before.nodes) {
-    if (!Find(tree, old.id)) { erase.Text(1, old.id); if (sqlite3_step(erase.value) != SQLITE_DONE) return rollback(500, "Workspace delete failed"); sqlite3_reset(erase.value); }
+  // Selection and other metadata edits usually retain the node order. Use
+  // that order directly, and index structural changes by ID without copying IDs.
+  const bool same_order = before.nodes.size() == tree.nodes.size() &&
+      std::equal(before.nodes.begin(), before.nodes.end(), tree.nodes.begin(),
+                 [](const auto& old, const auto& now) { return old.id == now.id; });
+  std::unordered_map<std::string_view, const TreeNode*> previous_nodes;
+  if (!same_order) {
+    std::unordered_set<std::string_view> current_ids;
+    current_ids.reserve(tree.nodes.size());
+    for (const auto& node : tree.nodes) current_ids.emplace(node.id);
+    previous_nodes.reserve(before.nodes.size());
+    for (const auto& old : before.nodes) {
+      previous_nodes.emplace(old.id, &old);
+      if (!current_ids.contains(old.id)) { erase.Text(1, old.id); if (sqlite3_step(erase.value) != SQLITE_DONE) return rollback(500, "Workspace delete failed"); sqlite3_reset(erase.value); }
+    }
   }
-  for (const auto& n : tree.nodes) {
-    auto previous = std::find_if(before.nodes.begin(), before.nodes.end(), [&](const auto& old) { return old.id == n.id; });
-    if (previous != before.nodes.end() && *previous == n) continue;
+  for (size_t i = 0; i < tree.nodes.size(); ++i) {
+    const auto& n = tree.nodes[i];
+    const TreeNode* previous = same_order ? &before.nodes[i] : nullptr;
+    if (!same_order) if (const auto old = previous_nodes.find(n.id); old != previous_nodes.end()) previous = old->second;
+    if (previous && *previous == n) continue;
     write.Text(1, n.id); write.Text(2, n.parent); sqlite3_bind_int(write.value, 3, n.folder);
     write.Text(4, n.title); write.Text(5, n.url); sqlite3_bind_int(write.value, 6, n.position);
     sqlite3_bind_int(write.value, 7, n.pinned); sqlite3_bind_int(write.value, 8, n.expanded);
@@ -1079,11 +1143,16 @@ TreeResult TreeStore::Save(TreeResult result, const TreeSnapshot& before) {
       sqlite3_reset(put.value);
     }
   }
-  Statement state(db_, "UPDATE state SET revision=revision+1,active_id=NULLIF(?,''),active_space=? WHERE singleton=1");
+  Statement state(db_, "UPDATE state SET revision=revision+?,active_id=NULLIF(?,''),active_space=? WHERE singleton=1");
   if (!state.value) return rollback(500, "Cannot prepare workspace state");
-  state.Text(1, tree.active_id); state.Text(2, tree.active_space);
-  if (sqlite3_step(state.value) != SQLITE_DONE || !Exec("COMMIT")) return rollback(500, "Workspace commit failed");
-  ++tree.revision;
+  sqlite3_bind_int(state.value, 1, advance_revision ? 1 : 0);
+  state.Text(2, tree.active_id); state.Text(3, tree.active_space);
+  if (sqlite3_step(state.value) != SQLITE_DONE) return rollback(500, "Workspace commit failed");
+  write_timer.Stop();
+  StoreTimer commit(timing ? &timing->commit_ms : nullptr);
+  if (!Exec("COMMIT")) return rollback(500, "Workspace commit failed");
+  commit.Stop();
+  if (advance_revision) ++tree.revision;
   return result;
 }
 TreeResult TreeStore::Import(const TreeSnapshot& incoming, const std::filesystem::path& backup) {
@@ -1143,10 +1212,31 @@ TreeResult TreeStore::ApplySynced(const TreeSnapshot& next, std::int64_t expecte
   auto result = Load();
   if (!result) { Exec("ROLLBACK"); return result; }
   if (result.snapshot.revision != expected_revision) { Exec("ROLLBACK"); return Error(409, "Workspace changed; sync again"); }
-  const auto before = result.snapshot;
+  const auto before = std::move(result.snapshot);
   result.snapshot = next;
-  result.snapshot.revision = before.revision;
-  result.snapshot.sidebar_width = before.sidebar_width;
+  auto& tree = result.snapshot;
+  tree.revision = before.revision;
+  tree.sidebar_width = before.sidebar_width;
+  // A selection may have committed since Sync prepared this tree without changing its revision.
+  const auto keep_selection = [&](std::string& id, const Space& space) {
+    const auto* node = FindConst(tree, id);
+    if (!node || !CanSelectInSpace(tree, *node, space)) id.clear();
+  };
+  for (auto& space : tree.spaces) {
+    const auto old = std::find_if(before.spaces.begin(), before.spaces.end(), [&](const auto& s) { return s.id == space.id; });
+    if (old != before.spaces.end()) space.active_id = old->active_id;
+    keep_selection(space.active_id, space);
+    if (space.id == before.active_space) {
+      tree.active_space = space.id;
+      tree.active_id = before.active_id;
+      keep_selection(tree.active_id, space);
+    }
+  }
+  std::unordered_map<std::string_view, std::int64_t> activity;
+  activity.reserve(before.nodes.size());
+  for (const auto& node : before.nodes) activity.emplace(node.id, node.last_active_at);
+  for (auto& node : tree.nodes)
+    if (const auto old = activity.find(node.id); old != activity.end()) node.last_active_at = old->second;
   return Save(std::move(result), before);
 }
 TreeResult TreeStore::TouchTabs(const std::map<std::string,int64_t>& activity) {

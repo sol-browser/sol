@@ -24,6 +24,7 @@ struct DownloadRecord {
   std::string name, origin, state;  // state: complete | canceled | interrupted.
   std::filesystem::path path;       // Native only; never sent to the UI.
   int64_t received = 0, total = -1, finished_at = 0;
+  std::string url;  // The address the download started from (Retry, Copy download link); empty for Sol's own files.
 };
 // Browsing history and finished downloads in BrowserData/history.sqlite3.
 // Synchronous; the owner runs it on a worker thread. Our own record only:
@@ -66,7 +67,9 @@ class HistoryStore {
   std::optional<std::map<std::string, std::string>> ImportFavicons(std::map<std::string, std::string> icons, int64_t now);
   std::vector<std::pair<std::string, std::string>> Favicons(int limit);
  private:
+  bool OpenDatabase(const std::filesystem::path& path);
   bool Exec(const char* sql);
   sqlite3* db_ = nullptr;
+  bool search_index_ = false;
 };
 }  // namespace red

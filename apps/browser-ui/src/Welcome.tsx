@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import logoSvg from '../../../icons/sol-logo.svg?raw';
+import { validTheme, type Theme } from '../../../packages/browser-contracts/src';
 import { Icon } from './Icon';
 import { WindowCaptionIcon } from './WindowCaptionIcon';
 import { WelcomeImport } from './WelcomeImport';
+import { Choice, WelcomeCard } from './WelcomeCard';
+import { ThemePanel } from './Theme';
 import { createSky, type Sky } from './welcome-gl';
 import { useMessages } from './i18n';
-import { WELCOME_TIMELINE, easeInOut, exitAt, welcomeAt } from './welcome-timeline';
+import { WELCOME_TIMELINE, exitAt, welcomeAt } from './welcome-timeline';
 import { BANDS, loadSpectrum, type Spectrum } from './welcome-audio';
+import { WELCOME_STEPS, type WelcomeStep } from './welcome-model';
 import './welcome.css';
 
 // The thin logo (icons/sol-logo.svg): its viewBox frames the circle exactly.
@@ -15,12 +19,15 @@ const LOGO_PATH = /\sd="([^"]+)"/.exec(logoSvg)?.[1] ?? '';
 const LOGO_VIEW = /viewBox="([^"]+)"/.exec(logoSvg)?.[1] ?? '0 0 1 1';
 // Windows starts the track a moment after the welcome asks for it.
 const MUSIC_LATENCY = 0.08;
-// After the intro the hole shrinks to the top for the steps, over this long.
+// After the intro the night sky gives way to the colour field and the card, over this long.
 const STEP_MOVE = 1.1;
 
-type Step = 'intro' | 'import' | 'setup';
+type Step = 'intro' | WelcomeStep;
 type SearchEngine = 'google' | 'duckduckgo' | 'bing' | 'brave';
-type WelcomeState = { music: boolean; ready: boolean; searchEngine: SearchEngine; defaultBrowser: { isDefault?: boolean } };
+type WelcomeState = {
+  music: boolean; ready: boolean; searchEngine: SearchEngine; contentBlocker: boolean;
+  theme?: Theme; spaceId?: string; defaultBrowser: { isDefault?: boolean };
+};
 const ENGINES: { id: SearchEngine; name: string }[] = [
   { id: 'google', name: 'Google' }, { id: 'duckduckgo', name: 'DuckDuckGo' }, { id: 'bing', name: 'Bing' }, { id: 'brave', name: 'Brave Search' },
 ];
@@ -35,26 +42,23 @@ function welcomeQuery(command: Record<string, unknown>): Promise<string> {
 function parseState(raw: string): WelcomeState | null {
   try {
     const value = JSON.parse(raw);
-    if (typeof value?.music !== 'boolean' || typeof value?.ready !== 'boolean' || !ENGINES.some(e => e.id === value?.searchEngine)) return null;
-    return { music: value.music, ready: value.ready, searchEngine: value.searchEngine,
+    if (typeof value?.music !== 'boolean' || typeof value?.ready !== 'boolean' || !ENGINES.some(e => e.id === value?.searchEngine) ||
+        typeof value?.contentBlocker !== 'boolean') return null;
+    // The first space's theme comes once Sol's workspace is ready.
+    const themed = validTheme(value.theme) && typeof value.spaceId === 'string' && value.spaceId.length > 0;
+    return { music: value.music, ready: value.ready, searchEngine: value.searchEngine, contentBlocker: value.contentBlocker,
+      theme: themed ? value.theme : undefined, spaceId: themed ? value.spaceId : undefined,
       defaultBrowser: { isDefault: typeof value.defaultBrowser?.isDefault === 'boolean' ? value.defaultBrowser.isDefault : undefined } };
   } catch { return null; }
-}
-
-/** Where the ring sits: large in the middle for the intro, small at the top for the steps (CSS px). */
-function layout(width: number, height: number, steps: number) {
-  const intro = { x: width / 2, y: height * 0.4, radius: Math.min(Math.max(Math.min(width, height) * 0.19, 80), 230) };
-  const top = { x: width / 2, y: 92, radius: 40 };
-  const k = easeInOut(steps);
-  return { x: intro.x + (top.x - intro.x) * k, y: intro.y + (top.y - intro.y) * k, radius: intro.radius + (top.radius - intro.radius) * k };
 }
 
 /**
  * Sol's first-run window, before the browser: flying through the stars, a black
  * hole forms and light bends round it, Sol's logo appears in its photon ring,
- * "meet the internet, once more."; then importing from another browser and
- * making Sol the default; then the browser opens. About 15 s of intro, in time
- * with the welcome music when Sol has one.
+ * "meet the internet, once more."; then the setup, one card per step on a field
+ * of the chosen colour (import, colour, search, ad blocking, default browser);
+ * then the browser opens. About 15 s of intro, in time with the welcome music
+ * when Sol has one.
  */
 export function Welcome() {
   const t = useMessages();
@@ -66,7 +70,7 @@ export function Welcome() {
   const spectrum = useRef<Spectrum | null>(null);
   const words = useRef<(HTMLSpanElement | null)[]>([]);
   const button = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const clock = useRef(0);
   const stepAt = useRef<number | null>(null);   // when the intro handed over to the steps
   const leaving = useRef<number | null>(null);  // when the welcome started to close
@@ -75,6 +79,7 @@ export function Welcome() {
   const [muted, setMuted] = useState(false);
   const [ready, setReady] = useState(false);    // the intro's arrow can be used
   const [error, setError] = useState('');
+  const [makeDefault, setMakeDefault] = useState(true);
 
   useEffect(() => {
     void welcomeQuery({ method: 'welcome.state' }).then(raw => setState(parseState(raw))).catch(e => setError(String(e)));
@@ -83,6 +88,12 @@ export function Welcome() {
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, []);
+  // Sol's own startup can finish after the welcome opened: ask again until it is ready.
+  useEffect(() => {
+    if (!state || state.ready) return;
+    const timer = window.setTimeout(() => void welcomeQuery({ method: 'welcome.state' }).then(raw => setState(parseState(raw))).catch(() => undefined), 700);
+    return () => window.clearTimeout(timer);
+  }, [state]);
   const music = !!state?.music;
 
   useEffect(() => {
@@ -113,15 +124,19 @@ export function Welcome() {
       else heard.fill(0);
       for (let i = 0; i < BANDS; i++) bands[i] += (heard[i] - bands[i]) * (1 - Math.exp(-dt * (heard[i] > bands[i] ? 18 : 5)));
       const bass = (bands[0] + bands[1] + bands[2]) / 3;
-      const size = layout(element.clientWidth, element.clientHeight, steps);
-      sky?.draw({ time: t, stars: f.stars, hole: f.hole, smoke: f.smoke * (1 - 0.55 * f.outro) * (1 - 0.35 * steps), bass, exit: out?.sky ?? 0, ring: size });
+      const size = { x: element.clientWidth / 2, y: element.clientHeight * 0.4,
+        radius: Math.min(Math.max(Math.min(element.clientWidth, element.clientHeight) * 0.19, 80), 230) };
+      // The sky stops drawing once the colour field covers it.
+      if (steps < 1) sky?.draw({ time: t, stars: f.stars, hole: f.hole, smoke: f.smoke * (1 - 0.55 * f.outro), bass, exit: steps, ring: size });
       if (music && !silenced && t >= WELCOME_TIMELINE.music) { silenced = true; void welcomeQuery({ method: 'welcome.music', action: 'stop' }).catch(() => undefined); }
-      // Sol's logo in the photon ring, its glow breathing with the bass.
+      // Sol's logo in the photon ring, its glow breathing with the bass; it widens and goes with the sky.
       const mark = logo.current!;
+      const grow = 1 + steps * 0.35;
       mark.style.width = mark.style.height = `${size.radius * 2}px`;
       mark.style.left = `${size.x - size.radius}px`;
       mark.style.top = `${size.y - size.radius}px`;
-      mark.style.opacity = String(Math.max(f.logo, steps));
+      mark.style.transform = `scale(${grow})`;
+      mark.style.opacity = String(f.logo * (1 - Math.min(1, steps * 1.6)));
       mark.style.setProperty('--welcome-glow', `${(6 + 16 * bass * (1 - f.outro)).toFixed(1)}px`);
       element.style.setProperty('--welcome-text-top', `${size.y + size.radius + Math.round(size.radius * 0.55) + 24}px`);
       // The intro's words and arrow make way for the steps.
@@ -138,8 +153,15 @@ export function Welcome() {
         b.style.transform = `translateY(${(1 - f.button) * 10}px) scale(${0.92 + 0.08 * f.button})`;
         if (!enabled && f.button > 0.6 && stepAt.current === null) { enabled = true; setReady(true); b.focus({ preventScroll: true }); }
       }
-      const p = panel.current;
-      if (p) { const shown = Math.max(0, Math.min(1, (steps - 0.45) / 0.55)); p.style.opacity = String(shown); p.style.transform = `translateY(${(1 - shown) * 16}px)`; }
+      // The colour field rises like a dawn; the card follows.
+      const s = stage.current;
+      if (s) {
+        const field = Math.max(0, Math.min(1, steps / 0.8));
+        const card = Math.max(0, Math.min(1, (steps - 0.35) / 0.65));
+        const ease = 1 - Math.pow(1 - card, 3);
+        s.style.setProperty('--welcome-field-in', field.toFixed(3));
+        s.style.setProperty('--welcome-card-in', ease.toFixed(3));
+      }
       element.style.opacity = String(out?.opacity ?? 1);
       if (out?.done) { void welcomeQuery({ method: 'welcome.finish' }).catch(() => undefined); return; }
       frame = requestAnimationFrame(tick);
@@ -163,13 +185,63 @@ export function Welcome() {
     void welcomeQuery({ method: 'welcome.music', action: muted ? 'unmute' : 'mute' }).catch(() => undefined);
     setMuted(!muted);
   };
-  const setEngine = (engine: SearchEngine) =>
-    void welcomeQuery({ method: 'welcome.searchEngine', value: engine }).then(raw => setState(parseState(raw))).catch(e => setError(String(e)));
-  const makeDefault = () =>
-    void welcomeQuery({ method: 'welcome.makeDefault' }).then(raw => setState(parseState(raw))).catch(e => setError(String(e)));
+  const ask = (command: Record<string, unknown>) =>
+    void welcomeQuery(command).then(raw => { setError(''); setState(parseState(raw)); }).catch(e => setError(e instanceof Error ? e.message : String(e)));
+  const go = (next: WelcomeStep | 'finish') => { setError(''); if (next === 'finish') finish(); else setStep(next); };
+  const neighbour = (offset: number) => WELCOME_STEPS[WELCOME_STEPS.indexOf(step as WelcomeStep) + offset];
+  const index = WELCOME_STEPS.indexOf(step as WelcomeStep) + 1;
+  const back = index > 1 ? () => go(neighbour(-1)) : undefined;
+  const forward = () => go(neighbour(1) ?? 'finish');
+
+  // The colour step edits the first space's theme with Sol's own editor; the
+  // field behind the card is that theme's real background (welcome.css).
+  const starting = !state?.ready || !state.theme;
+
+  let card: ReactNode = null;
+  if (step === 'import') card = <WelcomeImport query={welcomeQuery} ready={!!state?.ready} index={index} onDone={forward} />;
+  else if (step === 'theme') card = <WelcomeCard index={index} title={t('welcome.theme.title')} detail={t('welcome.theme.detail')} back={back} next={forward} wide>
+    {state?.theme && state.spaceId ? <ThemePanel theme={state.theme} spaceId={state.spaceId} label={t('welcome.theme.title')}
+      command={async request => { const raw = await welcomeQuery(request as Record<string, unknown>); setState(parseState(raw) ?? state); }} /> : null}
+    {starting && <p className="welcome-note">{t('welcome.starting')}</p>}
+  </WelcomeCard>;
+  else if (step === 'search') card = <WelcomeCard index={index} title={t('welcome.search.title')} detail={t('welcome.searchDetail')} back={back} next={forward}>
+    <div className="welcome-options" role="radiogroup" aria-label={t('settings.site.engine')}>
+      {ENGINES.map(engine => <Choice key={engine.id} name={engine.id} checked={state?.searchEngine === engine.id}
+        onSelect={() => ask({ method: 'welcome.searchEngine', value: engine.id })}><strong>{engine.name}</strong></Choice>)}
+    </div>
+  </WelcomeCard>;
+  else if (step === 'blocker') card = <WelcomeCard index={index} title={t('welcome.blocker.title')} detail={t('welcome.blocker.detail')} back={back} next={forward}>
+    <div className="welcome-options welcome-options-wide" role="radiogroup" aria-label={t('settings.blocker.title')}>
+      <Choice name="yes" checked={!!state?.contentBlocker} onSelect={() => ask({ method: 'welcome.contentBlocker', value: true })}>
+        <strong>{t('welcome.yes')}</strong>{t('welcome.blocker.yes')}</Choice>
+      <Choice name="no" checked={state?.contentBlocker === false} onSelect={() => ask({ method: 'welcome.contentBlocker', value: false })}>
+        <strong>{t('welcome.no')}</strong>{t('welcome.blocker.no')}</Choice>
+    </div>
+  </WelcomeCard>;
+  else if (step === 'default') {
+    const already = !!state?.defaultBrowser.isDefault;
+    card = <WelcomeCard index={index} title={t('welcome.default.title')} detail={t('welcome.default.detail')} back={back}
+      nextLabel={t('welcome.start')} next={() => {
+        // Windows' own Default Apps page confirms the choice; the browser opens meanwhile.
+        if (makeDefault && !already) void welcomeQuery({ method: 'welcome.makeDefault' }).catch(() => undefined);
+        go('finish');
+      }}>
+      {already ? <p className="welcome-done"><Check size={18} strokeWidth={2.4} aria-hidden="true" />{t('settings.default.active')}</p> :
+        <div className="welcome-options welcome-options-wide" role="radiogroup" aria-label={t('settings.default.title')}>
+          <Choice name="yes" checked={makeDefault} onSelect={() => setMakeDefault(true)}><strong>{t('welcome.yes')}</strong>{t('welcome.default.yes')}</Choice>
+          <Choice name="no" checked={!makeDefault} onSelect={() => setMakeDefault(false)}><strong>{t('welcome.no')}</strong>{t('welcome.default.no')}</Choice>
+        </div>}
+      {!already && makeDefault && <p className="welcome-note">{t('welcome.default.windows')}</p>}
+    </WelcomeCard>;
+  }
 
   return <div ref={root} className="welcome" data-step={step} aria-label={t('welcome.title')}>
     <canvas ref={canvas} className="welcome-sky" aria-hidden="true" tabIndex={-1} />
+    {step !== 'intro' && <div ref={stage} className="welcome-stage">
+      <div className="welcome-field" aria-hidden="true" />
+      <div className="welcome-card-slot" key={step}>{card}</div>
+      {error && <p className="welcome-error" role="alert">{error}</p>}
+    </div>}
     <div className="welcome-drag" aria-hidden="true" />
     <span className="welcome-caption">
       <button className="caption-button" type="button" aria-label={t('toolbar.minimize')} onClick={() => void welcomeQuery({ method: 'welcome.window', action: 'minimize' })}><WindowCaptionIcon name="minimize" /></button>
@@ -185,40 +257,6 @@ export function Welcome() {
       <button ref={button} type="button" className="welcome-go" aria-label={t('welcome.continue')} title={t('welcome.continue')} disabled={!ready} onClick={toSteps}>
         <ArrowRight size={22} strokeWidth={2} aria-hidden="true" /></button>
     </>}
-    {step !== 'intro' && <div ref={panel} className="welcome-panel" style={{ opacity: 0 }}>
-      {step === 'import' ? <section aria-labelledby="welcome-import-title">
-        <p className="welcome-eyebrow">{t('welcome.step', { step: 1, total: 2 })}</p>
-        <h2 id="welcome-import-title">{t('welcome.importTitle')}</h2>
-        <p className="welcome-lead">{t('welcome.importDetail')}</p>
-        <WelcomeImport query={welcomeQuery} ready={!!state?.ready} onDone={() => setStep('setup')} />
-      </section> : <section aria-labelledby="welcome-setup-title">
-        <p className="welcome-eyebrow">{t('welcome.step', { step: 2, total: 2 })}</p>
-        <h2 id="welcome-setup-title">{t('welcome.setupTitle')}</h2>
-        <div className="welcome-choice">
-          <div>
-            <h3>{t('settings.default.title')}</h3>
-            <p>{t('welcome.defaultDetail')}</p>
-          </div>
-          {state?.defaultBrowser.isDefault ? <span className="welcome-done"><Check size={16} aria-hidden="true" />{t('settings.default.active')}</span> :
-            <button type="button" className="welcome-secondary" onClick={makeDefault}>{t('welcome.makeDefault')}</button>}
-        </div>
-        <div className="welcome-choice">
-          <div>
-            <h3>{t('settings.site.engine')}</h3>
-            <p>{t('welcome.searchDetail')}</p>
-          </div>
-          <div className="welcome-engines" role="radiogroup" aria-label={t('settings.site.engine')}>
-            {ENGINES.map(engine => <button key={engine.id} type="button" role="radio" aria-checked={state?.searchEngine === engine.id}
-              onClick={() => setEngine(engine.id)}>{engine.name}</button>)}
-          </div>
-        </div>
-        <div className="welcome-actions">
-          <button type="button" className="welcome-secondary" onClick={() => setStep('import')}>{t('toolbar.back')}</button>
-          <button type="button" className="welcome-primary" onClick={finish}>{t('welcome.start')}<ArrowRight size={16} aria-hidden="true" /></button>
-        </div>
-      </section>}
-      {error && <p className="welcome-error" role="alert">{error}</p>}
-    </div>}
     {music && <button type="button" className="welcome-sound" aria-label={muted ? t('welcome.unmute') : t('welcome.mute')} title={muted ? t('welcome.musicOn') : t('welcome.musicOff')}
       aria-pressed={!muted} onClick={toggleMusic}><Icon name={muted ? 'muted' : 'speaker'} /></button>}
   </div>;

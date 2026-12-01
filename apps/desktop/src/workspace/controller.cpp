@@ -61,6 +61,29 @@
 
 namespace red {
 namespace {
+using SelectionClock = std::chrono::steady_clock;
+
+struct SelectionTiming {
+  SelectionClock::time_point requested, posted, worker_started, store_finished;
+  TreeApplyTiming database;
+  uint64_t id = 0;
+  double rebase_ms = 0, worker_cpu_ms = 0;
+  bool Enabled() const { return requested != SelectionClock::time_point{}; }
+};
+
+double SelectionThreadCpuMs() {
+  FILETIME created{}, exited{}, kernel{}, user{};
+  if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) return 0;
+  const auto ticks = [](FILETIME time) {
+    return (static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+  };
+  return static_cast<double>(ticks(kernel) + ticks(user)) / 10000;
+}
+
+double SelectionMillis(SelectionClock::time_point from, SelectionClock::time_point to) {
+  return std::chrono::duration<double, std::milli>(to - from).count();
+}
+
 void SetWorkspaceGeometry(CefRefPtr<CefDictionaryValue> snapshot, const std::shared_ptr<State>& state,
                           const CefRect& client) {
   const auto area = WorkspaceContentArea(client.width, client.height, state->sidebar_visible, state->sidebar_width,
@@ -153,7 +176,7 @@ void WorkspaceController::PrepareSession() {
   if (!session_->preferences) {
     session_->preferences = std::make_shared<BrowserPreferences>(state->profile / "BrowserData" / "settings.sqlite3");
     session_->interface_locale = ResolveInterfaceLanguage(session_->preferences->Get().interface_language,
-                                                          ReadWindowsBrowserLocale().chromium);
+        SystemInterfaceLocale(state->probe ? CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-interface-language").ToString() : ""));
   }
 }
 void WorkspaceController::Start() {
@@ -422,15 +445,19 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
   result->SetBool("browserFullscreen",state && state->embedded && state->embedded->IsBrowserFullscreen());
   if (state && state->devtools_dock) if (auto dock = state->devtools_dock->Describe()) result->SetDictionary("devTools", dock);
   if (state && state->devtools_dock) if (auto device = state->devtools_dock->DescribeDevice()) result->SetDictionary("devicePreview", device);
-  auto spaces = CefListValue::Create();
-  if (!state || !state->standalone_window) for (const auto& space : tree_.spaces) {
-    auto row = CefDictionaryValue::Create();
-    row->SetString("id", space.id); row->SetString("name", space.name); row->SetString("icon", space.icon);
-    row->SetString("profileId", space.profile);
-    row->SetInt("position", space.position); row->SetInt("hue", space.theme_hue); row->SetInt("intensity", space.theme_intensity);
-    spaces->SetDictionary(spaces->GetSize(), row);
+  // Before the workspace worker returns, the Space list is still unknown.
+  // Send it with the first ready snapshot so the shell can subscribe now.
+  if (ready_) {
+    auto spaces = CefListValue::Create();
+    if (!state || !state->standalone_window) for (const auto& space : tree_.spaces) {
+      auto row = CefDictionaryValue::Create();
+      row->SetString("id", space.id); row->SetString("name", space.name); row->SetString("icon", space.icon);
+      row->SetString("profileId", space.profile);
+      row->SetInt("position", space.position); row->SetInt("hue", space.theme_hue); row->SetInt("intensity", space.theme_intensity);
+      spaces->SetDictionary(spaces->GetSize(), row);
+    }
+    result->SetList("spaces", spaces); result->SetString("activeSpace", tree_.active_space);
   }
-  result->SetList("spaces", spaces); result->SetString("activeSpace", tree_.active_space);
   result->SetString("activeProfile", state && state->standalone_window ? state->active_profile : BrowsingProfileId(tree_));
   auto profiles = CefListValue::Create();
   if (!state || !state->standalone_window) for (const auto& profile : tree_.profiles) {
@@ -745,7 +772,7 @@ void WorkspaceController::ApplySyncedTree(TreeSnapshot next, std::int64_t revisi
     CefPostTask(TID_UI, base::BindOnce([](std::shared_ptr<WorkspaceController> self, TreeResult result, std::function<void(bool)> done) {
       --self->pending_commands_;
       const bool ok = static_cast<bool>(result);
-      self->Complete(std::move(result), [done, ok](int, const std::string&, CefRefPtr<CefDictionaryValue>) { done(ok); });
+      self->CompleteMetadata(std::move(result), [done, ok](int, const std::string&, CefRefPtr<CefDictionaryValue>) { done(ok); });
     }, self, std::move(result), std::move(done)));
   }, shared_from_this(), std::move(next), revision, std::move(done))));
 }
@@ -777,32 +804,137 @@ void WorkspaceController::Dispatch(TreeCommand command, Reply done, bool interna
     if (remembered != split_focus_.end() && split.Contains(remembered->second)) command.id = remembered->second;
     break;
   }
-  const auto selection_started = command.action == TreeAction::Activate ? GetTickCount64() : 0;
-  if (selection_started) if (auto s = state_.lock()) s->Record("tab_switch_requested");
+  SelectionTiming selection;
+  if (command.action == TreeAction::Activate)
+    if (auto s = state_.lock(); s && (s->evidence.is_open() || s->tab_trace.is_open())) {
+      static uint64_t next_id = 0;  // All selections are dispatched on the UI thread.
+      selection.id = ++next_id;
+      selection.requested = SelectionClock::now();
+      auto details = CefDictionaryValue::Create();
+      details->SetDouble("switch_id", static_cast<double>(selection.id));
+      s->Record("tab_switch_requested", details);
+    }
+  const auto node = command.action == TreeAction::Activate ? std::find_if(tree_.nodes.begin(), tree_.nodes.end(),
+      [&](const auto& item) { return item.id == command.id; }) : tree_.nodes.end();
+  const auto space = node == tree_.nodes.end() ? tree_.spaces.end() : std::find_if(tree_.spaces.begin(), tree_.spaces.end(),
+      [&](const auto& item) { return item.id == tree_.active_space; });
+  // Same-Space selection changes presentation and recovery metadata. A tree
+  // change already in progress here still uses the serialized selection path.
+  bool immediate = node != tree_.nodes.end() && space != tree_.spaces.end() &&
+      (internal || command.expected_revision == tree_.revision) &&
+      (command.space.empty() || command.space == space->id) && CanSelectInSpace(tree_, *node, *space) &&
+      ready_ && !stopped_ && !shutting_down_ && !pending_commands_ && !closing_commits_ && !profile_changing_ &&
+      !closing_.contains(command.id) && !moving_unloads_.contains(command.id) && !archiving_.contains(command.id) &&
+      !auto_closing_.contains(command.id) && !profile_closing_.contains(command.id);
+  if (immediate && session_) {
+    // A shared tree edit or profile transition can invalidate this window's
+    // view before the result has propagated to it.
+    for (const auto& peer : session_->Windows()) {
+      const auto* workspace = peer->workspace.get();
+      if (peer->workspace_data == data_ && workspace && workspace != this &&
+          (workspace->pending_commands_ || workspace->profile_changing_ || workspace->closing_commits_)) {
+        immediate = false;
+        break;
+      }
+    }
+    if (data_ == session_->workspace && session_->auto_archive && session_->auto_archive->Reserved(command.id))
+      immediate = false;
+  }
+  TreeSnapshot window;
+  window.active_space = tree_.active_space;
+  window.active_id = tree_.active_id;
+  window.spaces = tree_.spaces;
+  // The deferred write can revalidate this selection against a newer tree.
+  if (immediate) command.expected_revision = tree_.revision;
   if (!command.url.empty()) {
     const auto title = page_titles_.find(command.id);
     if (title != page_titles_.end() && SamePageUrl(title->second.url, command.url)) command.page_title = title->second.text;
   }
-  ++pending_commands_;
-  worker_->GetTaskRunner()->PostTask(CefCreateClosureTask(base::BindOnce(
-      [](std::shared_ptr<WorkspaceController> self, TreeCommand command, Reply done, bool internal, unsigned long long selection_started, TreeSnapshot window) {
-        if (internal) command.expected_revision = self->data_->store->Read().snapshot.revision;
-        auto result = self->data_->store->Apply(command, &window);
+  if (!immediate) ++pending_commands_;
+  if (selection.Enabled()) selection.posted = SelectionClock::now();
+  const bool queued = worker_->GetTaskRunner()->PostTask(CefCreateClosureTask(base::BindOnce(
+      [](std::shared_ptr<WorkspaceController> self, TreeCommand command, Reply done, bool rebase,
+         bool immediate,
+         SelectionTiming selection, TreeSnapshot window) {
+        double cpu_before = 0;
+        if (selection.Enabled()) {
+          selection.worker_started = SelectionClock::now();
+          cpu_before = SelectionThreadCpuMs();
+        }
+        if (rebase) command.expected_revision = self->data_->store->Read().snapshot.revision;
+        if (selection.Enabled() && rebase)
+          selection.rebase_ms = SelectionMillis(selection.worker_started, SelectionClock::now());
+        auto result = self->data_->store->Apply(command, &window, selection.Enabled() ? &selection.database : nullptr, immediate);
+        if (selection.Enabled()) {
+          selection.store_finished = SelectionClock::now();
+          selection.worker_cpu_ms = SelectionThreadCpuMs() - cpu_before;
+        }
+        if (immediate) {
+          if (!selection.Enabled() && (result || result.code == 409)) return;
+          result.snapshot = {};
+        }
         CefPostTask(TID_UI, base::BindOnce([](std::weak_ptr<WorkspaceController> weak, TreeResult result, Reply done,
-            unsigned long long selection_started, std::string changed_destination) {
+            SelectionTiming selection, std::string changed_destination, bool immediate, std::string selected) {
           if (auto owner = weak.lock()) {
-            if (selection_started) if (auto s = owner->state_.lock()) {
+            if (selection.Enabled()) if (auto s = owner->state_.lock()) {
+              const auto received = SelectionClock::now();
               auto details = CefDictionaryValue::Create();
-              details->SetDouble("commit_ms", static_cast<double>(GetTickCount64() - selection_started));
+              details->SetDouble("switch_id", static_cast<double>(selection.id));
+              details->SetBool("presented_immediately", immediate);
+              details->SetDouble("commit_ms", SelectionMillis(selection.requested, received));
+              details->SetDouble("dispatch_ms", SelectionMillis(selection.requested, selection.posted));
+              details->SetDouble("worker_queue_ms", SelectionMillis(selection.posted, selection.worker_started));
+              details->SetDouble("store_ms", SelectionMillis(selection.worker_started, selection.store_finished));
+              details->SetDouble("ui_queue_ms", SelectionMillis(selection.store_finished, received));
+              details->SetDouble("worker_cpu_ms", selection.worker_cpu_ms);
+              details->SetDouble("rebase_ms", selection.rebase_ms);
+              details->SetDouble("db_begin_ms", selection.database.begin_ms);
+              details->SetDouble("db_read_ms", selection.database.read_ms);
+              details->SetDouble("db_load_validation_ms", selection.database.load_validation_ms);
+              details->SetDouble("db_change_ms", selection.database.change_ms);
+              details->SetDouble("db_validation_ms", selection.database.validation_ms);
+              details->SetDouble("db_write_ms", selection.database.write_ms);
+              details->SetDouble("db_commit_ms", selection.database.commit_ms);
               details->SetBool("success", static_cast<bool>(result)); s->Record("tab_switch_committed", details);
+            }
+            if (immediate) {
+              if (!result && result.code != 409 && owner->tree_.active_id == selected && !owner->shutting_down_) {
+                owner->error_ = "Cannot save tab selection"; owner->Publish();
+              }
+              return;
             }
             const bool saved = static_cast<bool>(result);
             --owner->pending_commands_; owner->Complete(std::move(result), std::move(done));
             if (saved && !changed_destination.empty()) owner->SavePageTitle(changed_destination);
           }
-        }, std::weak_ptr<WorkspaceController>(self), std::move(result), std::move(done), selection_started,
-            command.url.empty() ? std::string{} : command.id));
-      }, shared_from_this(), std::move(command), std::move(done), internal, selection_started, tree_)));
+        }, std::weak_ptr<WorkspaceController>(self), std::move(result), std::move(done), selection,
+            command.url.empty() ? std::string{} : command.id, immediate, immediate ? command.id : std::string{}));
+      }, shared_from_this(), std::move(command), immediate ? Reply{} : done,
+         internal && !immediate, immediate, selection, std::move(window))));
+  if (!queued) {
+    if (!immediate) --pending_commands_;
+    if (done) done(503, "Workspace worker unavailable", nullptr);
+    return;
+  }
+  if (immediate) {
+    tree_.active_id = node->id;
+    space->active_id = node->id;
+    node->last_active_at = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    if (selection.Enabled()) if (auto s = state_.lock()) {
+      auto details = CefDictionaryValue::Create();
+      details->SetDouble("switch_id", static_cast<double>(selection.id));
+      details->SetDouble("accept_ms", SelectionMillis(selection.requested, SelectionClock::now()));
+      s->Record("tab_switch_accepted", details);
+    }
+    error_.clear();
+    EnsureActive(); Publish();
+    if (done) {
+      auto snapshot = Snapshot();
+      snapshot->SetString("createdId", "");
+      done(0, "", snapshot);
+    }
+  }
 }
 CefRefPtr<CefBrowser> WorkspaceController::LiveBrowser(const std::string& id) const {
   const auto found = sessions_.find(id); return found == sessions_.end() ? nullptr : found->second;
@@ -812,6 +944,10 @@ void WorkspaceController::OnPageActivationRequested(int browser_id) {
   const auto binding = browser_nodes_.find(browser_id);
   if (!state || !state->window || !ready() || profile_changing_ || native_page_activation_pending_ || binding == browser_nodes_.end()) return;
   const auto id = binding->second;
+  if (state->probe) {
+    auto data = CefDictionaryValue::Create(); data->SetInt("browser_id", browser_id); data->SetBool("active", id == tree_.active_id);
+    state->Record("page_activation_requested", data);
+  }
   if (closing_.contains(id) || moving_unloads_.contains(id) || archiving_.contains(id) ||
       auto_closing_.contains(id) || crashed_.contains(browser_id) || IsPeekPage(id)) return;
   // A page loaded only by a sidebar hover cannot select itself: Chrome raises a
@@ -1220,7 +1356,10 @@ void WorkspaceController::PreloadSaved(const std::string& id) {
   // background Windows refuses that, flashes Sol's taskbar button and the shell
   // repaints as it is activated and deactivated (user report 2026-11-25). In
   // front, the request finds this window already active.
-  if (!state->window || GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) != state->window->GetWindowHandle()) {
+  // Test runs only (scripts/taskbar_flash_experiment.py): preload from the
+  // background, to check that the engine no longer flashes the taskbar.
+  const bool background_probe = state->probe && CefCommandLine::GetGlobalCommandLine()->HasSwitch("probe-preload-background");
+  if (!state->window || (!background_probe && GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) != state->window->GetWindowHandle())) {
     if (state->probe) { auto data = CefDictionaryValue::Create(); data->SetString("id", id); state->Record("tab_preload_background_skipped", data); }
     return;
   }
@@ -1509,7 +1648,12 @@ void WorkspaceController::OnClosed(int browser_id, const std::string& cef_url) {
     if (shutting_down_ || !PageUrlAllowed(last_url)) { page_titles_.erase(id); done(false); return; }
     // Pinned/Favorites keep their saved address (unloaded only while on it).
     if (const auto node=std::find_if(tree_.nodes.begin(),tree_.nodes.end(),[&](const auto& n) { return n.id==id; });
-        node!=tree_.nodes.end() && (node->pinned || node->favorite)) { page_titles_.erase(id); done(true); Publish(); return; }
+        node!=tree_.nodes.end() && (node->pinned || node->favorite)) {
+      page_titles_.erase(id);
+      // The user can select a page while its background close is in flight.
+      if (const auto* split = SelectedSplit(); tree_.active_id == id || (split && split->Contains(id))) EnsureActive();
+      done(true); Publish(); return;
+    }
     TreeCommand update{TreeAction::SetUrl}; update.id=id; update.url=last_url;
     Dispatch(update,[done=std::move(done)](int code,const std::string&,CefRefPtr<CefDictionaryValue>) { done(code==0); },true);
     page_titles_.erase(id);
@@ -2337,9 +2481,16 @@ bool WorkspaceController::SetLibraryOpen(bool open) {
   else FocusBrowser(state->content);
   return true;
 }
+void WorkspaceController::OpenDownloads(bool toggle) {
+  const auto state = state_.lock();
+  if (!state) return;
+  if (toggle && state->library_open && state->library_section == "downloads") { SetLibraryOpen(false); return; }
+  if (SetLibraryOpen(true) && SetLibrarySection("downloads")) return;
+  OpenDownloadsPage();
+}
 bool WorkspaceController::SetLibrarySection(const std::string& section) {
   const auto state = state_.lock();
-  if (!state || !state->library_open || (section != "spaces" && section != "archive" && section != "routes")) return false;
+  if (!state || !state->library_open || (section != "spaces" && section != "archive" && section != "downloads" && section != "routes")) return false;
   if (section == state->library_section) return true;
   state->library_section = section;
   SetSidebarVisible(state->sidebar_visible, false, true);

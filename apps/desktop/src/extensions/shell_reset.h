@@ -13,4 +13,11 @@ bool ShellResetScheduled();
 bool ShellResetPending(const std::filesystem::path& profile);
 // Starts this executable again with its own command line.
 bool Relaunch();
+// Asks for one Relaunch after CEF has shut down (the first-run welcome, when a
+// setting the engine reads at startup changed).
+void ScheduleRelaunch();
+bool RelaunchScheduled();
+// In the process Relaunch started: waits (up to 15 s) until the process that
+// started it has exited and released the profile. Browser process only, before CEF.
+void WaitForRelaunchingProcess();
 }  // namespace red

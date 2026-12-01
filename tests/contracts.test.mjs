@@ -62,6 +62,17 @@ const fixture = () => ({ revision: 4, canGoBack: false, canGoForward: false, pro
     { id: tab, parentId: folder, kind: 'tab', title: 'Tab', url: 'https://example.com/', position: 0, pinned: true, expanded: true, live: true, favorite: false, archived: false, currentUrl: 'https://example.com/current', closing: false },
   ] });
 
+test('a loading workspace can bootstrap before native announces its Spaces', () => {
+  const pending = { ...fixture(), ready: false, activeId: '', url: '', nodes: [] };
+  const first = parseSnapshot(JSON.stringify(pending));
+  assert.equal(first.ready, false);
+  assert.equal(first.spaces, undefined);
+  const spaces = [{ id: folder, name: 'Work', icon: '', position: 0, hue: 10, intensity: 40 }];
+  const ready = { ...fixture(), revision: pending.revision + 1, activeSpace: folder, spaces };
+  assert.deepEqual(parseSnapshotUpdate(JSON.stringify(ready), first).spaces, spaces);
+  assert.throws(() => parseSnapshot(JSON.stringify({ ...ready, spaces: [] })), /Invalid spaces/);
+});
+
 test('a folder glyph is a catalog-shaped name on a folder only', () => {
   const withIcon = icon => { const state = fixture(); state.nodes[0].folderIcon = icon; return state; };
   assert.equal(parseSnapshot(JSON.stringify(withIcon('gamepad-2'))).nodes[0].folderIcon, 'gamepad-2');

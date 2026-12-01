@@ -4,7 +4,7 @@ import { parseArchive, parseSelectionTranslation, parseSnapshotUpdate, validTran
 import { DownloadsList } from './Downloads';
 import { useMessages } from './i18n';
 import { Icon } from './Icon';
-import { SiteMark } from './Sidebar';
+import { SiteMark } from './SiteMark';
 import { SitePanel } from './Site';
 import { HistoryPanel } from './History';
 import { ThemePanel } from './Theme';

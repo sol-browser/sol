@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 from real_extensions_smoke import capture, windows_of
-from smoke import ROOT
+from smoke import ROOT, tree_schema
 
 
 def records(path):
@@ -67,7 +67,7 @@ def run(executable, directory, profile, url, backdrop):
         'reopened_controls': details.get('palette_editor_reopen', {}).get('passed') is True,
         'native_acceptance': any(r['event'] == 'probe_result' and r['details'].get('pass') is True for r in rows),
         'saved_exact_palette': bool(saved and saved == (expected.get('hue'), 1, expected.get('noise'), encoded)),
-        'schema9': schema == 9,
+        'schema_current': schema == tree_schema(),
         'color_count3': palette.get('count') == 3,
     }
     functional = all(checks.values())
@@ -83,7 +83,7 @@ def main():
     parser.add_argument('--backdrop', choices=('none', 'mica', 'acrylic'), default='none')
     parser.add_argument('--restart', action='store_true')
     args = parser.parse_args()
-    executable = Path(os.environ.get('RED_BROWSER_TEST_EXE', ROOT / 'build/devtheme/apps/desktop/Release/sol.exe'))
+    executable = Path(os.environ.get('RED_BROWSER_TEST_EXE', ROOT / 'build/Release/apps/desktop/Release/sol.exe'))
     directory = ROOT / 'artifacts' / ('palette-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ-') + uuid.uuid4().hex[:8])
     profile = directory / 'profile'
     class Handler(BaseHTTPRequestHandler):

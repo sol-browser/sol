@@ -4,11 +4,18 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def tree_schema() -> int:
+    """The workspace database version Sol migrates to (the last PRAGMA user_version in TreeStore)."""
+    source = (ROOT / "apps/desktop/src/storage/tree_store.cpp").read_text(encoding="utf-8")
+    return max(int(v) for v in re.findall(r"PRAGMA user_version=(\d+)", source))
 
 
 def run(url: str, extra: list[str] | None = None, *, allow_failure: bool = False, profile: Path | None = None,
@@ -17,8 +24,13 @@ def run(url: str, extra: list[str] | None = None, *, allow_failure: bool = False
     directory.mkdir(parents=True)
     report = directory / "native.jsonl"
     executable = Path(os.environ.get('RED_BROWSER_TEST_EXE', ROOT / "build/Release/apps/desktop/Release/sol.exe"))
+    # Probes read English interface text; a PC whose Windows display language is
+    # Ukrainian would otherwise run them in Ukrainian ("system" follows Windows).
+    # SOL_SMOKE_SYSTEM_LANGUAGE=1 leaves it out, for builds older than the switch (0.12.1 and before).
+    language = [] if os.environ.get("SOL_SMOKE_SYSTEM_LANGUAGE") == "1" or any(
+        arg.startswith("--probe-interface-language") for arg in extra or []) else ["--probe-interface-language=en"]
     command = [str(executable), f"--probe-report={report}",
-               f"--profile-dir={profile or directory / 'profile'}", f"--probe-url={url}", *(extra or [])]
+               f"--profile-dir={profile or directory / 'profile'}", f"--probe-url={url}", *language, *(extra or [])]
     print(f"Running CEF smoke: {url}", flush=True)
     with (directory / "process.log").open("w", encoding="utf-8") as log:
         process = subprocess.Popen(command, cwd=executable.parent, stdout=log, stderr=log)

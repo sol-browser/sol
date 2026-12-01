@@ -26,6 +26,8 @@ try {
     if ($LASTEXITCODE) { throw 'Translation engine setup failed' }
     python scripts/fetch_ublock.py
     if ($LASTEXITCODE) { throw 'uBlock Origin setup failed' }
+    & node --test tests/ublock-early-cache.test.mjs
+    if ($LASTEXITCODE) { throw 'uBlock Origin cache tests failed' }
     Push-Location apps/browser-ui
     try {
         & npm.cmd ci --no-audit --no-fund

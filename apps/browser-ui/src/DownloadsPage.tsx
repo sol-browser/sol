@@ -1,26 +1,19 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMessages } from './i18n';
 import { Icon } from './Icon';
 import { focusOnMount } from './focus-on-mount';
-import { extensionHue, extensionLabel, formatBytes, statusLine } from './downloads-model';
+import { formatBytes, statusLine } from './downloads-model';
 import { timeLabel } from './history-model';
 import { groupDownloads, matches, parseDownloadsPage, savedStatus, type ActiveDownload, type SavedDownload } from './downloads-page-model';
+import { FileIcon } from './FileIcon';
+import { useDragOut } from './Downloads';
+import { nativeQuery as query } from './native-query';
 import './history-page.css';
 
 // sol://ui/downloads.html in a workspace tab (trusted UI profile). Native code
 // accepts only downloads.* page commands from this exact tab and address.
-function query(request: object) {
-  return new Promise<string>((resolve, reject) => {
-    if (!window.cefQuery) { reject(new Error('Native bridge unavailable')); return; }
-    window.cefQuery({ request: JSON.stringify(request), persistent: false, onSuccess: resolve,
-      onFailure: (code, message) => reject(new Error(`${code}: ${message}`)) });
-  });
-}
 
-function Badge({ name }: { name: string }) {
-  const label = extensionLabel(name);
-  return <span className="file-badge dp-badge" style={{ '--file-hue': extensionHue(label) } as CSSProperties}>{label}</span>;
-}
+type FileAction = 'open' | 'show' | 'copy' | 'recycle' | 'remove' | 'drag';
 
 export function DownloadsPage() {
   const t = useMessages();
@@ -54,7 +47,7 @@ export function DownloadsPage() {
     const timer = setInterval(() => void load(), 1000);
     return () => clearInterval(timer);
   }, [active.length > 0]);
-  async function file(item: SavedDownload, action: 'open' | 'show' | 'copy' | 'recycle' | 'remove') {
+  async function file(item: SavedDownload, action: FileAction) {
     try {
       await query({ method: 'downloads.file', id: item.id, action });
       if (action === 'remove' || action === 'recycle') setItems(list => list.filter(i => i.id !== item.id));
@@ -92,7 +85,7 @@ export function DownloadsPage() {
       {shownActive.length > 0 && <div className="hp-day"><h2>{t('downloads.progress')}<span>{shownActive.length}</span></h2><ul>{shownActive.map(item => {
         const progress = item.total > 0 ? Math.min(1, item.received / item.total) : undefined;
         return <li key={`a${item.id}`} className="hp-row dp-row" data-state={item.state}>
-          <span className="dp-main"><Badge name={item.name} />
+          <span className="dp-main"><FileIcon source="s" id={item.id} name={item.name} size={38} ready={false} />
             <span className="dp-text"><span className="hp-page">{item.name}</span>
               <span className="hp-host">{[item.origin, statusLine(item, t)].filter(Boolean).join(' · ')}</span>
               <span className="dp-progress" data-paused={item.state === 'paused'} data-indeterminate={progress === undefined}>
@@ -105,29 +98,35 @@ export function DownloadsPage() {
           </span>
         </li>;
       })}</ul></div>}
-      {groups.map((group, i) => <div key={group.label + i} className="hp-day"><h2>{group.label}<span>{t('downloads.files', { count: group.items.length })}</span></h2><ul>{group.items.map(item => {
-        const status = savedStatus(item, t);
-        const openable = item.state === 'complete' && item.exists;
-        return <li key={item.id} className="hp-row dp-row" data-state={item.state} data-missing={!openable}>
-          <button type="button" className="dp-main" disabled={!openable} title={openable ? t('downloads.open', { name: item.name }) : undefined} onClick={() => void file(item, 'open')}>
-            <Badge name={item.name} />
-            <span className="dp-text"><span className="hp-page">{item.name}</span>
-              <span className="hp-host">{[item.origin || t('downloads.device'), item.total > 0 ? formatBytes(item.total) : ''].filter(Boolean).join(' · ')}
-                {status && <span className="dp-status"> · {status}</span>}</span></span>
-            <span className="hp-time">{timeLabel(item.finishedAt, hour12, locale)}</span>
-          </button>
-          <span className="dp-actions">
-            {openable && <button type="button" aria-label={t('downloads.showNamed', { name: item.name })} title={t('downloads.show')} onClick={() => void file(item, 'show')}><Icon name="reveal" /></button>}
-            {openable && <button type="button" aria-label={t('downloads.copyNamed', { name: item.name })} title={t('downloads.copy')} onClick={() => void file(item, 'copy')}><Icon name="clipboard" /></button>}
-            {openable && <button type="button" aria-label={t('downloads.recycleNamed', { name: item.name })} title={t('downloads.recycle')} onClick={() => void file(item, 'recycle')}><Icon name="trash" /></button>}
-            <button type="button" aria-label={t('downloads.removeNamed', { name: item.name })} title={t('downloads.remove')} onClick={() => void file(item, 'remove')}><Icon name="close" /></button>
-          </span>
-        </li>;
-      })}</ul></div>)}
+      {groups.map((group, i) => <div key={group.label + i} className="hp-day"><h2>{group.label}<span>{t('downloads.files', { count: group.items.length })}</span></h2><ul>{group.items.map(item =>
+        <SavedRow key={item.id} item={item} file={file} hour12={hour12} locale={locale} />)}</ul></div>)}
       {loading && !items.length && !active.length && <div className="hp-skeleton" aria-hidden="true">{Array.from({ length: 4 }, (_, i) => <span key={i} />)}</div>}
       {!groups.length && !shownActive.length && !loading && <div className="hp-empty"><span className="hp-empty-icon"><Icon name={search ? 'search' : 'download'} /></span>
         <h2>{search ? t('downloads.noResults') : t('downloads.none')}</h2><p>{search ? t('downloads.searchHint') : t('downloads.emptyDetail')}</p></div>}
       {more && <button type="button" className="hp-button hp-more" disabled={loading} onClick={() => void load(items.at(-1)?.finishedAt ?? 0)}>{loading ? t('history.loading') : t('history.more')}</button>}
     </section>
   </main>;
+}
+
+function SavedRow({ item, file, hour12, locale }: { item: SavedDownload; file: (item: SavedDownload, action: FileAction) => Promise<void>; hour12: boolean; locale: string }) {
+  const t = useMessages();
+  const status = savedStatus(item, t);
+  const openable = item.state === 'complete' && item.exists;
+  const drag = useDragOut(openable, () => void file(item, 'drag'));
+  return <li className="hp-row dp-row" data-state={item.state} data-missing={!openable}>
+    <button type="button" className="dp-main" disabled={!openable} title={openable ? t('downloads.open', { name: item.name }) : undefined} {...drag.handlers}
+      onClick={() => { if (!drag.consumeClick()) void file(item, 'open'); }}>
+      <FileIcon source="r" id={item.id} name={item.name} size={38} ready={openable} />
+      <span className="dp-text"><span className="hp-page">{item.name}</span>
+        <span className="hp-host">{[item.origin || t('downloads.device'), item.total > 0 ? formatBytes(item.total) : ''].filter(Boolean).join(' · ')}
+          {status && <span className="dp-status"> · {status}</span>}</span></span>
+      <span className="hp-time">{timeLabel(item.finishedAt, hour12, locale)}</span>
+    </button>
+    <span className="dp-actions">
+      {openable && <button type="button" aria-label={t('downloads.showNamed', { name: item.name })} title={t('downloads.show')} onClick={() => void file(item, 'show')}><Icon name="reveal" /></button>}
+      {openable && <button type="button" aria-label={t('downloads.copyNamed', { name: item.name })} title={t('downloads.copy')} onClick={() => void file(item, 'copy')}><Icon name="clipboard" /></button>}
+      {openable && <button type="button" aria-label={t('downloads.recycleNamed', { name: item.name })} title={t('downloads.recycle')} onClick={() => void file(item, 'recycle')}><Icon name="trash" /></button>}
+      <button type="button" aria-label={t('downloads.removeNamed', { name: item.name })} title={t('downloads.remove')} onClick={() => void file(item, 'remove')}><Icon name="close" /></button>
+    </span>
+  </li>;
 }

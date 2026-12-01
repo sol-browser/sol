@@ -150,6 +150,8 @@
 #include "app/web_profile_repair.h"
 #include "extensions/install_notice.h"
 #include "downloads/download_manager.h"
+#include "downloads/download_icons.h"
+#include "downloads/screenshots.h"
 #include "include/cef_dialog_handler.h"
 #include "include/cef_download_handler.h"
 #include "experiments/toolbar_probe.h"
@@ -242,7 +244,8 @@ class UiResources final : public CefSchemeHandlerFactory {
  public:
   UiResources(std::shared_ptr<State> state, const fs::path& directory)
       : state_(state), interface_locale_(state->session ? state->session->interface_locale :
-          red::ResolveInterfaceLanguage("system", red::ReadWindowsBrowserLocale().chromium)) {
+          red::ResolveInterfaceLanguage("system", red::SystemInterfaceLocale(state->probe ?
+              CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-interface-language").ToString() : ""))) {
     std::error_code error;
     fs::recursive_directory_iterator iterator(directory, error), end;
     for (; !error && iterator != end; iterator.increment(error)) {
@@ -310,6 +313,13 @@ class UiResources final : public CefSchemeHandlerFactory {
       headers.emplace("X-Content-Type-Options", "nosniff");
       headers.emplace("Cache-Control", "no-store");
       return new FaviconResource(bytes, stream, headers);
+    }
+    if (path.starts_with("/download-icon/")) {
+      // File pictures for the documents that list downloads: the shell
+      // (Library), the Downloads popover and the downloads page tab.
+      const int id = browser->GetIdentifier();
+      if (id != state->shell_id.load() && id != state->panel_id.load() && !state->internal_pages.contains(id)) return nullptr;
+      return red::CreateDownloadIconResource(state, browser, path);
     }
     if (path.starts_with("/capture-frame-") || path.starts_with("/capture-view-")) {
       // The still picture of the page for the capture window's own document only.
@@ -857,6 +867,7 @@ class Client final : public CefClient, public CefLifeSpanHandler,
       if (state_->workspace && browser->GetHost()->GetRuntimeStyle() == CEF_RUNTIME_STYLE_CHROME &&
           !SetWindowSubclass(browser->GetHost()->GetWindowHandle(), PageWindowMessage, id, 0))
         state_->Record("page_activation_observer_failed");
+      else if (state_->workspace) WatchPageEdges(browser->GetHost()->GetWindowHandle());
     }
     if (foreign_) { OnForeignCreated(browser); return; }
     if (reservation_.first != -1) state_->popup_pending.erase(reservation_);
@@ -1130,7 +1141,7 @@ class Client final : public CefClient, public CefLifeSpanHandler,
       if (!dict || dict->GetType("method") != VTYPE_STRING ||
           !(frame->GetURL().ToString() == red::kHistoryUrl
               ? red::HandleHistoryCommand(state_, dict->GetString("method").ToString(), dict, callback, {}, red::ProfileForBrowser(state_,browser))
-              : red::HandleDownloadsPageCommand(state_, dict->GetString("method").ToString(), dict, callback, red::ProfileForBrowser(state_,browser))))
+              : red::HandleDownloadsPageCommand(state_, dict->GetString("method").ToString(), dict, callback, red::ProfileForBrowser(state_,browser), browser)))
         callback->Failure(403, "Not a command of this page");
       return true;
     }
@@ -1444,6 +1455,51 @@ class Client final : public CefClient, public CefLifeSpanHandler,
       state_->panel_popup->Toggle(kind, CefRect(dict->GetInt("x"), dict->GetInt("y"), dict->GetInt("width"), dict->GetInt("height")), offer_id);
       auto value = CefValue::Create(); value->SetDictionary(state_->workspace->Snapshot());
       callback->Success(CefWriteJSON(value, JSON_WRITER_DEFAULT)); return true;
+    }
+    if (method == "screenshots.page" || method == "screenshots.file" || method == "screenshots.consent") {
+      // Windows screenshots beside the downloads, only while Library shows them.
+      if (!state_->workspace || !state_->library_open || state_->library_section != "downloads") {
+        callback->Failure(409, "Library downloads are not open"); return true;
+      }
+      if (persistent) { callback->Failure(400, "Only subscriptions may persist"); return true; }
+      const auto preferences = state_->session ? state_->session->preferences : nullptr;
+      if (!preferences || !preferences->error().empty()) { callback->Failure(409, "Settings are unavailable"); return true; }
+      // The folder is read only once the person said yes (Library asks first,
+      // Settings > Downloads changes it): "ask" and "hide" list nothing.
+      if (method == "screenshots.consent") {
+        const auto value = dict->GetSize() == 2 && dict->GetType("value") == VTYPE_STRING ? dict->GetString("value").ToString() : "";
+        if (value != "show" && value != "hide") { callback->Failure(400, "Invalid screenshots choice"); return true; }
+        if (preferences->busy()) { callback->Failure(409, "Settings are saving"); return true; }
+        auto next = preferences->Get(); next.library_screenshots = value;
+        preferences->Save(std::move(next), [callback](const std::string& error) {
+          if (!error.empty()) callback->Failure(500, error); else callback->Success("{}");
+        });
+        return true;
+      }
+      if (method == "screenshots.page" && (dict->GetSize() != 2 ||
+          (dict->GetType("before") != VTYPE_INT && dict->GetType("before") != VTYPE_DOUBLE))) {
+        callback->Failure(400, "Invalid screenshots command"); return true;
+      }
+      if (const auto consent = preferences->Get().library_screenshots; consent != "show") {
+        if (method == "screenshots.file") { callback->Failure(409, "Screenshots are not shown"); return true; }
+        auto empty = CefDictionaryValue::Create();
+        empty->SetList("items", CefListValue::Create()); empty->SetBool("more", false); empty->SetBool("folder", false);
+        empty->SetString("consent", consent);
+        auto value = CefValue::Create(); value->SetDictionary(empty);
+        callback->Success(CefWriteJSON(value, JSON_WRITER_DEFAULT)); return true;
+      }
+      red::HandleScreenshotsCommand(method, dict, callback, browser);
+      return true;
+    }
+    if (method == "downloads.page" || method == "downloads.file" || method == "downloads.clearAll") {
+      // Library's Downloads section uses the downloads page's commands, for
+      // the window's active profile, only while that section is on screen.
+      if (!state_->workspace || !state_->downloads || !state_->library_open || state_->library_section != "downloads") {
+        callback->Failure(409, "Library downloads are not open"); return true;
+      }
+      if (persistent) { callback->Failure(400, "Only subscriptions may persist"); return true; }
+      red::HandleDownloadsPageCommand(state_, method, dict, callback, nullptr, browser);
+      return true;
     }
     if (method == "downloads.control" || method == "downloads.clear") {
       if (!state_->workspace || !state_->downloads) { callback->Failure(404, "Unknown method"); return true; }
@@ -1932,6 +1988,8 @@ class Client final : public CefClient, public CefLifeSpanHandler,
   }
   bool OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severity_t severity,
       const CefString& message, const CefString&, int) override {
+    if (state_->probe && shell_ && !state_->protocols_probe.empty() && message == "RED_PROTOCOLS_LOCAL_ICON:pdf")
+      state_->Record("protocols_local_pdf_icon");
     if (state_->probe && state_->menu_probe && CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-menu") == "library") {
       if (shell_ && state_->library_open && message == "RED_LIBRARY_RESIZE" && state_->window) {
         auto bounds = state_->window->GetBounds(); bounds.width = bounds.width >= 800 ? 752 : 920;
@@ -1943,7 +2001,7 @@ class Client final : public CefClient, public CefLifeSpanHandler,
       }
       if (shell_ && state_->library_open && message.ToString().starts_with("RED_LIBRARY_PREVIEW:")) {
         const auto name = message.ToString().substr(20);
-        if (name == "spaces" || name == "archive" || name == "routes" || name == "editor")
+        if (name == "spaces" || name == "archive" || name == "downloads" || name == "routes" || name == "editor")
           library_captures_[name] = red::CaptureShell(browser, state_->evidence_directory / ("library-" + name + ".png"));
       }
       if (shell_ && message == "RED_LIBRARY_LAYOUT_DONE" && state_->content && state_->embedded) {
@@ -2025,6 +2083,15 @@ class Client final : public CefClient, public CefLifeSpanHandler,
       state_->ipc_rejections = true;
       state_->Record("ipc_rejections_pass");
     }
+    if (state_->downloads_probe && shell_ && message.ToString().starts_with("RED_LIBRARY_PREVIEW:downloads")) {
+      const auto name = message.ToString().substr(20);
+      if (name == "downloads" || name == "downloads-filter" || name == "downloads-menu")
+        library_captures_[name] = red::CaptureShell(browser, state_->evidence_directory / ("library-" + name + ".png"));
+    }
+    if (state_->downloads_probe && shell_ && message.ToString().starts_with("RED_LIBRARY_DOWNLOADS:")) {
+      auto parsed = CefParseJSON(message.ToString().substr(22), JSON_PARSER_RFC);
+      if (parsed && parsed->GetType() == VTYPE_DICTIONARY) state_->Record("library_downloads", parsed->GetDictionary());
+    }
     if (state_->downloads_probe && shell_ && message == "RED_DOWNLOADS:pass") { state_->downloads_checks = true; state_->Record("downloads_checks_pass"); }
     if (state_->workspace_probe && shell_ && message.ToString().starts_with("RED_SIDEBAR_RESIZE_COST:")) {
       auto data = CefDictionaryValue::Create(); data->SetString("result", message.ToString().substr(24, 2000));
@@ -2037,11 +2104,42 @@ class Client final : public CefClient, public CefLifeSpanHandler,
     return false;
   }
  private:
+  // A page's windows let the Sol window's resize border through. With the
+  // Library open the page is shifted right at its sidebar-layout width and
+  // reaches under the window's right edge, so its content window took the
+  // mouse where the frame resizes (user report 2026-12-01: no resize at the
+  // right edge with the Library open). The Sol window decides what is border.
+  static bool PassesResizeBorder(HWND window, LPARAM lparam) {
+    static thread_local bool asking = false;
+    const HWND root = GetAncestor(window, GA_ROOT);
+    if (asking || !root || root == window) return false;
+    asking = true;
+    const LRESULT hit = SendMessageW(root, WM_NCHITTEST, 0, lparam);
+    asking = false;
+    return hit >= HTLEFT && hit <= HTBOTTOMRIGHT;
+  }
+  static LRESULT CALLBACK PageEdgeMessage(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
+    if (message == WM_NCDESTROY) RemoveWindowSubclass(window, PageEdgeMessage, id);
+    if (message == WM_NCHITTEST && PassesResizeBorder(window, lparam)) return HTTRANSPARENT;
+    return DefSubclassProc(window, message, wparam, lparam);
+  }
+  // Chrome creates and replaces the page's inner windows itself (the content
+  // window); each layout change covers the current ones.
+  static void WatchPageEdges(HWND page) {
+    EnumChildWindows(page, [](HWND child, LPARAM) -> BOOL { SetWindowSubclass(child, PageEdgeMessage, 1, 0); return TRUE; }, 0);
+  }
   static LRESULT CALLBACK PageWindowMessage(HWND window, UINT message, WPARAM wparam, LPARAM lparam,
                                              UINT_PTR id, DWORD_PTR) {
     if (message == WM_NCDESTROY) RemoveWindowSubclass(window, PageWindowMessage, id);
+    if (message == WM_NCHITTEST && PassesResizeBorder(window, lparam)) return HTTRANSPARENT;
+    if (message == WM_WINDOWPOSCHANGED) WatchPageEdges(window);
     if (message == WM_WINDOWPOSCHANGING) {
-      const auto& position = *reinterpret_cast<const WINDOWPOS*>(lparam);
+      auto& position = *reinterpret_cast<WINDOWPOS*>(lparam);
+      if (position.flags == (SWP_NOACTIVATE | SWP_NOZORDER)) {
+        const auto client = PageClients().find(static_cast<int>(id));
+        if (client != PageClients().end() && client->second->state_->embedded)
+          client->second->state_->embedded->KeepFullscreenPageInClient(static_cast<int>(id), window, position);
+      }
       // Chrome's Activate() requests this exact z-order change. Video PiP uses
       // it to return to its opener. Sol's layout changes all use SWP_NOACTIVATE.
       if (position.hwndInsertAfter == HWND_TOP && position.flags == (SWP_NOMOVE | SWP_NOSIZE)) {
@@ -2334,7 +2432,7 @@ class WindowDelegate final : public CefWindowDelegate {
       state_->Record("window_shown");
       // The Spotify controller owns shutdown and may wait for a full track.
       const bool proxy_auth_probe = state_->probe && CefCommandLine::GetGlobalCommandLine()->HasSwitch("probe-proxy-auth");
-      if (state_->probe && !state_->input_probe && state_->lifecycle_mode != "hold" && state_->spotify_probe_slot.empty()) CefPostDelayedTask(TID_UI, base::BindOnce(&WindowDelegate::FinishProbe, CefRefPtr<WindowDelegate>(this)), state_->sidebar_perf_probe ? 150000 : state_->sidebar_peek_probe || proxy_auth_probe ? 37000 : state_->split_probe ? 105000 : state_->google_integrations_probe || state_->organization_probe || state_->browsing_probe || state_->lifecycle_probe || state_->downloads_probe || state_->fullscreen_probe || state_->site_probe || !state_->history_probe.empty() || state_->tab_actions_probe || state_->audible_probe || state_->web_audio_probe || state_->downloads_page_probe || state_->extension_popup_probe || !state_->protocols_probe.empty() || state_->close_motion_probe || state_->sidebar_perf_probe || state_->pip_probe || state_->split_probe || state_->capture_mute_probe || state_->theme_probe || state_->spaces_probe || !state_->ua_brand_probe.empty() || state_->boost_probe || state_->menu_probe || state_->private_probe || state_->little_probe || state_->pin_probe || !state_->import_probe.empty() || state_->link_headers_tabmenu || state_->link_headers_inspect || state_->link_headers_transfer || state_->link_headers_cycles || state_->passwords_probe || state_->link_headers_discard ? 30000 : 15000);
+      if (state_->probe && !state_->input_probe && state_->lifecycle_mode != "hold" && state_->spotify_probe_slot.empty()) CefPostDelayedTask(TID_UI, base::BindOnce(&WindowDelegate::FinishProbe, CefRefPtr<WindowDelegate>(this)), state_->sidebar_perf_probe ? 150000 : state_->sidebar_peek_probe || proxy_auth_probe ? 37000 : state_->split_probe ? 105000 : state_->downloads_probe ? 60000 : state_->google_integrations_probe || state_->organization_probe || state_->browsing_probe || state_->lifecycle_probe || state_->downloads_probe || state_->fullscreen_probe || state_->site_probe || !state_->history_probe.empty() || state_->tab_actions_probe || state_->audible_probe || state_->web_audio_probe || state_->downloads_page_probe || state_->extension_popup_probe || !state_->protocols_probe.empty() || state_->close_motion_probe || state_->sidebar_perf_probe || state_->pip_probe || state_->split_probe || state_->capture_mute_probe || state_->theme_probe || state_->spaces_probe || !state_->ua_brand_probe.empty() || state_->boost_probe || state_->menu_probe || state_->private_probe || state_->little_probe || state_->pin_probe || !state_->import_probe.empty() || state_->link_headers_tabmenu || state_->link_headers_inspect || state_->link_headers_transfer || state_->link_headers_cycles || state_->passwords_probe || state_->link_headers_discard ? 30000 : 15000);
       if (state_->input_probe) red::ObserveNativeInput(state_);
       if (!state_->import_probe.empty()) CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) {
         if (auto s = weak.lock()) red::RunImportProbe(s);
@@ -2505,7 +2603,13 @@ class WindowDelegate final : public CefWindowDelegate {
     // parent. Moving the root must not resize pages or publish a workspace.
     if (state_->command_bar && state_->command_bar->is_open()) state_->command_bar->Reposition();
     if (state_->panel_popup && state_->panel_popup->is_open()) state_->panel_popup->Reposition();
-    if (state_->embedded) state_->embedded->NotifyWindowMoved();
+    LARGE_INTEGER notify_started{}, notify_ended{};
+    const bool notify_page = state_->embedded && PageScreenBoundsChanged(window, changed);
+    if (notify_page) {
+      if (trace) QueryPerformanceCounter(&notify_started);
+      state_->embedded->NotifyWindowMoved();
+      if (trace) QueryPerformanceCounter(&notify_ended);
+    }
     int layouts = 0;
     if (changed) {
       if (state_->workspace_mode) red::ApplyWindowCorners(window);
@@ -2521,7 +2625,7 @@ class WindowDelegate final : public CefWindowDelegate {
       }
       RestoreContentStack(state_);
     }
-    TraceGeometry(started, changed, layouts);
+    TraceGeometry(started, notify_ended.QuadPart - notify_started.QuadPart, changed, notify_page, layouts);
   }
   void OnWindowActivationChanged(CefRefPtr<CefWindow>, bool active) override {
     if (state_->probe) {
@@ -2602,14 +2706,28 @@ class WindowDelegate final : public CefWindowDelegate {
     client_geometry_ = next;
     return changed;
   }
-  void TraceGeometry(LARGE_INTEGER started, bool changed, int layouts) {
+  bool PageScreenBoundsChanged(CefRefPtr<CefWindow> window, bool client_changed) {
+    RECT bounds{};
+    if (!GetWindowRect(window->GetWindowHandle(), &bounds)) {
+      page_screen_bounds_.reset();
+      return true;
+    }
+    // CEF can report the same root bounds twice during each native move step.
+    // Use physical screen pixels so even a one-pixel move at high DPI notifies Chrome.
+    const bool changed = client_changed || !page_screen_bounds_ || !EqualRect(&bounds, &*page_screen_bounds_);
+    page_screen_bounds_ = bounds;
+    return changed;
+  }
+  void TraceGeometry(LARGE_INTEGER started, LONGLONG notify_ticks, bool changed, bool notify_page, int layouts) {
     if (!state_->tab_trace.is_open()) return;
     LARGE_INTEGER ended{}, frequency{};
     QueryPerformanceCounter(&ended); QueryPerformanceFrequency(&frequency);
     auto details = CefDictionaryValue::Create();
     details->SetBool("client_changed", changed);
+    details->SetBool("page_move_notified", notify_page);
     details->SetInt("layout_passes", layouts);
     details->SetDouble("callback_ms", static_cast<double>(ended.QuadPart - started.QuadPart) * 1000.0 / frequency.QuadPart);
+    details->SetDouble("notify_page_move_ms", static_cast<double>(notify_ticks) * 1000.0 / frequency.QuadPart);
     if (client_geometry_) {
       details->SetInt("client_width", client_geometry_->width);
       details->SetInt("client_height", client_geometry_->height);
@@ -2656,6 +2774,7 @@ class WindowDelegate final : public CefWindowDelegate {
   std::filesystem::path placement_file_;
   std::optional<red::WindowPlacement> placement_;
   std::optional<ClientGeometry> client_geometry_;
+  std::optional<RECT> page_screen_bounds_;
   CefRect last_normal_;
   unsigned long long last_placement_change_ = 0;
   bool last_maximized_ = false, save_pending_ = false, placement_closed_ = false;
@@ -3412,6 +3531,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
   for (const auto& [name, value] : switches)
     if (red::IsForbiddenSwitch(name.ToString())) return 11;
   if (!command->HasSwitch("type")) {
+    red::WaitForRelaunchingProcess();
     // Velopack's install/update/uninstall launches run their hook and exit here.
     if (!probe) red::RunUpdateHooks();
     for (const auto& [name, value] : switches)
@@ -3569,6 +3689,11 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
   }
   if (!command->HasSwitch("type")) state->external_urls = red::ExternalLaunchUrls(command);
   if (state->probe_tabs) state->tabs = std::make_shared<red::TabProbe>(state, url);
+  if (state->probe && command->HasSwitch("probe-screenshots-dir")) {
+    const fs::path folder(command->GetSwitchValue("probe-screenshots-dir").ToWString());
+    if (!folder.is_absolute()) return 13;
+    red::SetScreenshotsDirectoryForProbe(folder);
+  }
   if (command->HasSwitch("probe-downloads-dir")) {
     state->downloads_directory = fs::path(command->GetSwitchValue("probe-downloads-dir").ToWString());
     if (!state->downloads_directory.is_absolute()) return 11;
@@ -3698,5 +3823,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
     if (red::Relaunch()) return 0;
     LOG(ERROR) << "Could not relaunch Sol for Shell recovery";
   }
+  // The first-run welcome turned the ad blocker off: the engine applies it at startup.
+  if (red::RelaunchScheduled() && !red::Relaunch()) LOG(ERROR) << "Could not restart Sol after the welcome";
   return state->exit_code;
 }

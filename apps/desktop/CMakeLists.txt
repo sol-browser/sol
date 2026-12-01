@@ -119,9 +119,9 @@ target_sources(${CEF_TARGET} PRIVATE src/experiments/browsing_probe.cpp
 target_sources(${CEF_TARGET} PRIVATE src/windows/window_close.cpp)
 # Window/taskbar icon PNGs generated from icons/logo_sol.svg (scripts/make_icons.py).
 target_sources(${CEF_TARGET} PRIVATE resources/red.rc)
-# The resource compiler does not track RCDATA files: rebuild red.rc when they change.
+# Rebuild red.rc when a window icon image or file icon changes.
 set_source_files_properties(resources/red.rc PROPERTIES OBJECT_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/resources/red-32.png;${CMAKE_CURRENT_SOURCE_DIR}/resources/red-48.png;${CMAKE_CURRENT_SOURCE_DIR}/resources/red-64.png")
+  "${CMAKE_CURRENT_SOURCE_DIR}/resources/red-32.png;${CMAKE_CURRENT_SOURCE_DIR}/resources/red-48.png;${CMAKE_CURRENT_SOURCE_DIR}/resources/red-64.png;${CMAKE_CURRENT_SOURCE_DIR}/resources/file-pdf.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/file-html.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/file-svg.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/file-webp.ico")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(SOL_INTERFACE_CATALOGS "${CMAKE_SOURCE_DIR}/apps/browser-ui/src/locales")
 foreach(locale en uk)
@@ -185,7 +185,7 @@ target_link_libraries(${CEF_TARGET} PRIVATE comctl32 ole32 oleaut32 uuid)
 target_sources(${CEF_TARGET} PRIVATE src/experiments/lifecycle_probe.cpp src/experiments/toolbar_probe.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/extensions/profile_guard.cpp src/extensions/shell_reset.cpp src/windows/tab_history_menu.cpp src/app/web_profile_repair.cpp src/extensions/install_notice.cpp src/extensions/pinned_extensions.cpp src/extensions/extension_catalog.cpp src/windows/extension_popup.cpp src/windows/sidebar_peek.cpp
   src/windows/extensions_window.cpp src/windows/passwords_window.cpp src/site/site_data.cpp)
-target_sources(${CEF_TARGET} PRIVATE src/downloads/download_manager.cpp src/windows/panel_popup.cpp src/windows/share_sheet.cpp src/windows/welcome_music.cpp src/windows/welcome_window.cpp src/windows/browser_icons.cpp src/windows/window_icons.cpp src/windows/website_popup_host.cpp)
+target_sources(${CEF_TARGET} PRIVATE src/downloads/download_manager.cpp src/downloads/download_icons.cpp src/downloads/screenshots.cpp src/windows/shell_image.cpp src/windows/panel_popup.cpp src/windows/share_sheet.cpp src/windows/welcome_music.cpp src/windows/welcome_window.cpp src/windows/browser_icons.cpp src/windows/window_icons.cpp src/windows/website_popup_host.cpp)
 target_link_libraries(${CEF_TARGET} PRIVATE runtimeobject velopack mfplay mfuuid)
 target_include_directories(${CEF_TARGET} PRIVATE src)
 SET_LIBRARY_TARGET_PROPERTIES(${CEF_TARGET})
@@ -202,6 +202,9 @@ COPY_SINGLE_FILE(${CEF_TARGET} "${CEF_BINARY_DIR}/bootstrap.exe" "${CEF_TARGET_O
 # sandboxed child processes, which load sol.dll too, never map it.
 COPY_SINGLE_FILE(${CEF_TARGET} "${CMAKE_SOURCE_DIR}/third_party/velopack/velopack_libc_win_x64_msvc.dll"
                  "${CEF_TARGET_OUT_DIR}/velopack_libc.dll")  # its import library names velopack_libc.dll
+# The first-run intro's music beside sol.exe (windows/welcome_music.cpp). The user
+# cleared this track for release on 2026-12-01; the older Suno track stays out.
+COPY_SINGLE_FILE(${CEF_TARGET} "${CMAKE_SOURCE_DIR}/assets/welcome.mp3" "${CEF_TARGET_OUT_DIR}/welcome.mp3")
 target_link_options(${CEF_TARGET} PRIVATE /DELAYLOAD:velopack_libc.dll /DELAYLOAD:MFPlay.dll)
 # Velopack's C++ wrapper reports errors as exceptions; CEF builds without them.
 set_source_files_properties(src/app/updates.cpp PROPERTIES COMPILE_OPTIONS "/EHsc;/U_HAS_EXCEPTIONS;/D_HAS_EXCEPTIONS=1")
@@ -304,7 +307,9 @@ add_executable(default_browser_rules_test "${CMAKE_SOURCE_DIR}/tests/native/defa
 target_include_directories(default_browser_rules_test PRIVATE src)
 target_compile_definitions(default_browser_rules_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(default_browser_rules_test PRIVATE /W4 /WX /EHsc /utf-8)
-add_test(NAME default_browser_rules COMMAND default_browser_rules_test)
+target_link_libraries(default_browser_rules_test PRIVATE shell32 user32)
+add_dependencies(default_browser_rules_test ${CEF_TARGET})
+add_test(NAME default_browser_rules COMMAND default_browser_rules_test "$<TARGET_FILE:${CEF_TARGET}>")
 
 add_executable(protected_media_layout_test "${CMAKE_SOURCE_DIR}/tests/native/protected_media_layout_test.cpp" src/integrations/protected_media_layout.cpp)
 target_include_directories(protected_media_layout_test PRIVATE src)
@@ -402,6 +407,12 @@ target_include_directories(download_names_test PRIVATE src)
 target_compile_options(download_names_test PRIVATE /W4 /WX /utf-8)
 target_compile_definitions(download_names_test PRIVATE _HAS_EXCEPTIONS=0 NOMINMAX WIN32_LEAN_AND_MEAN)
 add_test(NAME download_names COMMAND download_names_test)
+add_executable(download_icons_test "${CMAKE_SOURCE_DIR}/tests/native/download_icons_test.cpp" src/windows/shell_image.cpp)
+target_include_directories(download_icons_test PRIVATE src)
+target_compile_options(download_icons_test PRIVATE /W4 /WX /utf-8)
+target_compile_definitions(download_icons_test PRIVATE _HAS_EXCEPTIONS=0 NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(download_icons_test PRIVATE ole32 shell32 windowscodecs comctl32 uuid)
+add_test(NAME download_icons COMMAND download_icons_test)
 add_executable(sidebar_menu_test "${CMAKE_SOURCE_DIR}/tests/native/sidebar_menu_test.cpp")
 target_include_directories(sidebar_menu_test PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_options(sidebar_menu_test PRIVATE /W4 /WX /utf-8)

@@ -4,6 +4,7 @@
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "navigation/shortcuts.h"
+#include "workspace/controller.h"
 #include "trust_policy.h"
 namespace red {
 namespace {
@@ -36,7 +37,7 @@ void OnDownloadsPageProbeLoad(const std::shared_ptr<State>& state, CefRefPtr<Cef
       page->GetMainFrame()->ExecuteJavaScript("const a=document.createElement('a');a.href='/notes.txt';a.download='';document.body.append(a);a.click();",
                                               page->GetMainFrame()->GetURL(), 0);
     });
-    Later(state, 2500, [](const std::shared_ptr<State>& s) { ExecuteShortcut(s, Shortcut::Downloads); });
+    Later(state, 2500, [](const std::shared_ptr<State>& s) { if (s->workspace) s->workspace->OpenDownloadsPage(); });
   } else if (url == kDownloadsUrl && state->downloads_page_phase == 1) {
     state->downloads_page_phase = 2;
     auto data = CefDictionaryValue::Create();

@@ -1,0 +1,397 @@
+--- a/js/assets.js
++++ b/js/assets.js
+@@ -706,6 +706,14 @@
+     };
+ })();
+ 
++assets.flushAssetCacheRegistry = () => saveAssetCacheRegistry();
++assets.filterCacheVersions = async keys => {
++    const registry = await getAssetCacheRegistry();
++    return ['assets.json', ...keys].map(key => [registry[key]?.writeTime, registry[key]?.resourceTime]);
++};
++
++const isStaticFilterInput = key => key === 'assets.json' || µb.selectedFilterLists.includes(key);
++
+ async function assetCacheRead(assetKey, updateReadTime = false) {
+     const t0 = Date.now();
+     const internalKey = `cache/${assetKey}`;
+@@ -751,6 +759,10 @@
+     }
+ 
+     const cacheDict = await getAssetCacheRegistry();
++    if ( isStaticFilterInput(assetKey) ) {
++        try { await µb.selfieManager.invalidate(); }
++        catch { return { assetKey, content, error: 'EIO' }; }
++    }
+ 
+     const { resourceTime, url } = options;
+     const entry = cacheDict[assetKey] || {};
+@@ -799,6 +811,10 @@
+         }
+     }
+     if ( removedContent.length !== 0 ) {
++        if ( removedEntries.some(isStaticFilterInput) ) {
++            try { await µb.selfieManager.invalidate(); }
++            catch { return; }
++        }
+         await Promise.all([
+             cacheStorage.remove(removedContent),
+             cacheStorage.set({ assetCacheRegistry }),
+@@ -897,7 +913,12 @@
+ };
+ 
+ const saveUserAsset = function(assetKey, content) {
+-    return vAPI.storage.set({ [assetKey]: content }).then(( ) => {
++    const values = { [assetKey]: content };
++    if ( assetKey === µb.userFiltersPath ) {
++        µb.selfieManager.invalidate();
++        values.solStaticCacheEpoch = null;
++    }
++    return vAPI.storage.set(values).then(( ) => {
+         return { assetKey, content };
+     });
+ };
+--- a/js/background.js
++++ b/js/background.js
+@@ -181,7 +181,7 @@
+     // Read-only
+     systemSettings: {
+         compiledMagic: 72,  // Increase when compiled format changes
+-        selfieMagic: 72,    // Increase when selfie format changes
++        selfieMagic: 1072001, // Sol cache format 1, based on upstream format 72
+     },
+ 
+     // https://github.com/uBlockOrigin/uBlock-issues/issues/759#issuecomment-546654501
+--- a/js/start.js
++++ b/js/start.js
+@@ -454,6 +454,7 @@
+ if ( selfieIsValid !== true ) {
+     try {
+         await µb.loadFilterLists();
++        µb.selfieManager.markStartupRebuild();
+         ubolog(`Filter lists ready ${Date.now()-vAPI.T0} ms after launch`);
+     } catch (ex) {
+         console.trace(ex);
+@@ -504,8 +505,8 @@
+ // https://github.com/chrisaljoudi/uBlock/issues/184
+ //   Check for updates not too far in the future.
+ io.addObserver(µb.assetObserver.bind(µb));
++let needEmergencyUpdate = false;
+ if ( µb.userSettings.autoUpdate ) {
+-    let needEmergencyUpdate = false;
+     const entries = await io.getUpdateAges({
+         filters: µb.selectedFilterLists,
+         internal: [ '*' ],
+@@ -523,6 +524,10 @@
+         updateDelay,
+         fetchDelay: needEmergencyUpdate ? 1000 : undefined
+     });
++}
++
++if ( needEmergencyUpdate === false ) {
++    µb.selfieManager.saveAfterStartupRefresh();
+ }
+ 
+ // Process alarm queue
+--- a/js/storage.js
++++ b/js/storage.js
+@@ -45,6 +45,7 @@
+ import staticExtFilteringEngine from './static-ext-filtering.js';
+ import { staticFilteringReverseLookup } from './reverselookup.js';
+ import staticNetFilteringEngine from './static-net-filtering.js';
++import webext from './webext.js';
+ import µb from './background.js';
+ 
+ /******************************************************************************/
+@@ -469,6 +470,8 @@
+         newKeys = newKeys.concat(oldKeys);
+     }
+     const newSet = new Set(newKeys);
++    const changed = oldKeys.join('\n') !== Array.from(newSet).join('\n');
++    if ( changed ) { this.selfieManager.invalidate(); }
+     // Purge unused filter lists from cache.
+     for ( const oldKey of oldKeys ) {
+         if ( newSet.has(oldKey) === false ) {
+@@ -477,7 +480,9 @@
+     }
+     newKeys = Array.from(newSet);
+     this.selectedFilterLists = newKeys;
+-    return vAPI.storage.set({ selectedFilterLists: newKeys });
++    return vAPI.storage.set(changed
++        ? { selectedFilterLists: newKeys, solStaticCacheEpoch: null }
++        : { selectedFilterLists: newKeys });
+ };
+ 
+ /******************************************************************************/
+@@ -896,6 +901,7 @@
+ {
+     const loadedListKeys = [];
+     let loadingPromise;
++    let buildGeneration;
+     let t0 = 0;
+ 
+     const elapsed = ( ) => `${Date.now() - t0} ms`;
+@@ -926,7 +932,7 @@
+             listKeys: loadedListKeys
+         });
+ 
+-        µb.selfieManager.destroy();
++        µb.selfieManager.finishBuild(buildGeneration);
+         µb.compiledFormatChanged = false;
+ 
+         loadingPromise = undefined;
+@@ -963,7 +969,7 @@
+         }
+         staticExtFilteringEngine.reset();
+         staticNetFilteringEngine.reset();
+-        µb.selfieManager.destroy();
++        buildGeneration = µb.selfieManager.beginBuild();
+         staticFilteringReverseLookup.resetLists();
+ 
+         ubolog(`loadFilterLists() All filters removed at ${elapsed()}`);
+@@ -1304,76 +1310,161 @@
+     //   JSON.stringify-ing ourselves results in a better baseline
+     //   memory usage at selfie-load time. For some reasons.
+ 
+-    const create = async function() {
+-        vAPI.alarms.clear('createSelfie');
+-        createTimer.off();
+-        if ( µb.inMemoryFilters.length !== 0 ) { return; }
+-        if ( Object.keys(µb.availableFilterLists).length === 0 ) { return; }
+-        await Promise.all([
+-            io.toCache('selfie/staticMain', {
+-                magic: µb.systemSettings.selfieMagic,
+-                availableFilterLists: µb.availableFilterLists,
+-            }),
+-            io.toCache('selfie/staticExtFilteringEngine',
+-                staticExtFilteringEngine.toSelfie()
+-            ),
+-            io.toCache('selfie/staticNetFilteringEngine',
+-                staticNetFilteringEngine.toSelfie()
+-            ),
++    // This format is local to Sol. Older builds never read a partially written
++    // Sol snapshot, even when the browser is downgraded after an interruption.
++    const prefix = 'selfie/staticSol1/';
++    const epochKey = 'solStaticCacheEpoch';
++    const local = webext.storage.local;
++    let epoch;
++    let epochWrite = Promise.resolve();
++    let cleanup = Promise.resolve();
++    let generation = 0;
++    let ready = false;
++    let builtConfig;
++    let writing = false;
++    let startupRebuild = false;
++
++    const configuration = () => JSON.stringify([
++        µb.selectedFilterLists,
++        µb.userSettings.importedLists,
++        µb.userSettings.parseAllABPHideFilters,
++        µb.userSettings.ignoreGenericCosmeticFilters,
++        µb.userSettings.userFiltersTrusted,
++        Object.entries(µb.hiddenSettings).sort(([a], [b]) => a.localeCompare(b)),
++    ]);
++    const inputVersions = async () => {
++        const { content } = await io.get(µb.userFiltersPath);
++        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content));
++        return JSON.stringify([
++            Array.from(new Uint8Array(digest)),
++            await io.filterCacheVersions(µb.selectedFilterLists),
+         ]);
+-        µb.selfieIsInvalid = false;
+-        ubolog('Filtering engine selfie created');
+-    };
+-
+-    const loadMain = async function() {
+-        const selfie = await io.fromCache('selfie/staticMain');
+-        if ( selfie instanceof Object === false ) { return false; }
+-        if ( selfie.magic !== µb.systemSettings.selfieMagic ) { return false; }
+-        if ( selfie.availableFilterLists instanceof Object === false ) { return false; }
+-        if ( Object.keys(selfie.availableFilterLists).length === 0 ) { return false; }
+-        µb.availableFilterLists = selfie.availableFilterLists;
+-        return true;
+-    };
+-
+-    const load = async function() {
+-        if ( µb.selfieIsInvalid ) { return false; }
+-        try {
+-            const results = await Promise.all([
+-                loadMain(),
+-                io.fromCache('selfie/staticExtFilteringEngine').then(selfie =>
+-                    staticExtFilteringEngine.fromSelfie(selfie)
+-                ),
+-                io.fromCache('selfie/staticNetFilteringEngine').then(selfie =>
+-                    staticNetFilteringEngine.fromSelfie(selfie)
+-                ),
+-            ]);
+-            if ( results.every(v => v) ) {
+-                return µb.loadRedirectResources();
+-            }
+-        }
+-        catch (reason) {
+-            ubolog(reason);
+-        }
+-        ubolog('Filtering engine selfie not available');
+-        destroy();
+-        return false;
+-    };
+-
+-    const destroy = function(options = {}) {
+-        if ( µb.selfieIsInvalid === false ) {
+-            io.remove(/^selfie\/static/, options);
+-            µb.selfieIsInvalid = true;
+-            ubolog('Filtering engine selfie marked for invalidation');
+-        }
++    };
++
++    const writeEpoch = token => {
++        epoch = token;
++        const write = epochWrite.catch(() => {}).then(() => local.set({ [epochKey]: token }));
++        epochWrite = write;
++        write.catch(reason => { ubolog(reason); });
++        return write;
++    };
++
++    const invalidate = () => {
++        generation += 1;
++        ready = false;
++        µb.selfieIsInvalid = true;
++        if ( epoch === null ) { return epochWrite; }
++        return writeEpoch(null);
++    };
++
++    const schedule = () => {
+         vAPI.alarms.create('createSelfie', {
+             delayInMinutes: (µb.hiddenSettings.selfieDelayInSeconds + 17) / 60,
+         });
+         createTimer.offon({ sec: µb.hiddenSettings.selfieDelayInSeconds });
+     };
+ 
++    const destroy = function(options = {}) {
++        const remove = µb.selfieIsInvalid === false || options.janitor;
++        const revoked = invalidate();
++        if ( remove && !writing ) {
++            cleanup = cleanup.then(() => revoked).then(() => io.remove(/^selfie\/static/, options))
++                .catch(reason => ubolog(reason));
++        }
++        schedule();
++    };
++
++    const create = async function() {
++        if ( writing || !ready || !µb.selfieIsInvalid ) { return; }
++        if ( µb.inMemoryFilters.length !== 0 ) { return; }
++        if ( Object.keys(µb.availableFilterLists).length === 0 ) { return; }
++        if ( configuration() !== builtConfig ) { return; }
++        vAPI.alarms.clear('createSelfie');
++        createTimer.off();
++        writing = true;
++        const expected = generation;
++        const token = crypto.randomUUID();
++        const config = builtConfig;
++        const current = () => ready && generation === expected && configuration() === config;
++        try {
++            await cleanup;
++            if ( !current() ) { return; }
++            const inputs = await inputVersions();
++            if ( !current() ) { return; }
++            await writeEpoch(token);
++            if ( !current() ) { return; }
++            // Serialize the engines separately so both large encoded values do
++            // not have to be kept alive through a parallel cache write.
++            await io.toCache(prefix + 'network', { token, value: staticNetFilteringEngine.toSelfie() });
++            if ( !current() ) { return; }
++            await io.toCache(prefix + 'cosmetic', { token, value: staticExtFilteringEngine.toSelfie() });
++            if ( !current() ) { return; }
++            await io.toCache(prefix + 'header', {
++                token, config, inputs, magic: µb.systemSettings.selfieMagic,
++                lists: µb.availableFilterLists,
++            });
++            await io.flushAssetCacheRegistry();
++            if ( !current() ) { return; }
++            µb.selfieIsInvalid = false;
++            ubolog('Filtering engine selfie created');
++        } catch (reason) {
++            ubolog(reason);
++        } finally {
++            if ( epoch === token && µb.selfieIsInvalid ) {
++                await writeEpoch(null).catch(reason => ubolog(reason));
++            }
++            writing = false;
++            if ( ready && µb.selfieIsInvalid ) { schedule(); }
++        }
++    };
++
++    const load = async function() {
++        if ( µb.selfieIsInvalid ) { return false; }
++        try {
++            const marker = await local.get(epochKey);
++            epoch = marker?.[epochKey] ?? null;
++            if ( typeof epoch !== 'string' ) { return false; }
++            const token = epoch;
++            const header = await io.fromCache(prefix + 'header');
++            if ( header?.token !== token || header.magic !== µb.systemSettings.selfieMagic ||
++                header.config !== configuration() || header.inputs !== await inputVersions() ||
++                !Object.keys(header.lists || {}).length ) { return false; }
++            const [network, cosmetic] = await Promise.all([
++                io.fromCache(prefix + 'network'), io.fromCache(prefix + 'cosmetic'),
++            ]);
++            if ( token !== epoch || network?.token !== token || cosmetic?.token !== token ) { return false; }
++            if ( !await staticNetFilteringEngine.fromSelfie(network.value) ||
++                 !await staticExtFilteringEngine.fromSelfie(cosmetic.value) ) { return false; }
++            µb.availableFilterLists = header.lists;
++            return µb.loadRedirectResources();
++        } catch (reason) {
++            ubolog(reason);
++            return false;
++        }
++    };
++
++    const beginBuild = () => {
++        destroy();
++        return { generation, config: configuration() };
++    };
++    const finishBuild = expected => {
++        builtConfig = expected.config;
++        ready = generation === expected.generation && configuration() === builtConfig;
++        if ( ready ) { schedule(); }
++    };
+     const createTimer = vAPI.defer.create(create);
+-
+-    µb.selfieManager = { load, create, destroy };
++    const markStartupRebuild = () => { startupRebuild = true; };
++    const saveAfterStartupRefresh = () => {
++        if ( !startupRebuild || !ready ) { return; }
++        startupRebuild = false;
++        createTimer.off();
++        createTimer.onidle(0, { timeout: 250 });
++    };
++
++    µb.selfieManager = {
++        load, create, destroy, invalidate, beginBuild, finishBuild,
++        markStartupRebuild, saveAfterStartupRefresh,
++    };
+ }
+ 
+ /******************************************************************************/
+@@ -1646,7 +1737,9 @@
+         // https://github.com/gorhill/uBlock/issues/2585
+         //   Whenever an asset is overwritten, the current selfie is quite
+         //   likely no longer valid.
+-        this.selfieManager.destroy();
++        if ( details.assetKey.startsWith('compiled/') === false ) {
++            this.selfieManager.destroy();
++        }
+         return;
+     }
+ 
+@@ -1670,7 +1763,9 @@
+             ) {
+                 redirectEngine.invalidateResourcesSelfie(io);
+             }
+-            this.loadFilterLists();
++            this.loadFilterLists().then(() => this.selfieManager.saveAfterStartupRefresh());
++        } else {
++            this.selfieManager.saveAfterStartupRefresh();
+         }
+         this.scheduleAssetUpdater();
+         broadcast({

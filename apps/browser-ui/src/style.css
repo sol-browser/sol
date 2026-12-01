@@ -590,7 +590,16 @@ body:has(.panel-root) { background: oklch(0.2607 calc(0.0193 * var(--theme-chrom
 .file-badge { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 36px; border-radius: 7px 11px 7px 7px;
   font: 700 8.5px/1 "Segoe UI", sans-serif; letter-spacing: .3px; color: hsl(var(--file-hue) 55% 80%);
   background: linear-gradient(160deg, hsl(var(--file-hue) 24% 32%), hsl(var(--file-hue) 20% 23%)); box-shadow: inset 0 0 0 1px #ffffff17, 0 1px 2px #0000002e; }
-.download[data-state="canceled"] .file-badge, .download[data-state="interrupted"] .file-badge { filter: grayscale(.8); opacity: .6; }
+/* A download's picture from Windows (FileIcon): its own icon or preview, with
+   the extension badge underneath until it loads (or alone when there is none). */
+.file-icon { position: relative; display: inline-grid; place-items: center; flex: 0 0 auto; width: var(--file-icon-size, 32px); height: var(--file-icon-size, 32px); }
+.file-icon > * { grid-area: 1 / 1; }
+.file-icon > img { width: 100%; height: 100%; object-fit: scale-down; opacity: 0; transition: opacity .18s ease; }
+.file-icon[data-shown="loaded"] > img { opacity: 1; }
+.file-icon[data-cover="true"] > img { object-fit: cover; }
+.file-icon > .file-badge { width: calc(var(--file-icon-size, 32px) * .8); height: calc(var(--file-icon-size, 32px) * .92); font-size: max(7.5px, calc(var(--file-icon-size, 32px) * .24)); }
+.file-icon[data-shown="loading"] > .file-badge { opacity: .55; }
+.download[data-state="canceled"] .file-icon, .download[data-state="interrupted"] .file-icon { filter: grayscale(.8); opacity: .6; }
 .download-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .download-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: oklch(0.9334 calc(0.0185 * var(--theme-text-chroma, 0)) calc(var(--theme-hue, 307) - 0.3)); }
 .download-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: oklch(0.6961 calc(0.0463 * var(--theme-text-chroma, 0)) calc(var(--theme-hue, 307) + 0.7)); font-variant-numeric: tabular-nums; }

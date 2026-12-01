@@ -287,6 +287,31 @@ CefRect EmbeddedContent::FullClientBounds() const {
   if (!state || !state->window || !GetClientRect(state->window->GetWindowHandle(), &client)) return WorkspacePhysicalBounds();
   return CefRect(0, 0, client.right - client.left, client.bottom - client.top);
 }
+void EmbeddedContent::KeepFullscreenPageInClient(int id, HWND page, WINDOWPOS& position) const {
+  if (!IsFullscreenPage(id)) return;
+  const auto state = state_.lock();
+  if (!state || !state->window || !state->window->IsFullscreen()) return;
+  const HWND root = state->window->GetWindowHandle();
+  if (GetAncestor(page, GA_PARENT) != root) return;
+
+  // Chromium's OnBackgroundFullscreen uses the screen rect minus one row for
+  // its taskbar workaround. On a Chrome child HWND, desktop x/y can move the
+  // whole page outside its parent until our stacking observer runs.
+  MONITORINFO monitor{sizeof(monitor)};
+  if (!GetMonitorInfoW(MonitorFromWindow(page, MONITOR_DEFAULTTOPRIMARY), &monitor)) return;
+  const auto& screen = monitor.rcMonitor;
+  if (position.x != screen.left || position.y != screen.top ||
+      position.cx != screen.right - screen.left || position.cy != screen.bottom - screen.top - 1) return;
+
+  // Fill the actual parent client area, including a genuine one-row reduction
+  // if Chromium applied the taskbar workaround to the top-level window.
+  RECT client{};
+  if (!GetClientRect(root, &client) || IsRectEmpty(&client)) return;
+  position.x = client.left;
+  position.y = client.top;
+  position.cx = client.right - client.left;
+  position.cy = client.bottom - client.top;
+}
 void EmbeddedContent::SetFullscreen(CefRefPtr<CefBrowser> browser, bool fullscreen) {
   auto state = state_.lock();
   if (!state || !state->window || !browsers_.contains(browser->GetIdentifier())) return;

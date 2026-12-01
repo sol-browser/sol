@@ -16,6 +16,10 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 TIMEOUT_S = 900
+# Smokes that need inputs a regression run cannot supply (a baseline build, an
+# Electron app, an explicit protected-media build): run them by hand.
+MANUAL = {"protected_media_smoke", "shell_profile_smoke", "spotify_ecs_tab_smoke"}
+SKIPPED = 77  # A smoke exits with this when the PC lacks what it needs (e.g. a second display).
 
 
 def main():
@@ -36,6 +40,10 @@ def main():
         env["RED_ACCEPT_DEV_SHUTDOWN_DCHECK"] = "1"
     results = []
     for smoke in smokes:
+        if smoke.stem in MANUAL and not args.only:
+            print(f"[{len(results) + 1}/{len(smokes)}] {smoke.stem} ... SKIP (manual: needs arguments)", flush=True)
+            results.append({"smoke": smoke.stem, "passed": None, "code": "manual", "seconds": 0, "tail": []})
+            continue
         started = time.monotonic()
         log = out / f"{smoke.stem}.log"
         print(f"[{len(results) + 1}/{len(smokes)}] {smoke.stem} ...", end=" ", flush=True)
@@ -47,12 +55,15 @@ def main():
                 code = "timeout"
         seconds = round(time.monotonic() - started)
         tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
-        results.append({"smoke": smoke.stem, "passed": code == 0, "code": code, "seconds": seconds, "tail": tail})
-        print("PASS" if code == 0 else f"FAIL ({code})", f"{seconds}s", flush=True)
+        skipped = code == SKIPPED
+        results.append({"smoke": smoke.stem, "passed": None if skipped else code == 0, "code": code, "seconds": seconds, "tail": tail})
+        print("SKIP" if skipped else "PASS" if code == 0 else f"FAIL ({code})", f"{seconds}s", flush=True)
         (out / "summary.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
-    passed = sum(r["passed"] for r in results)
-    print(f"\n{passed}/{len(results)} passed; details in {out}")
-    return 0 if passed == len(results) else 1
+    ran = [r for r in results if r["passed"] is not None]
+    passed = sum(r["passed"] for r in ran)
+    skipped = len(results) - len(ran)
+    print(f"\n{passed}/{len(ran)} passed" + (f", {skipped} skipped" if skipped else "") + f"; details in {out}")
+    return 0 if passed == len(ran) else 1
 
 
 if __name__ == "__main__":

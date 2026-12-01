@@ -90,4 +90,9 @@ std::string ResolveInterfaceLanguage(std::string_view preference, std::string_vi
   return "en";
 }
 
+std::string SystemInterfaceLocale(std::string_view probe_override) {
+  if (probe_override == "en" || probe_override == "uk") return std::string(probe_override);
+  return ReadWindowsBrowserLocale().chromium;
+}
+
 }  // namespace red

@@ -9,6 +9,8 @@ namespace fs = std::filesystem;
 constexpr wchar_t kAttempted[] = L"shell-protection-restart-attempted";
 constexpr wchar_t kPending[] = L"sol-rebuild-interface";
 bool scheduled = false;
+bool relaunch = false;
+constexpr wchar_t kRelaunchFromVariable[] = L"SOL_RELAUNCHED_FROM";
 }  // namespace
 
 ShellQuarantine QuarantineShellProfile(const fs::path& profile) {
@@ -50,11 +52,28 @@ bool ScheduleShellReset(const fs::path& profile) {
   return true;
 }
 bool ShellResetScheduled() { return scheduled; }
+void ScheduleRelaunch() { relaunch = true; }
+bool RelaunchScheduled() { return relaunch; }
+void WaitForRelaunchingProcess() {
+  wchar_t value[16] = {};
+  const DWORD length = GetEnvironmentVariableW(kRelaunchFromVariable, value, 16);
+  SetEnvironmentVariableW(kRelaunchFromVariable, nullptr);  // not for this process's children
+  if (!length || length >= 16) return;
+  const DWORD id = static_cast<DWORD>(wcstoul(value, nullptr, 10));
+  if (!id || id == GetCurrentProcessId()) return;
+  const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, id);
+  if (!process) return;  // already gone
+  WaitForSingleObject(process, 15000);
+  CloseHandle(process);
+}
 bool ShellResetPending(const fs::path& profile) {
   return GetFileAttributesW((profile / L"Shell" / kPending).c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 bool Relaunch() {
   std::wstring line = GetCommandLineW();
+  // This process still holds the profile until it exits; the new one waits for
+  // that (WaitForRelaunchingProcess) instead of finding the profile in use.
+  SetEnvironmentVariableW(kRelaunchFromVariable, std::to_wstring(GetCurrentProcessId()).c_str());
   STARTUPINFOW startup{sizeof(startup)}; PROCESS_INFORMATION process{};
   if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) return false;
   CloseHandle(process.hThread); CloseHandle(process.hProcess);

@@ -100,6 +100,18 @@ void OnProtocolsProbeFrame(const std::shared_ptr<State>& state, CefRefPtr<CefBro
       }));
     } else {
       state->protocols_phase = 3;
+      if (const auto shell = state->browsers.find(state->shell_id); shell != state->browsers.end()) {
+        const auto frame = shell->second->GetMainFrame();
+        frame->ExecuteJavaScript(R"JS((() => {
+          const deadline = performance.now() + 440;
+          function check() {
+            const icon = document.querySelector('.tree-row[data-active="true"] svg[data-file-icon="pdf"]');
+            if (icon?.getBoundingClientRect().width) console.info('RED_PROTOCOLS_LOCAL_ICON:pdf');
+            else if (performance.now() < deadline) setTimeout(check, 25);
+          }
+          check();
+        })())JS", frame->GetURL(), 0);
+      }
       Later(state, 500, base::BindOnce([](const std::shared_ptr<State>& s) {
         s->content->GetMainFrame()->LoadURL(s->protocols_start);
       }));

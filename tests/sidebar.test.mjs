@@ -2,6 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { placement, descendant, ordered, displayTitle, sidebarWidth, favoriteColumns, favoriteColumnLimit, archiveOrder, pinnedAway, sidebarTitle, tabCloseIcon, tabCloseMethod, folderRemovalSummary, sidebarLayoutKey, sidebarMoveIntersectsViewport, sameRowNode, preloadable, preloadHoverMs } from '../apps/browser-ui/src/sidebar-model.ts';
 import { sidebarPresentation } from '../apps/browser-ui/src/sidebar-presentation.ts';
+import { fileIconKind } from '../apps/browser-ui/src/file-icon-model.ts';
+
+test('local document icons use the actual last extension, including encoded and mixed-case names', () => {
+  for (const [name, kind] of [
+    ['презентация%2EPdF#page=4', 'pdf'], ['index.HTML', 'html'], ['vector.svg', 'svg'], ['photo.webp', 'image'],
+    ['clip.webm', 'video'], ['song.MP3', 'audio'], ['notes.md', 'text'], ['budget.csv', 'table'],
+    ['data.json', 'data'], ['theme.css', 'code'], ['report.pdf.unknown', 'file'], ['README', 'file'],
+  ]) assert.equal(fileIconKind({ url: `file:///C:/fixture/${name}`, currentUrl: '', live: false }), kind, name);
+});
+
+test('file marks follow a live document and use the saved URL while unloaded or starting', () => {
+  const tab = { url: 'file:///C:/fixture/saved.pdf', currentUrl: 'file:///C:/fixture/current.png', live: true };
+  assert.equal(fileIconKind(tab), 'image');
+  assert.equal(fileIconKind({ ...tab, live: false }), 'pdf');
+  assert.equal(fileIconKind({ ...tab, currentUrl: 'about:blank' }), 'pdf');
+  assert.equal(fileIconKind({ ...tab, currentUrl: 'https://example.test/docs/manual.pdf' }), undefined);
+  assert.equal(fileIconKind({ ...tab, currentUrl: 'file://server/share/manual.pdf' }), undefined);
+  assert.equal(fileIconKind({ ...tab, currentUrl: 'file:///C:/folder.pdf/' }), undefined);
+});
 
 const n = (id, parentId, position, kind = 'tab', pinned = false) => ({ id, parentId, position, kind, pinned, archived: false, favorite: false });
 const nodes = () => [n('today', '', 0), n('folder', '', 1, 'folder', true), n('sibling', '', 2, 'tab', true), n('nested', 'folder', 0, 'folder', true), n('child', 'nested', 0, 'tab', true)];

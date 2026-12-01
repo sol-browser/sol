@@ -4,6 +4,8 @@
 #include "integrations/protected_media_host.h"
 #include "app/session.h"
 #include "app/auto_archive.h"
+#include "app/browsing_profiles.h"
+#include "downloads/download_manager.h"
 #include "windows/embedded_content.h"
 #include "integrations/providers.h"
 namespace red {
@@ -36,8 +38,9 @@ bool WorkspaceController::AutoArchiveProtected(const std::string& id) const {
   }
   return false;
 }
-void WorkspaceController::AutoArchiveUnload(const std::string& id, std::function<void(bool)> done) {
-  if (AutoArchiveBusy() || AutoArchiveProtected(id) || auto_closing_.contains(id)) { done(false); return; }
+void WorkspaceController::AutoArchiveUnload(const std::string& id, std::function<void(bool)> done, bool under_pressure) {
+  if (AutoArchiveBusy() || AutoArchiveProtected(id) || auto_closing_.contains(id) ||
+      (under_pressure && !UnloadKeepsPlace(id, true))) { done(false); return; }
   const auto browser=LiveBrowser(id); if (!browser) { done(true); return; }
 #if RED_CEF_NAVIGATION_STATE
   // Kept like Chrome's discarded tabs; a beforeunload veto keeps the page and
@@ -48,6 +51,7 @@ void WorkspaceController::AutoArchiveUnload(const std::string& id, std::function
   // Keyed by the page's address: Today tabs save it as theirs when the page closes;
   // Pinned/Favorites unload only while on their saved address (UnloadKeepsPlace).
   if (auto saved = browser->GetHost()->GetNavigationState()) discarded_[id] = {browser->GetMainFrame()->GetURL().ToString(), saved};
+  else if (under_pressure) { done(false); return; }
   else discarded_.erase(id);
 #endif
   auto_closing_[id]=std::move(done); Publish(); CloseBrowserWithDialogs(state_, browser, false);
@@ -58,13 +62,26 @@ void WorkspaceController::UnloadPreload(const std::string& id, std::function<voi
   const auto browser=LiveBrowser(id); if (!browser) { done(true); return; }
   auto_closing_[id]=std::move(done); Publish(); CloseBrowserWithDialogs(state_, browser, false);
 }
-bool WorkspaceController::UnloadKeepsPlace(const std::string& id) const {
+bool WorkspaceController::UnloadKeepsPlace(const std::string& id, bool under_pressure) const {
   const auto node=std::find_if(tree_.nodes.begin(),tree_.nodes.end(),[&](const auto& n) { return n.id==id; });
   const auto browser=LiveBrowser(id);
   if (node==tree_.nodes.end() || node->folder || node->archived || !browser || crashed_.contains(browser->GetIdentifier())) return false;
   // Never the selected page or a selected split's panes, even while minimized.
   if (tree_.active_id==id) return false;
   if (const auto* split=SelectedSplit(); split && split->Contains(id)) return false;
+  if (under_pressure) {
+#if RED_CEF_NAVIGATION_STATE
+    const auto state = state_.lock();
+    const auto bid = browser->GetIdentifier();
+    if (!state || browser->IsLoading() || !loaded_.contains(bid) || browser->GetHost()->HasDevTools() ||
+        state->auto_pip_pages.contains(bid)) return false;
+    const auto profile = ProfileForBrowser(state, browser);
+    const auto downloads = profile ? profile->downloads : state->downloads;
+    if (downloads && downloads->HasActiveForBrowser(bid)) return false;
+#else
+    return false;
+#endif
+  }
   if (!node->pinned && !node->favorite) {  // Its current web address is saved on unload.
     const auto url=browser->GetMainFrame()->GetURL().ToString();
     return HasWebScheme(url);

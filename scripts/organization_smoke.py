@@ -5,10 +5,10 @@ import json
 import sqlite3
 import threading
 import uuid
-from smoke import ROOT, run
+from smoke import ROOT, run, tree_schema
 
 # The legacy fixture must migrate to the current workspace schema.
-CURRENT_SCHEMA = 14
+CURRENT_SCHEMA = tree_schema()
 
 
 def main():

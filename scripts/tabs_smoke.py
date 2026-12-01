@@ -92,8 +92,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--without-extension", action="store_true")
     parser.add_argument("--native-reference", action="store_true", help="Full native Chrome window + separate React shell reference")
-    parser.add_argument("--embedded", action="store_true", help="Native Chrome child windows inside one React shell; extension window grouping is a separate result")
+    parser.add_argument("--embedded", action="store_true", help="(default) Native Chrome child windows inside one React shell, Sol's hosting; extension window grouping is a separate result")
+    parser.add_argument("--chrome-tabs", action="store_true", help="Early experiment: native Chrome tabs in one extension window (known to fail: Sol does not host tabs this way)")
     args = parser.parse_args()
-    if args.embedded and args.native_reference:
+    if sum([args.embedded, args.native_reference, args.chrome_tabs]) > 1:
         parser.error("Choose only one hosting mode")
-    main(not args.without_extension, args.native_reference, args.embedded)
+    # Sol hosts every tab as its own child window (docs/tab-hosting.md), so the regression
+    # checks that; the Chrome-tab experiment stays available with --chrome-tabs.
+    main(not args.without_extension, args.native_reference, not (args.native_reference or args.chrome_tabs))

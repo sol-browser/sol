@@ -1,4 +1,7 @@
 #include "downloads/downloads_page.h"
+#include <windows.h>
+#include "windows/clipboard.h"
+#include "workspace/controller.h"
 #include "downloads/download_manager.h"
 #include "history/history_commands.h"
 #include "history/history_service.h"
@@ -14,11 +17,18 @@ bool WholeNumber(CefRefPtr<CefValue> v, int64_t& out) {
   out = static_cast<int64_t>(value); return true;
 }
 std::string Json(CefRefPtr<CefDictionaryValue> d) { auto v = CefValue::Create(); v->SetDictionary(d); return CefWriteJSON(v, JSON_WRITER_DEFAULT); }
+// A saved link Sol may fetch again or copy: http(s) only, never file: or data:.
+bool WebLink(const std::string& url) {
+  CefURLParts parts;
+  if (url.empty() || url.size() > 8192 || !CefParseURL(url, parts)) return false;
+  const auto scheme = CefString(&parts.scheme).ToString();
+  return (scheme == "https" || scheme == "http") && parts.host.length;
+}
 }  // namespace
 
 bool HandleDownloadsPageCommand(const std::shared_ptr<State>& state, const std::string& method,
                                 CefRefPtr<CefDictionaryValue> d, CefRefPtr<CefMessageRouterBrowserSide::Callback> cb,
-                                std::shared_ptr<BrowsingProfile> profile) {
+                                std::shared_ptr<BrowsingProfile> profile, CefRefPtr<CefBrowser> browser) {
   const auto history = profile ? profile->history : state->history;
   const auto downloads = profile ? profile->downloads : state->downloads;
   if (!method.starts_with("downloads.")) return false;
@@ -39,6 +49,8 @@ bool HandleDownloadsPageCommand(const std::shared_ptr<State>& state, const std::
         row->SetDouble("finishedAt", static_cast<double>(r.finished_at));
         // Whether the file is still where it was saved (deleted or moved otherwise).
         row->SetBool("exists", r.state == "complete" && std::filesystem::is_regular_file(r.path, ignored));
+        // Only whether there is a link to retry or copy; the address itself stays native.
+        row->SetBool("link", WebLink(r.url));
         items->SetDictionary(items->GetSize(), row);
       }
       auto result = CefDictionaryValue::Create();
@@ -50,11 +62,35 @@ bool HandleDownloadsPageCommand(const std::shared_ptr<State>& state, const std::
   }
   const auto action = d->GetType("action") == VTYPE_STRING ? d->GetString("action").ToString() : "";
   if (method == "downloads.file" && d->GetSize() == 3 && WholeNumber(d->GetValue("id"), number) && number >= 1 &&
-      (action == "open" || action == "show" || action == "copy" || action == "recycle" || action == "remove")) {
-    history->Download(number, [cb, action, id = number, history, downloads, weak = std::weak_ptr<State>(state)](std::optional<DownloadRecord> record) {
+      (action == "open" || action == "show" || action == "copy" || action == "recycle" || action == "remove" || action == "drag" ||
+       action == "copyLink" || action == "retry")) {
+    history->Download(number, [cb, action, id = number, history, downloads, browser, weak = std::weak_ptr<State>(state)](std::optional<DownloadRecord> record) {
       auto state = weak.lock(); if (!state || !history) { cb->Failure(503, "Downloads unavailable"); return; }
       if (!record) { cb->Failure(404, "Download is no longer in the list"); return; }
       std::string error;
+      if (action == "copyLink" || action == "retry") {
+        if (!WebLink(record->url)) { cb->Failure(409, "This download has no link"); return; }
+        if (action == "copyLink") {
+          HWND owner = browser && browser->GetHost() ? GetAncestor(browser->GetHost()->GetWindowHandle(), GA_ROOT) : nullptr;
+          if (const int code = CopyLinkText(owner, CefString(record->url).ToWString())) { cb->Failure(code, "Could not copy the link"); return; }
+        } else {
+          // Downloads again the way a link does: a background tab follows the
+          // link with the site's cookies and closes itself once the file is saved.
+          if (!state->workspace) { cb->Failure(409, "Retry needs a browser window"); return; }
+          state->workspace->OpenLink(record->url, false);
+        }
+        cb->Success("{}");
+        return;
+      }
+      if (action == "drag") {
+        if (record->state != "complete") { cb->Failure(409, "The file is not available"); return; }
+        // Answered first: Windows runs its drag loop until the drop, longer
+        // than the UI waits for a reply.
+        cb->Success("{}");
+        HWND window = browser && browser->GetHost() ? GetAncestor(browser->GetHost()->GetWindowHandle(), GA_ROOT) : nullptr;
+        DownloadManager::DragFile(record->path, window, error);
+        return;
+      }
       if (action != "remove") {
         if (record->state != "complete") { cb->Failure(409, "The file is not available"); return; }
         if (const int code = DownloadManager::FileAction(record->path, action, error)) { cb->Failure(code, error); return; }

@@ -75,7 +75,7 @@ export type SplitViewInfo = { anchor: string; focused: string; expanded: string;
 export type DevToolsInfo = { id: number; side: 'right' | 'bottom' | 'left' | 'window'; extent: number; header: DockBounds; divider: DockBounds };
 export type DeviceSettings = { enabled: boolean; width: number; height: number; dpr: number; scale: number; mobile: boolean; touch: boolean };
 export type DevicePreview = DeviceSettings & { id: number; pending: boolean; error: string; effectiveScale: number; toolbar: DockBounds; viewport: DockBounds; area: DockBounds };
-export type LibrarySection = 'spaces' | 'archive' | 'routes';
+export type LibrarySection = 'spaces' | 'archive' | 'downloads' | 'routes';
 export type Snapshot = { revision: number; canGoBack: boolean; canGoForward: boolean; probeMode: boolean;
   workspaceEnabled?: boolean; schemaVersion?: number; treeRevision?: number; ready?: boolean; error?: string; browserFullscreen?: boolean;
   windowKind?: 'workspace' | 'standalone';
@@ -152,6 +152,8 @@ export type SearchEngine = 'google' | 'duckduckgo' | 'bing' | 'brave';
 export type Backdrop = 'none' | 'mica' | 'acrylic';
 /** Times on History and Downloads: the Windows short time format, or a fixed clock. */
 export type Clock = 'system' | '12' | '24';
+/** Windows screenshots in Library > Downloads: not asked yet, shown or hidden. */
+export type LibraryScreenshots = 'ask' | 'show' | 'hide';
 export type KeyBinding = { key: number; ctrl: boolean; shift: boolean; alt: boolean };
 export type LinkRoute = { match: 'contains' | 'exact' | 'regex'; pattern: string; destination: string };
 export type LinkRouting = { rules: LinkRoute[]; fallback: string };
@@ -183,7 +185,7 @@ export function parseLinkRoutingSnapshot(value: unknown): LinkRoutingSnapshot {
     throw new Error('Invalid link routing snapshot');
   return { routing: value.routing, revision: value.revision };
 }
-export type BrowserPreferences = { schema: 1; searchEngine: SearchEngine; searchSuggestions?: boolean; siteSearches?: SiteSearch[]; siteSearchActivation?: SiteSearchActivation; autoArchiveHours?: number; autoPictureInPicture?: boolean; autoPipSites?: Record<string, boolean>; pipButton?: boolean; preloadOnHover?: boolean; contentBlocker?: boolean; littleSolLinks?: boolean; littleSolClick?: boolean; littleSolHotkey?: boolean; unloadMinutes?: number; clock?: Clock; backdrop?: Backdrop; downloadDirectory: string; askDownload: boolean;
+export type BrowserPreferences = { schema: 1; searchEngine: SearchEngine; searchSuggestions?: boolean; siteSearches?: SiteSearch[]; siteSearchActivation?: SiteSearchActivation; autoArchiveHours?: number; autoPictureInPicture?: boolean; autoPipSites?: Record<string, boolean>; pipButton?: boolean; preloadOnHover?: boolean; contentBlocker?: boolean; littleSolLinks?: boolean; littleSolClick?: boolean; littleSolHotkey?: boolean; unloadMinutes?: number; clock?: Clock; backdrop?: Backdrop; libraryScreenshots?: LibraryScreenshots; downloadDirectory: string; askDownload: boolean;
   littleSolBinding?: KeyBinding;
   linkRouting?: LinkRouting;
   notesProvider?: 'googleDocs' | 'word'; integrations?: IntegrationSettings; interfaceLanguage?: InterfaceLanguage;
@@ -201,6 +203,7 @@ export type SettingsCommand = { method: 'settings.get' | 'settings.ready' | 'set
   | { method: 'settings.set'; key: 'siteSearchActivation'; value: SiteSearchActivation }
   | { method: 'settings.set'; key: 'backdrop'; value: Backdrop }
   | { method: 'settings.set'; key: 'clock'; value: Clock }
+  | { method: 'settings.set'; key: 'libraryScreenshots'; value: Exclude<LibraryScreenshots, 'ask'> }
   | { method: 'settings.set'; key: 'interfaceLanguage'; value: InterfaceLanguage }
   | { method: 'settings.set'; key: 'askDownload' | 'searchSuggestions' | 'autoPictureInPicture' | 'pipButton' | 'preloadOnHover' | 'contentBlocker' | 'littleSolLinks' | 'littleSolClick' | 'littleSolHotkey'; value: boolean }
   | { method: 'settings.set'; key: 'autoArchiveHours' | 'unloadMinutes'; value: number }
@@ -273,6 +276,7 @@ export function parseSettingsSnapshot(raw: string): SettingsSnapshot {
   if (object(prefs) && prefs.integrations !== undefined && !validIntegrationSettings(prefs.integrations)) throw new Error('Invalid integrations');
   if (object(prefs) && prefs.unloadMinutes !== undefined && (typeof prefs.unloadMinutes !== 'number' || ![0,15,30,60,120,360].includes(prefs.unloadMinutes))) throw new Error('Invalid unload preference');
   if (object(prefs) && prefs.clock !== undefined && !['system', '12', '24'].includes(String(prefs.clock))) throw new Error('Invalid clock preference');
+  if (object(prefs) && prefs.libraryScreenshots !== undefined && !['ask', 'show', 'hide'].includes(String(prefs.libraryScreenshots))) throw new Error('Invalid screenshots preference');
   if (value.systemHour12 !== undefined && typeof value.systemHour12 !== 'boolean') throw new Error('Invalid system clock');
   if (object(prefs) && prefs.backdrop !== undefined && !['none', 'mica', 'acrylic'].includes(String(prefs.backdrop))) throw new Error('Invalid backdrop preference');
   if (value.backdrop !== undefined && (!object(value.backdrop) || typeof value.backdrop.available !== 'boolean' ||
@@ -329,7 +333,7 @@ export function validTheme(t: unknown): t is Theme {
 // Native exposes no file paths; byte counts are doubles (> 2^31), total -1 when unknown.
 export type DownloadState = 'in_progress' | 'paused' | 'complete' | 'canceled' | 'interrupted';
 export type DownloadItem = { id: number; name: string; origin: string; state: DownloadState; received: number; total: number; speed: number };
-export type DownloadAction = 'cancel' | 'pause' | 'resume' | 'open' | 'show' | 'remove';
+export type DownloadAction = 'cancel' | 'pause' | 'resume' | 'open' | 'show' | 'remove' | 'drag';
 export type ShortcutAction = 'address' | 'newTab' | 'closeTab' | 'nextTab' | 'previousTab' | 'sidebar' | 'pin' | 'back' | 'forward' | 'reload' | 'reloadBypass' | 'stop' | 'focusPage' | 'closeWindow' | 'devTools' | 'history' | 'downloads' | 'historyPage' | 'reopenClosed'
   | 'space1' | 'space2' | 'space3' | 'space4' | 'space5' | 'space6' | 'space7' | 'space8' | 'space9' | 'fullscreen' | 'settings' | 'newWindow' | 'pictureInPicture' | 'newPrivateWindow' | 'print' | 'copyUrl' | 'recentTab' | 'recentTabBack' | 'screenshot' | 'fullPageScreenshot' | 'capture'
   | 'splitFocusLeft' | 'splitFocusRight' | 'splitFocusUp' | 'splitFocusDown' | 'splitExpand';
@@ -615,7 +619,7 @@ export function parseSnapshot(raw: string): Snapshot {
       if (typeof s.activeSpace !== 'string' || (s.windowKind !== 'standalone' && !seen.has(s.activeSpace))) throw new Error('Invalid active space');
     }
     if (typeof s.sidebarVisible !== 'boolean' || (s.libraryOpen !== undefined && typeof s.libraryOpen !== 'boolean') ||
-        (s.librarySection !== undefined && s.librarySection !== 'archive' && s.librarySection !== 'spaces' && s.librarySection !== 'routes') || !object(s.contentBounds)
+        (s.librarySection !== undefined && s.librarySection !== 'archive' && s.librarySection !== 'spaces' && s.librarySection !== 'downloads' && s.librarySection !== 'routes') || !object(s.contentBounds)
       || !integer(s.contentBounds.x) || !integer(s.contentBounds.y)
       || !integer(s.contentBounds.width) || s.contentBounds.width < 1
       || !integer(s.contentBounds.height) || s.contentBounds.height < 1) throw new Error('Invalid workspace layout');

@@ -135,7 +135,7 @@ Arc for macOS, including its signature features.
 | AI tools / Arc Max | No | ✓ |
 | Browser account required | No | Yes |
 | Sync across devices | Beta² | Arc Sync |
-| Built-in ad blocker | Beta³ | Via extensions |
+| Built-in ad blocker | ✓³ | Via extensions |
 | Protected streaming (Netflix, Spotify) | Experimental⁴ | ✓ |
 
 **Not polished**: available, with rough edges.

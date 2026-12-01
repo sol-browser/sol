@@ -533,6 +533,30 @@ void TestTree() {
     Check(store.ApplySynced(next, opened.snapshot.revision).code == 409, "stale synced tree refused");
     auto broken = next; broken.spaces.clear();
     Check(store.ApplySynced(broken, saved.snapshot.revision).code == 400, "invalid synced tree refused");
+    if (saved) {
+      auto incoming = saved.snapshot;
+      incoming.spaces.front().name = "Renamed remotely";
+      red::TreeCommand activate{red::TreeAction::Activate};
+      activate.id = Id(13);
+      activate.expected_revision = incoming.revision;
+      auto selected = store.Apply(activate);
+      Check(selected && selected.snapshot.revision == incoming.revision, "activation leaves the prepared Sync revision valid");
+      auto merged = store.ApplySynced(incoming, incoming.revision);
+      auto persisted = store.Read();
+      const auto* tab = FindIn(persisted.snapshot, 13);
+      const auto* selected_tab = FindIn(selected.snapshot, 13);
+      Check(merged && persisted && persisted.snapshot.active_id == activate.id &&
+            persisted.snapshot.spaces.front().active_id == activate.id &&
+            persisted.snapshot.spaces.front().name == incoming.spaces.front().name &&
+            tab && selected_tab && tab->last_active_at == selected_tab->last_active_at && tab->last_active_at > 5,
+            "Sync persists the latest local selection and activity alongside the remote edit");
+
+      incoming.revision = persisted.snapshot.revision;
+      for (auto& node : incoming.nodes) if (node.id == activate.id) node.space = Id(2);
+      auto moved = store.ApplySynced(incoming, incoming.revision);
+      Check(moved && moved.snapshot.active_id.empty() && moved.snapshot.spaces.front().active_id.empty(),
+            "Sync clears a local selection moved out of its Space");
+    }
   }
   std::error_code ignored;
   fs::remove_all(db.parent_path(), ignored);

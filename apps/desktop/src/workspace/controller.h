@@ -158,6 +158,11 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   void OpenInternalPage(std::string_view url, const std::string& title);
   void OpenHistoryPage() { OpenInternalPage(kHistoryUrl, "History"); }
   void OpenDownloadsPage() { OpenInternalPage(kDownloadsUrl, "Downloads"); }
+  // Library's Downloads section, or the downloads page where Library is
+  // unavailable (Little Sol, private windows, fullscreen). |toggle| closes the
+  // Library when Downloads is already on screen (Ctrl+J).
+  void OpenDownloads(bool toggle = false);
+  void ToggleDownloads() { OpenDownloads(true); }
   // Ctrl+Shift+T: closed Today tabs are archived; restore the latest one.
   void ReopenClosed();
   // Sidebar menu: duplicate a tab as a new Today tab; mute a live tab (this
@@ -212,8 +217,8 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   bool AutoArchiveProtected(const std::string& id) const;
   // Memory unloading: a page may close without losing where it is (Today
   // keeps its current address; Pinned/Favorites only at their saved one).
-  bool UnloadKeepsPlace(const std::string& id) const;
-  void AutoArchiveUnload(const std::string& id, std::function<void(bool)> done);
+  bool UnloadKeepsPlace(const std::string& id, bool under_pressure = false) const;
+  void AutoArchiveUnload(const std::string& id, std::function<void(bool)> done, bool under_pressure = false);
   // Sidebar hover: starts loading an unloaded Pinned or Favorite page in the
   // background (preference preload_on_hover). Not opened within
   // kPreloadLifetimeMs, it leaves memory again.

@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
-import { Archive, ArrowLeft, Brush, ChevronLeft, ChevronRight, Ellipsis, Folder, Layers2, Move, Plus, RotateCcw, Route } from 'lucide-react';
+import { Archive, ArrowLeft, Brush, ChevronLeft, ChevronRight, Download, Ellipsis, Folder, Layers2, Move, Plus, RotateCcw, Route } from 'lucide-react';
 import { parseArchive, type LibrarySection, type Snapshot, type SpaceInfo, type SpacePlacement,
   type TreeMutation, type TreeNode } from '../../../packages/browser-contracts/src';
 import { openSidebarMenu, request } from './bridge';
 import { Icon } from './Icon';
+import { SiteMark } from './SiteMark';
 import { LibraryRoutes } from './LibraryRoutes';
+import { LibraryDownloads } from './LibraryDownloads';
 import { LibrarySelect, LibraryTooltip } from './LibrarySelect';
 import { dayKey, dayLabel } from './history-model';
 import { FolderGlyph, hasFolderGlyph } from './FolderGlyph';
@@ -29,6 +31,8 @@ export function Library({ snapshot, mutate, section, select, close, createSpace,
   const sections = [
     { id: 'spaces', icon: Layers2, label: t('sidebar.spaces') },
     { id: 'archive', icon: Archive, label: t('sidebar.archive') },
+    // A short rail label: "Завантаження" does not fit the rail.
+    { id: 'downloads', icon: Download, label: t('library.downloads') },
     { id: 'routes', icon: Route, label: t('library.routes') },
   ] as const;
   const index = Math.max(0, sections.findIndex(item => item.id === section));
@@ -51,11 +55,12 @@ export function Library({ snapshot, mutate, section, select, close, createSpace,
         aria-label={t('library.close')} data-tip={t('library.close')} onClick={close}><ArrowLeft size={18} aria-hidden="true" /></button>
     </aside>
     <LibraryContent key={section} direction={shown.direction}>
-      {section !== 'routes' && <h1 className="sr-only">{t(section === 'spaces' ? 'sidebar.spaces' : 'sidebar.archive')}</h1>}
+      {section !== 'routes' && <h1 className="sr-only">{t(section === 'spaces' ? 'sidebar.spaces' : section === 'downloads' ? 'settings.section.downloads' : 'sidebar.archive')}</h1>}
       {error && <p className="library-notice" role="alert">{error}</p>}
       {section === 'spaces' && <LibrarySpaces snapshot={snapshot} mutate={mutate} createSpace={createSpace} editSpace={editSpace}
         openProfiles={openProfiles} />}
       {section === 'archive' && <LibraryArchive snapshot={snapshot} mutate={mutate} />}
+      {section === 'downloads' && <LibraryDownloads snapshot={snapshot} />}
       {section === 'routes' && <LibraryRoutes spaces={snapshot.spaces ?? []} />}
     </LibraryContent>
   </section>;
@@ -123,7 +128,7 @@ function LibraryArchive({ snapshot, mutate }: WorkspaceProps) {
               setRows(current => current?.filter(item => item.id !== row.id && item.splitAnchor !== row.id));
             setRestoring(undefined);
           }}>
-          {row.favicon ? <img src={row.favicon} alt="" draggable={false} /> : <Icon name="globe" />}
+          <SiteMark node={row} />
           <span className="library-row-text"><strong>{row.splitTitle || displayTitle(row)}</strong>
             <small>{origin && <span className="library-row-space"
               style={{ '--library-space-color': swatchColor(origin.hue, origin.intensity) } as CSSProperties}>{spaceDisplayName(origin, t)}</span>}
@@ -348,7 +353,7 @@ function LibrarySpaces({ snapshot, mutate, createSpace, editSpace, openProfiles 
             aria-current={snapshot.activeId === node.id ? 'true' : undefined} disabled={blocked || node.closing}
             onDragStart={event => nodeDragStart(event, node)} onDragEnd={nodeDragEnd}
             onClick={() => void mutate({ method: 'tree.activate', id: node.id })}>
-            {node.favicon ? <img src={node.favicon} alt="" draggable={false} /> : <Icon name="globe" />}
+            <SiteMark node={node} />
             <span className="library-row-text"><strong>{node.splitTitle || displayTitle(node)}</strong></span>
           </button>
           {!node.parentId && spaces.length > 1 && <LibrarySelect label={t('library.moveTab')} heading={t('library.moveTab')} value=""

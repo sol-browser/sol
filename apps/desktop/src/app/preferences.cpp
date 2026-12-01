@@ -150,6 +150,10 @@ bool Decode(const std::string& json, Preferences& value) {
     if (data->GetType("clock") != VTYPE_STRING || !ValidClock(data->GetString("clock"))) return false;
     value.clock = data->GetString("clock");
   }
+  if (data->HasKey("libraryScreenshots")) {
+    if (data->GetType("libraryScreenshots") != VTYPE_STRING || !ValidLibraryScreenshots(data->GetString("libraryScreenshots"))) return false;
+    value.library_screenshots = data->GetString("libraryScreenshots");
+  }
   if (data->HasKey("autoArchiveHours")) {
     if (data->GetType("autoArchiveHours")!=VTYPE_INT || !ValidAutoArchiveHours(data->GetInt("autoArchiveHours"))) return false;
     value.auto_archive_hours=data->GetInt("autoArchiveHours");
@@ -247,6 +251,7 @@ CefRefPtr<CefListValue> SiteSearchList(const std::vector<SiteSearch>& sites) {
 bool ValidUnloadMinutes(int minutes) { return minutes==0 || minutes==15 || minutes==30 || minutes==60 || minutes==120 || minutes==360; }
 bool ValidBackdrop(const std::string& backdrop) { return backdrop == "none" || backdrop == "mica" || backdrop == "acrylic"; }
 bool ValidClock(const std::string& clock) { return clock == "system" || clock == "12" || clock == "24"; }
+bool ValidLibraryScreenshots(const std::string& value) { return value == "ask" || value == "show" || value == "hide"; }
 bool SystemTwelveHourClock() {
   wchar_t format[80] = {};
   if (GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTTIME, format, 80) > 0) {
@@ -324,6 +329,7 @@ CefRefPtr<CefDictionaryValue> BrowserPreferences::ToDictionary(const Preferences
   data->SetInt("unloadMinutes", value.unload_minutes);
   data->SetString("backdrop", value.backdrop);
   data->SetString("clock", value.clock);
+  data->SetString("libraryScreenshots", value.library_screenshots);
   data->SetString("startup", value.startup); data->SetString("homepage", value.homepage);
   const auto encode_binding = [](const KeyBinding& key) {
     auto binding = CefDictionaryValue::Create(); binding->SetInt("key", key.key); binding->SetBool("ctrl", key.ctrl);

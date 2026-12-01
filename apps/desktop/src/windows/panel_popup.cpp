@@ -1720,12 +1720,19 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
         if (auto self = weak.lock()) self->Hide(false);
       })) return true;
   if (kind_ == "downloads" && s->downloads) {
-    if (method == "downloads.openPage" && d->GetSize() == 1) { s->workspace->OpenDownloadsPage(); cb->Success(Response()); Hide(false); return true; }
+    if (method == "downloads.openPage" && d->GetSize() == 1) { s->workspace->OpenDownloads(); cb->Success(Response()); Hide(false); return true; }
     if (method == "downloads.clear" && d->GetSize() == 1) { s->downloads->ClearFinished(false); cb->Success(Response()); return true; }
     const auto action = d->GetType("action") == VTYPE_STRING ? d->GetString("action").ToString() : "";
     if (method == "downloads.control" && d->GetSize() == 3 && d->GetType("id") == VTYPE_INT && d->GetInt("id") >= 0 &&
-        (action == "cancel" || action == "pause" || action == "resume" || action == "open" || action == "show" || action == "remove")) {
+        (action == "cancel" || action == "pause" || action == "resume" || action == "open" || action == "show" || action == "remove" || action == "drag")) {
       std::string error;
+      if (action == "drag") {
+        // Answered first: Windows runs its drag loop until the drop, longer
+        // than the UI waits for a reply. The drag starts from this window.
+        cb->Success(Response());
+        s->downloads->Control(static_cast<uint32_t>(d->GetInt("id")), action, error, window_ ? window_->GetWindowHandle() : nullptr);
+        return true;
+      }
       if (const int code = s->downloads->Control(static_cast<uint32_t>(d->GetInt("id")), action, error)) { cb->Failure(code, error); return true; }
       cb->Success(Response()); return true;
     }

@@ -3,7 +3,10 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 #include "downloads/download_names.h"
+#include <algorithm>
 #include <chrono>
 #include "history/history_service.h"
 #include "include/base/cef_callback.h"
@@ -59,6 +62,44 @@ std::filesystem::path DownloadManager::DefaultDirectory() {
   return result;
 }
 
+namespace {
+// Test runs only: the visible top-level windows of this process, to see whether
+// Chromium's own "download started" animation (a popup widget flying towards
+// its hidden toolbar) appears. Sol's engine turns it off (red_20).
+std::vector<HWND> ProcessTopWindows() {
+  std::vector<HWND> windows;
+  EnumWindows([](HWND window, LPARAM data) -> BOOL {
+    DWORD process = 0; GetWindowThreadProcessId(window, &process);
+    if (process == GetCurrentProcessId() && IsWindowVisible(window)) reinterpret_cast<std::vector<HWND>*>(data)->push_back(window);
+    return TRUE;
+  }, reinterpret_cast<LPARAM>(&windows));
+  return windows;
+}
+void WatchNewWindows(std::weak_ptr<State> weak, std::vector<HWND> before, CefRefPtr<CefListValue> seen, int remaining) {
+  for (const HWND window : ProcessTopWindows()) {
+    if (std::find(before.begin(), before.end(), window) != before.end()) continue;
+    before.push_back(window);
+    wchar_t name[64] = {}; GetClassNameW(window, name, 64);
+    RECT rect{}; GetWindowRect(window, &rect);
+    const auto ex = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    auto row = CefDictionaryValue::Create();
+    row->SetString("class", CefString(name));
+    row->SetInt("width", rect.right - rect.left); row->SetInt("height", rect.bottom - rect.top);
+    row->SetBool("transparent", (ex & WS_EX_TRANSPARENT) != 0); row->SetBool("layered", (ex & WS_EX_LAYERED) != 0);
+    row->SetBool("noactivate", (ex & WS_EX_NOACTIVATE) != 0); row->SetBool("titled", GetWindowTextLengthW(window) > 0);
+    seen->SetDictionary(seen->GetSize(), row);
+  }
+  if (remaining > 0) {
+    CefPostDelayedTask(TID_UI, base::BindOnce(&WatchNewWindows, weak, std::move(before), seen, remaining - 1), 50);
+    return;
+  }
+  if (const auto state = weak.lock()) {
+    auto details = CefDictionaryValue::Create(); details->SetList("windows", seen);
+    state->Record("download_new_windows", details);
+  }
+}
+}  // namespace
+
 bool DownloadManager::OnBeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<CefBrowser> dialog_browser,
                                        CefRefPtr<CefDownloadItem> item, const CefString& suggested_name,
                                        CefRefPtr<CefBeforeDownloadCallback> callback) {
@@ -83,9 +124,13 @@ bool DownloadManager::OnBeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<
   auto& entry = entries_[item->GetId()];
   if (!entry.id) order_.push_back(item->GetId());
   entry.id = item->GetId();
+  entry.browser_id = browser ? browser->GetIdentifier() : 0;
   entry.name = CefString(path.filename().wstring()).ToString();
   entry.path = path;
   entry.origin = Origin(item->GetURL().ToString());
+  // The address the person started from (stable for Retry; the final one is often a signed, expiring link).
+  entry.url = item->GetOriginalUrl().ToString();
+  if (entry.url.empty()) entry.url = item->GetURL().ToString();
   entry.total = item->GetTotalBytes();
   ++started_;
   if (ask && dialog_browser && dialog_browser->IsValid()) {
@@ -103,6 +148,8 @@ bool DownloadManager::OnBeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<
     auto details = CefDictionaryValue::Create(); details->SetInt("id", static_cast<int>(entry.id));
     if (state->probe) details->SetString("file", entry.name);
     state->Record("download_started", details);
+    if (state->downloads_probe && started_ == 1)
+      WatchNewWindows(state, ProcessTopWindows(), CefListValue::Create(), 30);
   }
   SchedulePublish();
   return true;
@@ -154,7 +201,7 @@ CefRefPtr<CefListValue> DownloadManager::List() const {
   return list;
 }
 
-int DownloadManager::Control(uint32_t id, const std::string& action, std::string& error) {
+int DownloadManager::Control(uint32_t id, const std::string& action, std::string& error, void* window) {
   const auto found = entries_.find(id);
   if (found == entries_.end()) { error = "Unknown download"; return 404; }
   auto& entry = found->second;
@@ -165,6 +212,10 @@ int DownloadManager::Control(uint32_t id, const std::string& action, std::string
     else if (action == "pause") entry.control->Pause();
     else entry.control->Resume();
     return 0;
+  }
+  if (action == "drag") {
+    if (entry.state != "complete") { error = "The file is not available"; return 409; }
+    return DragFile(entry.path, window, error);
   }
   if (action == "open" || action == "show" || action == "copy" || action == "recycle") {
     if (entry.state != "complete") { error = "The file is not available"; return 409; }
@@ -218,6 +269,31 @@ int DownloadManager::FileAction(const std::filesystem::path& path, const std::st
   }
   error = "Unknown file action"; return 400;
 }
+int DownloadManager::DragFile(const std::filesystem::path& path, void* window, std::string& error) {
+  std::error_code ignored;
+  if (!std::filesystem::is_regular_file(path, ignored)) { error = "The file is not available"; return 409; }
+  // The press that began the drag in the UI must still be held; a released
+  // button would drop the file wherever the pointer is.
+  const int button = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+  if (!(GetAsyncKeyState(button) & 0x8000)) { error = "The drag already ended"; return 409; }
+  Microsoft::WRL::ComPtr<IShellItem> item;
+  Microsoft::WRL::ComPtr<IDataObject> data;
+  if (FAILED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item))) ||
+      FAILED(item->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data)))) { error = "Could not drag the file"; return 500; }
+  // Windows' own drag (its drag image, Explorer's copy/link rules, drops into
+  // other apps and web pages). Returns after the drop or Escape.
+  DWORD effect = DROPEFFECT_NONE;
+  const HRESULT result = SHDoDragDrop(static_cast<HWND>(window), data.Get(), nullptr, DROPEFFECT_COPY | DROPEFFECT_LINK, &effect);
+  if (FAILED(result)) { error = "Could not drag the file"; return 500; }
+  return 0;
+}
+
+std::optional<DownloadManager::FileRef> DownloadManager::FileFor(uint32_t id) const {
+  const auto found = entries_.find(id);
+  if (found == entries_.end() || found->second.path.empty()) return std::nullopt;
+  return FileRef{found->second.path, found->second.state == "complete"};
+}
+
 void DownloadManager::ForgetRecord(int64_t record_id) {
   for (auto it = entries_.begin(); it != entries_.end(); ++it) {
     if (it->second.record_id != record_id) continue;
@@ -239,6 +315,12 @@ CefRefPtr<CefListValue> DownloadManager::ActiveList() const {
     list->SetDictionary(list->GetSize(), row);
   }
   return list;
+}
+bool DownloadManager::HasActiveForBrowser(int browser_id) const {
+  return std::any_of(entries_.begin(), entries_.end(), [&](const auto& item) {
+    const auto& entry = item.second;
+    return entry.browser_id == browser_id && (entry.state == "in_progress" || entry.state == "paused");
+  });
 }
 void DownloadManager::ClearFinished(bool saved) {
   std::erase_if(order_, [&](uint32_t id) {
@@ -273,7 +355,7 @@ void DownloadManager::AddFinishedFile(const std::filesystem::path& path, const s
 void DownloadManager::Persist(Entry& entry) {
   if (!history_) return;  // Only persistent profiles bind a history service.
   const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-  DownloadRecord record{entry.record_id, entry.name, entry.origin, entry.state, entry.path, entry.received, entry.total, now};
+  DownloadRecord record{entry.record_id, entry.name, entry.origin, entry.state, entry.path, entry.received, entry.total, now, entry.url};
   history_->SaveDownload(record, [weak = weak_from_this(), id = entry.id](int64_t stored) {
     auto self = weak.lock(); if (!self || !stored) return;
     if (const auto found = self->entries_.find(id); found != self->entries_.end()) found->second.record_id = stored;

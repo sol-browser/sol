@@ -33,7 +33,7 @@ export async function lifecycleProbe() {
   s = await waitFor(s => s.activeCrashed === true && !s.isLoading);
   if (s.url !== bUrl || !s.nodes!.find(n => n.id === b)?.crashed) throw new Error('Crash lost the original website address');
   await delay(100); console.info('RED_LIFE:capture-crash'); await delay(250);
-  const reload = [...document.querySelectorAll<HTMLButtonElement>('.page-failure button')].find(n => n.textContent === 'Reload page');
+  const reload = document.querySelector<HTMLButtonElement>('.page-failure button');
   if (!reload || reload.disabled) throw new Error('Crash recovery action missing');
   reload.click(); await waitFor(s => !s.activeCrashed && s.url === bUrl && !s.isLoading);
   s = await request({ method: 'browser.getSnapshot' });

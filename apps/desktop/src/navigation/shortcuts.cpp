@@ -67,8 +67,9 @@ bool ExecuteShortcut(const std::shared_ptr<State>& state, Shortcut action) {
     case Shortcut::Settings: ShowSettings(state); break;
     case Shortcut::NewWindow: if (state->session && state->session->new_window) state->session->new_window(state, ""); break;
     case Shortcut::NewPrivateWindow: if (state->session && state->session->new_private_window) state->session->new_private_window(state); break;
-    // Ctrl+J opens the full downloads page (the popover belongs to the top-bar button).
-    case Shortcut::Downloads: if (state->panel_popup) state->panel_popup->Hide(false); state->workspace->OpenDownloadsPage(); break;
+    // Ctrl+J toggles Library's Downloads (the downloads page where Library is
+    // unavailable); the popover belongs to the top-bar button.
+    case Shortcut::Downloads: if (state->panel_popup) state->panel_popup->Hide(false); state->workspace->ToggleDownloads(); break;
     case Shortcut::ReopenClosed: state->workspace->ReopenClosed(); break;
     case Shortcut::PictureInPicture: if (page) TogglePictureInPicture(page); break;
     case Shortcut::Print: if (page) page->GetHost()->Print(); break;  // Chrome's print preview.

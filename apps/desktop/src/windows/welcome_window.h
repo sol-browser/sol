@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <optional>
 #include <string>
 #include "app/state.h"
 #include "include/views/cef_browser_view.h"
@@ -33,6 +34,8 @@ class WelcomeWindow : public std::enable_shared_from_this<WelcomeWindow> {
   std::shared_ptr<BrowserImport> import_;
   mutable CefRefPtr<CefDictionaryValue> default_status_;
   bool finished_ = false;
+  // The ad blocker setting the engine started with (it loads uBlock Origin only at startup).
+  std::optional<bool> blocker_at_start_;
 };
 // Shows the welcome for |state|'s window, which stays hidden until it finishes.
 void ShowWelcome(const std::shared_ptr<State>& state);

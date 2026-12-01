@@ -1,8 +1,9 @@
-import type { CSSProperties, MouseEvent, ReactNode } from 'react';
+import { useRef, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { DownloadAction, DownloadItem } from '../../../packages/browser-contracts/src';
 import { useMessages } from './i18n';
 import { Icon } from './Icon';
-import { extensionHue, extensionLabel, fraction, isActive, overallProgress, statusLine } from './downloads-model';
+import { extensionLabel, fraction, isActive, overallProgress, statusLine } from './downloads-model';
+import { FileIcon } from './FileIcon';
 
 /** Top-bar button beside the sidebar toggle; a ring shows combined progress, a pulse marks a new download. */
 export function DownloadsButton({ downloads, pulse, onOpen }: { downloads: DownloadItem[]; pulse: number; onOpen: (button: HTMLElement) => void }) {
@@ -54,9 +55,11 @@ function DownloadRow({ item, command, menu }: { item: DownloadItem; command: Com
     const target = event.currentTarget.getBoundingClientRect();
     menu(item.id, Math.round(event.clientX || target.right), Math.round(event.clientY || target.bottom));
   };
+  const drag = useDragOut(complete, () => command(item.id, 'drag'));
   return <li className="download" data-state={item.state} onContextMenu={openMenu}>
-    <button className="download-main" disabled={!complete} title={complete ? t('downloads.open', { name: item.name }) : undefined} onClick={() => command(item.id, 'open')}>
-      <span className="file-badge" style={{ '--file-hue': extensionHue(label) } as CSSProperties}>{label}</span>
+    <button className="download-main" disabled={!complete} title={complete ? t('downloads.open', { name: item.name }) : undefined}
+      {...drag.handlers} onClick={() => { if (!drag.consumeClick()) command(item.id, 'open'); }}>
+      <FileIcon source="s" id={item.id} name={item.name} size={34} ready={complete} />
       <span className="download-text"><span className="download-name">{item.name}</span><span className="download-status">{status}</span></span>
     </button>
     <span className="download-actions">
@@ -68,4 +71,29 @@ function DownloadRow({ item, command, menu }: { item: DownloadItem; command: Com
     {active && <span className="download-progress" data-indeterminate={progress === undefined} data-paused={item.state === 'paused'}>
       <span style={{ width: `${Math.round((progress ?? .35) * 100)}%` }} /></span>}
   </li>;
+}
+
+/** Pressing a finished file and moving a few pixels hands the drag to Windows
+ * (native, the file itself: into File Explorer, another app or a web page).
+ * The click that ends such a press does not open the file. */
+export function useDragOut(enabled: boolean, start: () => void) {
+  const press = useRef<{ x: number; y: number; started: boolean }>(undefined);
+  const dragged = useRef(false);
+  const handlers = {
+    onPointerDown: (event: PointerEvent) => {
+      dragged.current = false;
+      press.current = enabled && event.button === 0 && event.pointerType === 'mouse' ? { x: event.clientX, y: event.clientY, started: false } : undefined;
+    },
+    onPointerMove: (event: PointerEvent) => {
+      const current = press.current;
+      if (!current || current.started || !(event.buttons & 1)) return;
+      if (Math.hypot(event.clientX - current.x, event.clientY - current.y) < 6) return;
+      current.started = dragged.current = true;
+      start();
+    },
+    onPointerUp: () => { press.current = undefined; },
+    onPointerCancel: () => { press.current = undefined; },
+    onDragStart: (event: { preventDefault: () => void }) => event.preventDefault(),
+  };
+  return { handlers, consumeClick: () => { const was = dragged.current; dragged.current = false; return was; } };
 }

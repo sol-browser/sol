@@ -355,7 +355,9 @@ void StartPasswordsProbe(const std::shared_ptr<State>& state, CefRefPtr<CefBrows
   if(!saving) later(17000,[](std::weak_ptr<State> weak,CefRefPtr<CefBrowser>){if(auto s=weak.lock())ShowSettings(s);});
   if(!saving) later(19000,[](std::weak_ptr<State> weak,CefRefPtr<CefBrowser>){
     if(auto s=weak.lock();s&&s->settings_window)if(auto ui=s->settings_window->browser())
-      Eval(ui,"[...document.querySelectorAll('nav button')].find(b=>b.textContent==='Passwords')?.click()");
+      // Passwords sit under Profiles & data (the same route interface_language_smoke takes).
+      Eval(ui,"(async()=>{document.querySelector('.settings-nav [data-section=profiles]')?.click();"
+              "await new Promise(r=>setTimeout(r,200));document.querySelector('[data-subsection=passwords]')?.click();})()");
   });
   if(!saving) later(20000,[](std::weak_ptr<State> weak,CefRefPtr<CefBrowser>){
     if(auto s=weak.lock();s&&s->settings_window)if(auto ui=s->settings_window->browser()) {

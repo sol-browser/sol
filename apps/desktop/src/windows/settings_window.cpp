@@ -493,6 +493,9 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
       next.auto_archive_hours=data->GetInt("value"); valid=true;
     } else if (key == "clock" && data->GetType("value") == VTYPE_STRING && ValidClock(data->GetString("value"))) {
       next.clock = data->GetString("value"); valid = true;
+    } else if (key == "libraryScreenshots" && data->GetType("value") == VTYPE_STRING &&
+               ValidLibraryScreenshots(data->GetString("value"))) {
+      next.library_screenshots = data->GetString("value"); valid = true;
     } else if (key == "backdrop" && data->GetType("value") == VTYPE_STRING && ValidBackdrop(data->GetString("value"))) {
       next.backdrop = data->GetString("value"); valid = true;
     } else if (key == "startup" && data->GetType("value") == VTYPE_STRING) {

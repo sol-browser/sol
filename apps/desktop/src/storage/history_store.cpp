@@ -1,10 +1,31 @@
 #include "storage/history_store.h"
+#include <windows.h>
 #include <sqlite3.h>
+#include <array>
+#include <limits>
+#include <string_view>
 
 namespace red {
 namespace {
 constexpr int kApplicationId = 0x52454448;  // "REDH"
 constexpr int64_t kCollapseMs = 30LL * 60 * 1000;
+constexpr int kRecentSearchRows = 256;
+constexpr int kDayIndexCandidates = 16'384;
+constexpr int kRebuildDeleteRows = 4'096;
+constexpr char kSearchDeleteTrigger[] =
+    "CREATE TRIGGER visit_search_delete AFTER DELETE ON visits BEGIN"
+    " INSERT INTO visit_search(visit_search, rowid, title, url) VALUES('delete', old.id, old.title, old.url); END;";
+constexpr char kRebuildSearch[] = "INSERT INTO visit_search(visit_search) VALUES('rebuild');";
+constexpr char kSearchSchema[] =
+    "CREATE VIRTUAL TABLE visit_search USING fts5(title, url, content='visits', content_rowid='id',"
+    " tokenize='trigram', detail=none, columnsize=0);"
+    "INSERT INTO visit_search(visit_search, rank) VALUES('secure-delete', 1);"
+    "CREATE TRIGGER visit_search_insert AFTER INSERT ON visits BEGIN"
+    " INSERT INTO visit_search(rowid, title, url) VALUES(new.id, new.title, new.url); END;"
+    "CREATE TRIGGER visit_search_update AFTER UPDATE OF title, url ON visits"
+    " WHEN old.title != new.title OR old.url != new.url BEGIN"
+    " INSERT INTO visit_search(visit_search, rowid, title, url) VALUES('delete', old.id, old.title, old.url);"
+    " INSERT INTO visit_search(rowid, title, url) VALUES(new.id, new.title, new.url); END;";
 constexpr char kPruneFavicons[] = "DELETE FROM favicons WHERE host NOT IN (SELECT host FROM favicons ORDER BY updated_at DESC LIMIT 1000)";
 bool ValidFaviconRecord(const std::string& host, const std::string& png) {
   return !host.empty() && host.size() <= 253 && !png.empty() && png.size() <= 16 * 1024;
@@ -32,6 +53,43 @@ std::string Pattern(const std::string& query) {
   for (const char c : query) { if (c == '%' || c == '_' || c == '\\') out.push_back('\\'); out.push_back(c); }
   return out + "%";
 }
+// A compact FTS index stores which rows contain each trigram. A few separate
+// grams narrow the candidates; the original LIKE still decides every match.
+std::string SearchTerms(const std::string& query, bool indexed) {
+  if (!indexed || query.size() < 3 || query.size() > 800 || query.find('\0') != std::string::npos ||
+      !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, query.data(), static_cast<int>(query.size()), nullptr, 0)) return {};
+  std::vector<size_t> starts;
+  starts.reserve(query.size() + 1);
+  for (size_t i = 0; i < query.size(); ++i)
+    if ((static_cast<unsigned char>(query[i]) & 0xc0) != 0x80) starts.push_back(i);
+  if (starts.size() < 3) return {};
+  starts.push_back(query.size());
+  const size_t last = starts.size() - 4;
+  const std::array positions{size_t{0}, last / 2, last};
+  std::string terms;
+  size_t previous = starts.size();
+  for (const size_t pos : positions) {
+    if (pos == previous) continue;
+    if (!terms.empty()) terms += " AND ";
+    terms += '"';
+    for (size_t i = starts[pos]; i < starts[pos + 3]; ++i) {
+      if (query[i] == '"') terms += '"';
+      terms += query[i];
+    }
+    terms += '"';
+    previous = pos;
+  }
+  return terms;
+}
+std::string SearchSql(std::string_view select, std::string_view condition, bool indexed,
+                      std::string_view scan = "visits v") {
+  std::string sql(select);
+  sql += " FROM ";
+  if (indexed) sql += "visit_search CROSS JOIN visits v ON v.id=visit_search.rowid WHERE visit_search MATCH ?5 AND ";
+  else { sql += scan; sql += " WHERE "; }
+  sql += condition;
+  return sql;
+}
 Visit ReadVisit(Statement& s) { return {s.Number(0), s.Column(1), s.Column(2), s.Number(3)}; }
 }  // namespace
 
@@ -39,15 +97,24 @@ HistoryStore::~HistoryStore() { if (db_) sqlite3_close(db_); }
 bool HistoryStore::Exec(const char* sql) { return sqlite3_exec(db_, sql, nullptr, nullptr, nullptr) == SQLITE_OK; }
 bool HistoryStore::Open(const std::filesystem::path& path) {
   if (db_) return false;
+  if (OpenDatabase(path)) return true;
+  // A refused or unreadable file is left untouched: no reads or writes go to
+  // it through a half-opened connection (Sol 0.12.1 and earlier kept one).
+  if (db_) sqlite3_close(db_);
+  db_ = nullptr;
+  search_index_ = false;
+  return false;
+}
+bool HistoryStore::OpenDatabase(const std::filesystem::path& path) {
   const auto encoded = path.u8string();
   if (sqlite3_open_v2(reinterpret_cast<const char*>(encoded.c_str()), &db_,
       SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK) return false;
   sqlite3_busy_timeout(db_, 1500);
-  if (!Exec("PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")) return false;
+  if (!Exec("PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON;")) return false;
   int schema = -1, application = -1;
   { Statement v(db_, "PRAGMA user_version"); if (v.Row()) schema = static_cast<int>(v.Number(0)); }
   { Statement a(db_, "PRAGMA application_id"); if (a.Row()) application = static_cast<int>(a.Number(0)); }
-  if (schema < 0 || application < 0 || schema > 2 || (application != 0 && application != kApplicationId)) return false;
+  if (schema < 0 || application < 0 || schema > 3 || (application != 0 && application != kApplicationId)) return false;
   if (schema == 0) {
     { Statement t(db_, "SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'");
       if (!t.Row() || t.Number(0) != 0) return false; }  // Never adopt an unrelated database.
@@ -63,6 +130,16 @@ bool HistoryStore::Open(const std::filesystem::path& path) {
   if (schema < 2 && !Exec("BEGIN IMMEDIATE;"
       "CREATE TABLE favicons(host TEXT PRIMARY KEY, png BLOB NOT NULL, updated_at INTEGER NOT NULL);"
       "CREATE INDEX favicons_time ON favicons(updated_at); PRAGMA user_version=2; COMMIT;")) { Exec("ROLLBACK"); return false; }
+  // The index is derived data. An interrupted or failed backfill leaves v2
+  // usable with the original search and can be retried at the next open.
+  search_index_ = schema == 3 || (Exec("BEGIN IMMEDIATE") && Exec(kSearchSchema) && Exec(kRebuildSearch) &&
+      Exec(kSearchDeleteTrigger) && Exec("PRAGMA user_version=3; COMMIT;"));
+  if (!search_index_) Exec("ROLLBACK");
+  // The download's own address (Retry, Copy download link), added in place
+  // without a version bump: an older Sol still reads and writes this table.
+  bool has_url = false;
+  { Statement c(db_, "SELECT count(*) FROM pragma_table_info('downloads') WHERE name='url'"); has_url = c.Row() && c.Number(0) == 1; }
+  if (!has_url && !Exec("ALTER TABLE downloads ADD COLUMN url TEXT NOT NULL DEFAULT ''")) return false;
   return true;
 }
 int64_t HistoryStore::AddVisit(const std::string& url, const std::string& title, int64_t now) {
@@ -99,28 +176,76 @@ void HistoryStore::UpdateTitle(const std::string& url, const std::string& title)
 }
 std::vector<Visit> HistoryStore::Visits(int64_t before, int limit, const std::string& query) {
   std::vector<Visit> out;
-  if (!db_) return out;
-  Statement s(db_, "SELECT id, url, title, visited_at FROM visits WHERE (?1=0 OR visited_at<?1)"
-      " AND (?2='' OR title LIKE ?3 ESCAPE '\\' OR url LIKE ?3 ESCAPE '\\') ORDER BY visited_at DESC, id DESC LIMIT ?4");
-  s.Int(1, before); s.Text(2, query); s.Text(3, Pattern(query)); s.Int(4, limit);
+  if (!db_ || before == std::numeric_limits<int64_t>::min()) return out;
+  const auto latest = before == 0 ? std::numeric_limits<int64_t>::max() : before - 1;
+  const auto pattern = Pattern(query);
+  if (search_index_ && !query.empty() && limit > 0 && limit <= kRecentSearchRows) {
+    // A common query already fills the page from the most recent rows. Let
+    // the time index do that bounded work before enumerating all FTS matches.
+    Statement recent(db_, "SELECT id, url, title, visited_at FROM (SELECT id, url, title, visited_at FROM visits"
+        " WHERE visited_at<=?1 ORDER BY visited_at DESC, id DESC LIMIT ?2)"
+        " WHERE title LIKE ?3 ESCAPE '\\' OR url LIKE ?3 ESCAPE '\\' ORDER BY visited_at DESC, id DESC LIMIT ?4");
+    recent.Int(1, latest); recent.Int(2, kRecentSearchRows); recent.Text(3, pattern); recent.Int(4, limit);
+    while (recent.Row()) out.push_back(ReadVisit(recent));
+    if (out.size() == static_cast<size_t>(limit)) return out;
+    out.clear();
+  }
+  const auto terms = SearchTerms(query, search_index_);
+  const auto sql = SearchSql("SELECT v.id, v.url, v.title, v.visited_at", "v.visited_at<=?1"
+      " AND (?2='' OR v.title LIKE ?3 ESCAPE '\\' OR v.url LIKE ?3 ESCAPE '\\') ORDER BY v.visited_at DESC, v.id DESC LIMIT ?4", !terms.empty());
+  Statement s(db_, sql.c_str());
+  s.Int(1, latest); s.Text(2, query); s.Text(3, pattern); s.Int(4, limit);
+  if (!terms.empty()) s.Text(5, terms);
   while (s.Row()) out.push_back(ReadVisit(s));
   return out;
 }
 std::vector<VisitDay> HistoryStore::Days(int limit, const std::string& query) {
   std::vector<VisitDay> out;
   if (!db_) return out;
-  Statement s(db_, "SELECT date(visited_at/1000,'unixepoch','localtime') AS day, count(*), max(visited_at) FROM visits"
-      " WHERE (?1='' OR title LIKE ?2 ESCAPE '\\' OR url LIKE ?2 ESCAPE '\\') GROUP BY day ORDER BY day DESC LIMIT ?3");
+  auto terms = SearchTerms(query, search_index_);
+  if (!terms.empty()) {
+    // Day counts need every matching visit. For a dense query it's cheaper
+    // to scan visits directly than to look up a long list of FTS row IDs.
+    Statement candidates(db_, "SELECT count(*) FROM (SELECT rowid FROM visit_search WHERE visit_search MATCH ?1 LIMIT ?2)");
+    candidates.Text(1, terms); candidates.Int(2, kDayIndexCandidates);
+    if (!candidates.Row() || candidates.Number(0) == kDayIndexCandidates) terms.clear();
+  }
+  const auto sql = SearchSql("SELECT date(v.visited_at/1000,'unixepoch','localtime') AS day, count(*), max(v.visited_at)",
+      "(?1='' OR v.title LIKE ?2 ESCAPE '\\' OR v.url LIKE ?2 ESCAPE '\\') GROUP BY day ORDER BY day DESC LIMIT ?3", !terms.empty());
+  Statement s(db_, sql.c_str());
   s.Text(1, query); s.Text(2, Pattern(query)); s.Int(3, limit);
+  if (!terms.empty()) s.Text(5, terms);
   while (s.Row()) out.push_back({s.Column(0), s.Number(1), s.Number(2)});
   return out;
 }
 std::vector<Visit> HistoryStore::Suggest(const std::string& query, int limit) {
   std::vector<Visit> out;
   if (!db_ || query.empty()) return out;
-  Statement s(db_, "SELECT id, url, title, max(visited_at) AS last FROM visits"
-      " WHERE title LIKE ?1 ESCAPE '\\' OR url LIKE ?1 ESCAPE '\\' GROUP BY url ORDER BY last DESC LIMIT ?2");
-  s.Text(1, Pattern(query)); s.Int(2, limit);
+  const auto pattern = Pattern(query);
+  if (search_index_ && limit > 0 && limit <= kRecentSearchRows) {
+    Statement recent(db_, "WITH recent AS MATERIALIZED (SELECT id, url, title, visited_at FROM visits"
+        " ORDER BY visited_at DESC, id DESC LIMIT ?3), matches AS (SELECT id, url, title, visited_at,"
+        " row_number() OVER (PARTITION BY url ORDER BY visited_at DESC, id) AS pos FROM recent"
+        " WHERE title LIKE ?1 ESCAPE '\\' OR url LIKE ?1 ESCAPE '\\')"
+        " SELECT id, url, title, visited_at, (SELECT min(visited_at) FROM recent) FROM matches WHERE pos=1"
+        " ORDER BY visited_at DESC, url LIMIT ?2");
+    recent.Text(1, pattern); recent.Int(2, limit); recent.Int(3, kRecentSearchRows);
+    int64_t cutoff = 0;
+    while (recent.Row()) { out.push_back(ReadVisit(recent)); cutoff = recent.Number(4); }
+    // Falling exactly on the cutoff could leave another URL or an earlier ID
+    // with the same timestamp outside this bounded slice.
+    if (out.size() == static_cast<size_t>(limit) && out.back().visited_at > cutoff) return out;
+    out.clear();
+  }
+  const auto terms = SearchTerms(query, search_index_);
+  // For short or otherwise unindexable queries, scan original rows in order
+  // instead of looking each row up through the URL grouping index.
+  const auto sql = SearchSql("SELECT v.id, v.url, v.title, max(v.visited_at) AS last",
+      "(v.title LIKE ?1 ESCAPE '\\' OR v.url LIKE ?1 ESCAPE '\\') GROUP BY v.url ORDER BY last DESC, v.url LIMIT ?2",
+      !terms.empty(), search_index_ ? "visits v NOT INDEXED" : "visits v");
+  Statement s(db_, sql.c_str());
+  s.Text(1, pattern); s.Int(2, limit);
+  if (!terms.empty()) s.Text(5, terms);
   while (s.Row()) out.push_back(ReadVisit(s));
   return out;
 }
@@ -130,22 +255,42 @@ bool HistoryStore::DeleteVisit(int64_t id) {
   return s.Done() && sqlite3_changes(db_) == 1;
 }
 int HistoryStore::DeleteRange(int64_t from, int64_t to) {
-  if (!db_) return 0;
-  Statement s(db_, "DELETE FROM visits WHERE visited_at>=?1 AND visited_at<?2"); s.Int(1, from); s.Int(2, to);
-  return s.Done() ? sqlite3_changes(db_) : 0;
+  if (!db_ || from >= to) return 0;
+  bool bulk = false;
+  if (search_index_) {
+    Statement count(db_, "SELECT 1 FROM visits WHERE visited_at>=?1 AND visited_at<?2 LIMIT 1 OFFSET ?3");
+    count.Int(1, from); count.Int(2, to); count.Int(3, kRebuildDeleteRows - 1);
+    bulk = count.Row();
+  }
+  // Secure per-row FTS deletion is expensive for large ranges. Rebuild from
+  // the surviving visits, with the delete trigger removed only inside this
+  // transaction. A failure rolls back the visits, index and trigger together.
+  if (bulk) {
+    if (!Exec("BEGIN IMMEDIATE")) return 0;
+    if (!Exec("DROP TRIGGER visit_search_delete")) { Exec("ROLLBACK"); return 0; }
+  }
+  int removed = -1;
+  {
+    Statement s(db_, "DELETE FROM visits WHERE visited_at>=?1 AND visited_at<?2"); s.Int(1, from); s.Int(2, to);
+    if (s.Done()) removed = sqlite3_changes(db_);
+  }
+  if (bulk && (removed < 0 || !Exec(kRebuildSearch) || !Exec(kSearchDeleteTrigger) || !Exec("COMMIT"))) {
+    Exec("ROLLBACK");
+    return 0;
+  }
+  return removed < 0 ? 0 : removed;
 }
 void HistoryStore::Prune(int64_t older_than) {
-  if (!db_) return;
-  Statement s(db_, "DELETE FROM visits WHERE visited_at<?1"); s.Int(1, older_than); s.Done();
+  DeleteRange(std::numeric_limits<int64_t>::min(), older_than);
 }
 int64_t HistoryStore::SaveDownload(const DownloadRecord& r) {
   if (!db_) return 0;
   // id 0 inserts a new row (store-assigned ID; CEF IDs restart every session).
-  Statement s(db_, "INSERT OR REPLACE INTO downloads(id, name, path, origin, state, received, total, finished_at)"
-      " VALUES(nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8)");
+  Statement s(db_, "INSERT OR REPLACE INTO downloads(id, name, path, origin, state, received, total, finished_at, url)"
+      " VALUES(nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)");
   const auto path = r.path.u8string();
   s.Int(1, r.id); s.Text(2, r.name); s.Text(3, std::string(path.begin(), path.end())); s.Text(4, r.origin);
-  s.Text(5, r.state); s.Int(6, r.received); s.Int(7, r.total); s.Int(8, r.finished_at);
+  s.Text(5, r.state); s.Int(6, r.received); s.Int(7, r.total); s.Int(8, r.finished_at); s.Text(9, r.url.substr(0, 8192));
   if (!s.Done()) return 0;
   const int64_t id = r.id ? r.id : sqlite3_last_insert_rowid(db_);
   // Bounded; the popover shows the newest 30, the downloads page all of these.
@@ -155,36 +300,36 @@ int64_t HistoryStore::SaveDownload(const DownloadRecord& r) {
 std::vector<DownloadRecord> HistoryStore::Downloads(int limit) {
   std::vector<DownloadRecord> out;
   if (!db_) return out;
-  Statement s(db_, "SELECT id, name, path, origin, state, received, total, finished_at FROM downloads"
+  Statement s(db_, "SELECT id, name, path, origin, state, received, total, finished_at, url FROM downloads"
       " ORDER BY finished_at DESC, id DESC LIMIT ?1");
   s.Int(1, limit);
   while (s.Row()) {
     const auto path = s.Column(2);
     out.push_back({s.Number(0), s.Column(1), s.Column(3), s.Column(4),
-                   std::filesystem::path(std::u8string(path.begin(), path.end())), s.Number(5), s.Number(6), s.Number(7)});
+                   std::filesystem::path(std::u8string(path.begin(), path.end())), s.Number(5), s.Number(6), s.Number(7), s.Column(8)});
   }
   return out;
 }
 std::vector<DownloadRecord> HistoryStore::DownloadsBefore(int64_t before, int limit) {
   std::vector<DownloadRecord> out;
   if (!db_) return out;
-  Statement s(db_, "SELECT id, name, path, origin, state, received, total, finished_at FROM downloads"
+  Statement s(db_, "SELECT id, name, path, origin, state, received, total, finished_at, url FROM downloads"
       " WHERE (?1=0 OR finished_at<?1) ORDER BY finished_at DESC, id DESC LIMIT ?2");
   s.Int(1, before); s.Int(2, limit);
   while (s.Row()) {
     const auto path = s.Column(2);
     out.push_back({s.Number(0), s.Column(1), s.Column(3), s.Column(4),
-                   std::filesystem::path(std::u8string(path.begin(), path.end())), s.Number(5), s.Number(6), s.Number(7)});
+                   std::filesystem::path(std::u8string(path.begin(), path.end())), s.Number(5), s.Number(6), s.Number(7), s.Column(8)});
   }
   return out;
 }
 std::optional<DownloadRecord> HistoryStore::Download(int64_t id) {
   if (!db_) return std::nullopt;
-  Statement s(db_, "SELECT id, name, path, origin, state, received, total, finished_at FROM downloads WHERE id=?1"); s.Int(1, id);
+  Statement s(db_, "SELECT id, name, path, origin, state, received, total, finished_at, url FROM downloads WHERE id=?1"); s.Int(1, id);
   if (!s.Row()) return std::nullopt;
   const auto path = s.Column(2);
   return DownloadRecord{s.Number(0), s.Column(1), s.Column(3), s.Column(4),
-                        std::filesystem::path(std::u8string(path.begin(), path.end())), s.Number(5), s.Number(6), s.Number(7)};
+                        std::filesystem::path(std::u8string(path.begin(), path.end())), s.Number(5), s.Number(6), s.Number(7), s.Column(8)};
 }
 void HistoryStore::DeleteDownload(int64_t id) {
   if (!db_) return;

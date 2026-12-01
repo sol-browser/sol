@@ -34,5 +34,11 @@ int main() {
       red::ResolveInterfaceLanguage("invalid", "uk-UA") != "en" ||
       !red::ValidInterfaceLanguage("system") || !red::ValidInterfaceLanguage("en") ||
       !red::ValidInterfaceLanguage("uk") || red::ValidInterfaceLanguage("uk-UA")) ++failures;
+  // A pinned test language replaces Windows' for "system"; anything else falls back to Windows.
+  if (red::SystemInterfaceLocale("en") != "en" || red::SystemInterfaceLocale("uk") != "uk" ||
+      red::SystemInterfaceLocale("de") != red::ReadWindowsBrowserLocale().chromium ||
+      red::SystemInterfaceLocale("") != red::ReadWindowsBrowserLocale().chromium ||
+      red::ResolveInterfaceLanguage("system", red::SystemInterfaceLocale("en")) != "en" ||
+      red::ResolveInterfaceLanguage("uk", red::SystemInterfaceLocale("en")) != "uk") ++failures;
   return failures ? 1 : 0;
 }

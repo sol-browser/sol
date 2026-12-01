@@ -48,6 +48,9 @@ struct Preferences {
   // Times on History and Downloads: "system" (the Windows short time format), "12" or "24".
   std::string clock = "system";
   std::string backdrop = "none";  // Window background: "none", "mica" or "acrylic" (Windows 11).
+  // Windows screenshots in Library > Downloads: "ask" (Library offers it once, the folder is not read),
+  // "show" or "hide" (user decision 2026-12-01: never read the Screenshots folder without asking).
+  std::string library_screenshots = "ask";
   std::string startup = "restore", homepage = "https://www.google.com/";
   std::map<std::string, KeyBinding> shortcuts;
 };
@@ -90,6 +93,7 @@ void WriteContentBlockerMarker(const std::filesystem::path& settings_database, b
 bool ValidHomepage(const std::string& url);
 bool ValidBackdrop(const std::string& backdrop);
 bool ValidClock(const std::string& clock);
+bool ValidLibraryScreenshots(const std::string& value);
 // Whether Windows shows the short time with AM/PM (Region > Short time).
 bool SystemTwelveHourClock();
 bool TwelveHourClock(const std::string& clock);

@@ -2,7 +2,7 @@ import { useMessages } from './i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { Music2, Pause, PictureInPicture2, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
 import type { Command, MediaInfo, TreeNode } from '../../../packages/browser-contracts/src';
-import { SiteMark } from './Sidebar';
+import { SiteMark } from './SiteMark';
 import './media-player.css';
 type MediaCommand = Extract<Command, { method: 'media.control' }>;
 

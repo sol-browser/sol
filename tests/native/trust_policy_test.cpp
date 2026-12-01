@@ -58,6 +58,9 @@ int main() {
   check(!red::IsAllowedBrowserSwitch("load-extension", false), "extension loading limited to probe mode");
   check(red::IsAllowedBrowserSwitch("load-extension", true), "owned extension experiment allowed");
   check(red::IsAllowedBrowserSwitch("probe-palette",true)&&!red::IsAllowedBrowserSwitch("probe-palette",false),"palette experiment requires probe mode");
+  check(red::IsAllowedBrowserSwitch("probe-screenshots-dir", true) && !red::IsAllowedBrowserSwitch("probe-screenshots-dir", false), "disposable Screenshots folder requires probe mode");
+  check(red::IsAllowedBrowserSwitch("probe-preload-background", true) && !red::IsAllowedBrowserSwitch("probe-preload-background", false), "background preload test switch requires probe mode");
+  check(red::IsAllowedBrowserSwitch("probe-interface-language", true) && !red::IsAllowedBrowserSwitch("probe-interface-language", false), "test interface language switch requires probe mode");
   check(red::IsAllowedBrowserSwitch("probe-theme-preview",true)&&!red::IsAllowedBrowserSwitch("probe-theme-preview",false),"theme preview experiment requires probe mode");
   check(red::IsAllowedBrowserSwitch("probe-little-window",true)&&!red::IsAllowedBrowserSwitch("probe-little-window",false),"Little Sol experiment requires probe mode");
   check(red::IsAllowedBrowserSwitch("probe-web-audio",true)&&!red::IsAllowedBrowserSwitch("probe-web-audio",false),"Web Audio experiment requires probe mode");

@@ -101,6 +101,7 @@ struct TreeSnapshot {
   const Space* ActiveSpace() const;
 };
 std::string BrowsingProfileId(const TreeSnapshot& tree, const std::string& node = "");
+bool CanSelectInSpace(const TreeSnapshot& tree, const TreeNode& node, const Space& space);
 // Per-entry field checks of ValidateSnapshot, for entries built outside the
 // store (cloud sync). Structure (parents, positions, limits) is not checked.
 bool ValidNodeFields(const TreeNode& node);
@@ -151,6 +152,11 @@ struct TreeResult {
   TreeSnapshot snapshot;
   explicit operator bool() const { return code == 0; }
 };
+// Collected only for an opt-in tab switch trace.
+struct TreeApplyTiming {
+  double begin_ms = 0, read_ms = 0, load_validation_ms = 0;
+  double change_ms = 0, validation_ms = 0, write_ms = 0, commit_ms = 0;
+};
 // Single owning thread. No CEF, renderer, JSON or live-browser dependency.
 class TreeStore {
  public:
@@ -160,7 +166,9 @@ class TreeStore {
   TreeStore& operator=(const TreeStore&) = delete;
   TreeResult Open(const std::filesystem::path& path);
   TreeResult Read();
-  TreeResult Apply(const TreeCommand& command, const TreeSnapshot* window = nullptr);
+  // A selection already shown by the UI may survive an unrelated structural edit.
+  TreeResult Apply(const TreeCommand& command, const TreeSnapshot* window = nullptr,
+                   TreeApplyTiming* timing = nullptr, bool presented_selection = false);
   TreeResult Import(const TreeSnapshot& incoming, const std::filesystem::path& backup);
   // Replaces the tree with |next| (built by cloud sync from a snapshot at
   // |expected_revision|) in one transaction; 409 if the tree changed meanwhile.
@@ -175,8 +183,9 @@ class TreeStore {
   TreeResult SetTheme(int hue, int intensity, int mode, int noise, const std::string& space = "",
                       const std::optional<ThemePalette>& palette = std::nullopt);
  private:
-  TreeResult Load();
-  TreeResult Save(TreeResult result, const TreeSnapshot& before);
+  TreeResult Load(TreeApplyTiming* timing = nullptr);
+  TreeResult Save(TreeResult result, const TreeSnapshot& before, TreeApplyTiming* timing = nullptr,
+                  bool advance_revision = true);
   bool Exec(const char* sql);
   sqlite3* db_ = nullptr;
 };

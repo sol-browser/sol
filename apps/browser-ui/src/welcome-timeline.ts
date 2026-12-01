@@ -7,10 +7,10 @@
 export const WELCOME_TIMELINE = {
   stars: [0, 2.4],        // the sky fades in
   hole: [0.8, 3.5],       // the dark disc forms and bends the stars
-  smoke: [2.5, 6.0],      // the light round it ignites
-  logo: [7.6, 9.0],       // Sol's logo appears in the photon ring
-  words: { start: 9.4, step: 0.36, duration: 1.0 },  // "meet the internet, once more."
-  button: [12.0, 13.0],   // the arrow button
+  smoke: [2.5, 5.0],      // the light round it ignites
+  logo: [5.0, 6.4],       // Sol's logo appears in the photon ring at 5 s (user, 2026-12-01)
+  words: { start: 9.0, step: 0.36, duration: 1.0 },  // "meet the internet, once more." from 9 s (user, 2026-12-01)
+  button: [11.6, 12.6],   // the arrow button, right after the words
   music: 15,              // the music fades here...
   settle: 1.8,            // ...and the light calms over this long
   length: 15,

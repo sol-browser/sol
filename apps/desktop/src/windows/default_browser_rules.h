@@ -4,14 +4,31 @@
 #include <cwchar>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include "windows/branding_ids.h"
 namespace red {
-// File types Sol offers to open, as Chromium browsers do. Sol opens any local
-// file it is launched with (navigation/external_launch.cpp), and Chromium
-// shows these itself. PDF gets its own ProgID so Windows lists it as a PDF.
-inline constexpr const wchar_t* kSolDocumentTypes[] = {L".htm", L".html", L".shtml", L".xht", L".xhtml", L".mhtml", L".svg", L".webp"};
-inline constexpr const wchar_t* kSolPdfType = L".pdf";
+struct SolFileClass {
+  const wchar_t* prog_id;
+  const wchar_t* name;
+  int icon_resource;
+  std::span<const wchar_t* const> extensions;
+};
+inline constexpr wchar_t kSolHtmlId[] = L"SolBrowserHTML";
+inline constexpr const wchar_t* kSolHtmlExtensions[] = {L".htm", L".html", L".shtml", L".xht", L".xhtml", L".mhtml"};
+inline constexpr const wchar_t* kSolPdfExtensions[] = {L".pdf"};
+inline constexpr const wchar_t* kSolSvgExtensions[] = {L".svg"};
+inline constexpr const wchar_t* kSolWebpExtensions[] = {L".webp"};
+inline constexpr SolFileClass kSolFileClasses[] = {
+  {kSolHtmlId, L"Sol HTML Document", IDI_SOL_FILE_HTML, kSolHtmlExtensions},
+  {L"SolBrowserPDF", L"Sol PDF Document", IDI_SOL_FILE_PDF, kSolPdfExtensions},
+  {L"SolBrowserSVG", L"Sol SVG Image", IDI_SOL_FILE_SVG, kSolSvgExtensions},
+  {L"SolBrowserWebP", L"Sol WebP Image", IDI_SOL_FILE_WEBP, kSolWebpExtensions},
+};
+inline std::wstring SolFileIcon(const std::filesystem::path& executable, int resource) {
+  return L"\"" + (executable.parent_path() / L"sol.dll").wstring() + L"\",-" + std::to_wstring(resource);
+}
 // A key name Chromium's own shell integration writes ("Chromium" or
 // "Chromium.<per-user suffix>"): the suffix part, or nothing for other names.
 inline std::optional<std::wstring> ChromiumRegistrationSuffix(std::wstring_view name) {

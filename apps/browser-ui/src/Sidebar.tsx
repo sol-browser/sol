@@ -11,6 +11,7 @@ import { swatchColor } from './theme-model';
 import { SpaceCreator } from './SpaceCreator';
 import { splitLanding, splitMembers, splitNamedMember } from './split-model';
 import { Icon } from './Icon';
+import { SiteMark } from './SiteMark';
 import { FolderIcon } from './FolderIcon';
 import { sidebarDropTarget, type DropTarget } from './sidebar-drop';
 import { useSidebarMotion } from './useSidebarMotion';
@@ -824,11 +825,6 @@ function PeekMark({ node }: { node: TreeNode }) {
   return <span className="peek-mark" role="img" aria-label={t('sidebar.preview', { name: node.peekTitle || t('sidebar.previewLink') })} data-tip={node.peekTitle || undefined}>
     {node.peekFavicon ? <img src={node.peekFavicon} alt="" draggable={false} /> : <Icon name="globe" />}</span>;
 }
-export function SiteMark({ node }: { node: TreeNode }) {
-  if (node.favicon) return <img className="site-mark favicon" src={node.favicon} alt="" draggable={false} />;
-  return <Icon name="globe" className="site-mark fallback-site-icon" />;
-}
-
 /** Re-renders only when sidebar data changes. Live resize deltas keep the tree
  *  objects, and the Shell's callbacks read refs, so function props are skipped. */
 export const StableSidebar = memo(Sidebar, (previous: Props, next: Props) => {

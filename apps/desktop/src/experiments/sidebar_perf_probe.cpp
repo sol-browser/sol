@@ -1,6 +1,7 @@
 #include "experiments/sidebar_perf_probe.h"
 #include <windows.h>
 #include "include/base/cef_callback.h"
+#include "include/cef_command_line.h"
 #include "include/cef_trace.h"
 #include "include/wrapper/cef_closure_task.h"
 namespace red {
@@ -8,7 +9,7 @@ namespace {
 // Fixed shell call (trusted shell only; only the fixture base URL varies). The
 // scenarios live in the UI bundle (apps/browser-ui/src/perf-probe.ts), which
 // installs this entry point in probe mode only.
-constexpr char kScript[] = R"JS(window.solPerfProbe?window.solPerfProbe(%BASE%,%COUNT%):console.info('RED_PERF:{"error":"perf probe not installed"}'))JS";
+constexpr char kScript[] = R"JS(window.solPerfProbe?window.solPerfProbe(%BASE%,%COUNT%,%LIBRARY%):console.info('RED_PERF:{"error":"perf probe not installed"}'))JS";
 
 void CloseAfterResult(const std::weak_ptr<State>& state) {
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) {
@@ -49,6 +50,8 @@ void OnSidebarPerfProbeLoad(const std::shared_ptr<State>& state, const std::stri
     std::string script(kScript);
     script.replace(script.find("%BASE%"), 6, "'" + base + "'");
     script.replace(script.find("%COUNT%"), 7, std::to_string(state->sidebar_perf_tabs));
+    const bool library = CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-sidebar-perf").ToString() == "library";
+    script.replace(script.find("%LIBRARY%"), 9, library ? "true" : "false");
     shell->second->GetMainFrame()->ExecuteJavaScript(script, shell->second->GetMainFrame()->GetURL(), 0);
   }, std::weak_ptr<State>(state), url.substr(0, url.find('?'))), 2500);
 }

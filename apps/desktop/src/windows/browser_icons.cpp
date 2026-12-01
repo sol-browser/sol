@@ -1,8 +1,8 @@
 #include "windows/browser_icons.h"
+#include "windows/shell_image.h"
 #include <windows.h>
 #include <shlobj.h>
 #include <shobjidl.h>
-#include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <cwctype>
@@ -84,36 +84,7 @@ std::map<std::string, fs::path> InstalledPrograms() {
 }
 
 // An item's icon as Windows draws it (a program file, or an app in the Start menu's list), encoded as PNG.
-std::string IconPng(IShellItem* item, int size) {
-  ComPtr<IShellItemImageFactory> factory;
-  if (!item || FAILED(item->QueryInterface(IID_PPV_ARGS(&factory)))) return {};
-  HBITMAP bitmap = nullptr;
-  if (FAILED(factory->GetImage(SIZE{size, size}, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, &bitmap)) || !bitmap) return {};
-  std::string png;
-  ComPtr<IWICImagingFactory> wic;
-  ComPtr<IWICBitmap> source;
-  ComPtr<IStream> stream;
-  ComPtr<IWICBitmapEncoder> encoder;
-  ComPtr<IWICBitmapFrameEncode> frame;
-  if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) &&
-      SUCCEEDED(wic->CreateBitmapFromHBITMAP(bitmap, nullptr, WICBitmapUsePremultipliedAlpha, &source)) &&
-      SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) &&
-      SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
-      SUCCEEDED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) &&
-      SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) && SUCCEEDED(frame->Initialize(nullptr)) &&
-      SUCCEEDED(frame->WriteSource(source.Get(), nullptr)) && SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit())) {
-    STATSTG stat{};
-    HGLOBAL memory = nullptr;
-    if (SUCCEEDED(stream->Stat(&stat, STATFLAG_NONAME)) && SUCCEEDED(GetHGlobalFromStream(stream.Get(), &memory)) && stat.cbSize.QuadPart < (1 << 20)) {
-      if (const void* bytes = GlobalLock(memory)) {
-        png.assign(static_cast<const char*>(bytes), static_cast<size_t>(stat.cbSize.QuadPart));
-        GlobalUnlock(memory);
-      }
-    }
-  }
-  DeleteObject(bitmap);
-  return png;
-}
+std::string IconPng(IShellItem* item, int size) { return ShellItemIconPng(item, size); }
 
 std::string IconPng(const fs::path& exe, int size) {
   ComPtr<IShellItem> item;

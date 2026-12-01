@@ -11,5 +11,5 @@ endif()
 add_library(sqlite STATIC "${CMAKE_SOURCE_DIR}/third_party/sqlite/sqlite3.c")
 target_include_directories(sqlite PUBLIC "${CMAKE_SOURCE_DIR}/third_party/sqlite")
 target_compile_definitions(sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION
-  SQLITE_DQS=0 SQLITE_DEFAULT_FOREIGN_KEYS=1 _CRT_SECURE_NO_WARNINGS)
+  SQLITE_DQS=0 SQLITE_DEFAULT_FOREIGN_KEYS=1 SQLITE_ENABLE_FTS5 _CRT_SECURE_NO_WARNINGS)
 set_property(TARGET sqlite PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

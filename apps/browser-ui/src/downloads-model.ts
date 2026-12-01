@@ -62,3 +62,33 @@ export function overallProgress(downloads: DownloadItem[]) {
   const total = sized.reduce((sum, d) => sum + d.total, 0);
   return { active: active.length, fraction: total > 0 ? sized.reduce((sum, d) => sum + d.received, 0) / total : undefined };
 }
+
+export type FileKind = 'image' | 'video' | 'audio' | 'document' | 'archive' | 'app' | 'other';
+const kinds: Record<Exclude<FileKind, 'other'>, string[]> = {
+  image: ['png', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'avif', 'svg', 'ico', 'jxr', 'psd', 'raw'],
+  video: ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'wmv', 'flv', 'mpg', 'mpeg', '3gp'],
+  audio: ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus', 'wma', 'aiff', 'mid', 'midi'],
+  document: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'txt', 'md', 'epub', 'json', 'xml', 'html', 'htm', 'pages', 'key', 'numbers'],
+  archive: ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'zst', 'iso', 'cab'],
+  app: ['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'bat', 'cmd', 'ps1', 'apk', 'dmg', 'pkg', 'deb', 'rpm', 'appimage', 'jar', 'vsix', 'crx'],
+};
+const kindByExtension = new Map(Object.entries(kinds).flatMap(([kind, list]) => list.map(extension => [extension, kind as FileKind])));
+
+/** Library's filter groups, from the file name's extension. */
+export function fileKind(name: string): FileKind {
+  const dot = name.lastIndexOf('.');
+  return (dot > 0 && kindByExtension.get(name.slice(dot + 1).toLowerCase())) || 'other';
+}
+
+/** Files Windows can show a picture of (as File Explorer's thumbnails): drawn edge to edge rather than as an icon. */
+export function hasPreview(name: string) {
+  const kind = fileKind(name);
+  return (kind === 'image' && !/\.(svg|psd|raw)$/i.test(name)) || (kind === 'video' && !/\.(flv|mpg|mpeg|3gp)$/i.test(name)) || /\.pdf$/i.test(name);
+}
+
+/** The native picture of a download (see download_icons.h): "s" = this session's id, "r" = a saved one, "w" = a Windows screenshot.
+ * Asked at device pixels; |tag| changes the address once the file is finished. */
+export function downloadIconUrl(source: 's' | 'r' | 'w', id: number, cssSize: number, ratio = 1, tag = '') {
+  const pixels = Math.min(256, Math.max(16, Math.round(cssSize * (Number.isFinite(ratio) && ratio > 0 ? ratio : 1))));
+  return `sol://ui/download-icon/${source}${Math.max(0, Math.trunc(id))}/${pixels}${/^[a-z0-9]{1,16}$/i.test(tag) ? `/${tag}` : ''}`;
+}

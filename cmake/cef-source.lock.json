@@ -1,10 +1,10 @@
 {
   "repository": "https://github.com/sol-browser/cef.git",
-  "revision": "94e219b29fb1b0745e7c6dd01a98ebe898022a04",
+  "revision": "946d83662388409953902ea31befb340b1ded5e8",
   "branch": "sol-158",
   "upstream_repository": "https://github.com/chromiumembedded/cef.git",
-  "upstream_revision": "8c29be240971eebee960ac92114d3efccb5780ff",
+  "upstream_revision": "23f1736e2d5e65155607a588e09ab3efd254dd38",
   "cef_branch": "8127",
-  "chromium_tag": "refs/tags/158.0.8127.18",
-  "chromium_revision": "6449d9f9a6a906edff724b7b220199b3fde4615c"
+  "chromium_tag": "refs/tags/158.0.8127.89",
+  "chromium_revision": "1de57fa19722fa6d6841d4f596c394d015580656"
 }

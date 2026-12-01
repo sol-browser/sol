@@ -3,6 +3,7 @@
 // once the first page has loaded and reads the "RED_PERF:" console line.
 // Raw cefQuery: the scenarios must not feed the Shell's snapshot decoding.
 import { renderCounts } from './render-counters';
+import { observeLibraryReplyForProbe } from './bridge';
 type Raw = Record<string, unknown> & { treeRevision?: number; nodes?: { id: string; kind: string; live?: boolean; space?: string }[];
   activeSpace?: string; spaces?: { id: string }[]; createdId?: string; perfCounters?: Counters; sidebarWidth?: number };
 type Counters = { publishRequests?: number; publishes: number; layoutPublishes: number; themePublishes: number; snapshots: number; snapshotMicroseconds: number;
@@ -168,12 +169,103 @@ export async function perfProbe(base: string, count: number) {
   return results;
 }
 
+async function libraryPerfProbe(base: string) {
+  const state = await snapshot();
+  const variants = {
+    normal: '',
+    cascadeOff: '.library-content[data-entering="true"] :is(.library-space, .library-tree-entry, .library-new-space-slot) {animation: none !important}',
+    maskOff: '.library-spaces {mask-image: none !important}',
+    fixedCards: '.library-space {flex-basis: clamp(220px, calc(var(--sidebar-size) * .44), 268px) !important}',
+    lazyLayout: '.library-space-tab {content-visibility: auto; contain-intrinsic-block-size: auto 40px}',
+    eagerLayout: '.library-space-tab {content-visibility: visible !important; contain-intrinsic-block-size: none !important}',
+    tabsHidden: '.library-space-tabs > [data-library-zone] {display: none !important}',
+  };
+  const button = (selector: string) => {
+    const element = document.querySelector<HTMLButtonElement>(selector);
+    if (!element) throw new Error(`Missing Library control ${selector}`);
+    return element;
+  };
+  if (!document.querySelector('.library')) button('[data-action="library"]').click();
+  for (let attempt = 0; !document.querySelector('.library-archive') && attempt < 80; ++attempt) await sleep(25);
+  if (!document.querySelector('.library-archive')) throw new Error('Archive did not open');
+  await sleep(530);
+  observe();
+  const sheet = new CSSStyleSheet();
+  const sheets = document.adoptedStyleSheets;
+  document.adoptedStyleSheets = [...sheets, sheet];
+  const results = [];
+  let keyboard: boolean | undefined;
+  try {
+    const selected = new URL(base).pathname.split('/').at(-1);
+    const trials: (keyof typeof variants)[] = selected === 'normal' || selected === 'eagerLayout' || selected === 'lazyLayout' ? [selected] :
+      ['normal', 'normal', 'eagerLayout', 'normal', 'fixedCards', 'tabsHidden', 'maskOff',
+        'cascadeOff', 'normal', 'fixedCards', 'eagerLayout'];
+    for (const [i, variant] of trials.entries()) {
+      sheet.replaceSync(variants[variant]);
+      await frame();
+      const label = `sol.library.${i}.${variant}`;
+      const start = performance.now(), gaps: number[] = [];
+      const times: Record<string, number> = {};
+      const mark = (name: string) => { times[name] = round(performance.now() - start); performance.mark(`${label}.${name}`); };
+      observeLibraryReplyForProbe((phase, size) => { mark(phase); times.bytes = size; });
+      let resolveCommit: () => void;
+      const committed = new Promise<void>(resolve => { resolveCommit = resolve; });
+      const watcher = new MutationObserver(() => {
+        if (!document.querySelector('.library-spaces')) return;
+        watcher.disconnect(); mark('dom'); resolveCommit();
+      });
+      watcher.observe(document.querySelector('.library')!, { childList: true, subtree: true });
+      loafs = []; longtasks = [];
+      let previous = start, running = true;
+      const tick = (now: number) => { if (running) { gaps.push(Math.max(0, now - previous)); previous = now; requestAnimationFrame(tick); } };
+      requestAnimationFrame(tick);
+      try {
+        mark('click'); button('[data-library-section="spaces"]').click();
+        await Promise.race([committed, sleep(4000).then(() => { throw new Error('Spaces DOM did not commit'); })]);
+        await frame(); mark('frame'); await frame(); mark('nextFrame');
+        await sleep(500);
+        const board = document.querySelector('.library-spaces')!;
+        results.push({ variant, times, maxGap: round(Math.max(0, ...gaps)), framesOver20: gaps.filter(g => g > 20).length,
+          columns: board.querySelectorAll('.library-space').length, rows: board.querySelectorAll('[data-library-node]').length,
+          rowVisibility: getComputedStyle(board.querySelector('.library-space-tab')!).contentVisibility,
+          longtasks, loafs: loafs.slice(0, 8) });
+      } finally {
+        running = false; watcher.disconnect(); observeLibraryReplyForProbe();
+      }
+      if (i === 0 && variant === 'normal' && (state.spaces?.length ?? 0) > 1) {
+        const row = [...document.querySelectorAll<HTMLElement>('.library-space-tab')].at(-1)!;
+        const tab = row.querySelector<HTMLButtonElement>('.library-row')!;
+        const move = row.querySelector<HTMLButtonElement>('.library-tab-move')!;
+        tab.focus(); await frame(); await frame();
+        const target = tab.getBoundingClientRect(), column = tab.closest('.library-space-tabs')!.getBoundingClientRect();
+        const view = tab.closest('.library-spaces')!.getBoundingClientRect();
+        if (document.activeElement !== tab || target.height < 39 || target.bottom > column.bottom + 1 ||
+            target.top < column.top - 1 || target.left >= view.right || target.right <= view.left)
+          throw new Error('Focusing the last Library tab did not reveal it');
+        move.focus();
+        const key = (target: Element, key: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        key(move, 'ArrowDown'); await frame(); await frame();
+        const list = document.querySelector('.library-popover[role="listbox"]');
+        if (!list || list.querySelectorAll('[role="option"]').length !== state.spaces!.length - 1)
+          throw new Error('Offscreen tab move menu did not open');
+        key(list, 'Escape'); await frame();
+        if (document.activeElement !== move || document.querySelector('.library-popover[role="listbox"]'))
+          throw new Error('Library move menu did not return focus');
+        keyboard = true;
+      }
+      button('[data-library-section="archive"]').click();
+      await sleep(530);
+    }
+  } finally { document.adoptedStyleSheets = sheets; }
+  return { spaces: state.spaces?.length, nodes: state.nodes?.length, keyboard, results };
+}
+
 export function installPerfProbe() {
-  const target = window as unknown as { solPerfProbe?: (base: string, count: number) => void };
+  const target = window as unknown as { solPerfProbe?: (base: string, count: number, library?: boolean) => void };
   if (target.solPerfProbe) return;
-  target.solPerfProbe = (base, count) => {
-    perfProbe(base, count)
-      .then(results => console.info('RED_PERF:' + JSON.stringify({ results })))
+  target.solPerfProbe = (base, count, library) => {
+    (library ? libraryPerfProbe(base) : perfProbe(base, count).then(results => ({ results })))
+      .then(result => console.info('RED_PERF:' + JSON.stringify(result)))
       .catch(error => console.info('RED_PERF:' + JSON.stringify({ error: String(error) })));
   };
 }

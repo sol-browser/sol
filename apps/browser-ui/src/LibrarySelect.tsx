@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSS
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 
-/** |group|: a heading shown above the first choice of a new group, after a divider. */
+/** |group|: a heading shown above the first choice of a new group, after a divider (blank: the divider alone). */
 export type LibraryChoice = { value: string; label: string; disabled?: boolean; group?: string };
 type Props = {
   value: string; choices: LibraryChoice[]; onChange: (value: string) => void; label: string;
@@ -12,13 +12,15 @@ type Props = {
   /** A small title above the choices. */
   heading?: string;
   align?: 'start' | 'end';
+  /** The list's least width (default 200 px), e.g. for a menu of long actions. */
+  width?: number;
 };
 type Placement = { left: number; top: number; width: number; maxHeight: number; up: boolean };
 
 /** Library's own dropdown: Chromium's native <select> popup ignores Sol's look.
  * The list is drawn inside the Library (its containing block, so it is never
  * cut off by a column's scroller) and stays clear of the page beside it. */
-export function LibrarySelect({ value, choices, onChange, label, disabled, className, trigger, heading, align = 'start' }: Props) {
+export function LibrarySelect({ value, choices, onChange, label, disabled, className, trigger, heading, align = 'start', width: least = 200 }: Props) {
   const [placement, setPlacement] = useState<Placement>();
   const [active, setActive] = useState(-1);
   const button = useRef<HTMLButtonElement>(null);
@@ -32,7 +34,7 @@ export function LibrarySelect({ value, choices, onChange, label, disabled, class
     const anchor = button.current, library = host();
     if (disabled || !anchor || !library) return;
     const box = anchor.getBoundingClientRect(), area = library.getBoundingClientRect();
-    const width = Math.min(Math.max(box.width, 200), area.width - 16);
+    const width = Math.min(Math.max(box.width, least), area.width - 16);
     const below = area.bottom - box.bottom - 10, above = box.top - area.top - 10;
     const up = below < 220 && above > below;
     const left = Math.min(Math.max(8, (align === 'end' ? box.right - width : box.left) - area.left), area.width - width - 8);
@@ -103,7 +105,7 @@ export function LibrarySelect({ value, choices, onChange, label, disabled, class
       {heading && <div className="library-popover-heading" aria-hidden="true">{heading}</div>}
       {choices.map((choice, index) => <Fragment key={choice.value}>
         {choice.group && choice.group !== choices[index - 1]?.group &&
-          <div className="library-popover-group" data-first={index === 0} aria-hidden="true">{choice.group}</div>}
+          <div className="library-popover-group" data-first={index === 0} data-divider={!choice.group.trim()} aria-hidden="true">{choice.group}</div>}
         {/* The list holds focus (aria-activedescendant); options take none of their own. */}
         <div id={`${id}-${index}`} data-index={index} role="option" tabIndex={-1}
         aria-selected={choice.value === value} aria-disabled={choice.disabled || undefined} data-active={index === active}

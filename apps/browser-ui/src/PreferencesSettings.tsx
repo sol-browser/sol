@@ -95,6 +95,12 @@ export function PreferencesSettings({ section, preferences: prefs, keyboard, dis
         aria-checked={prefs?.askDownload ?? false} disabled={disabled}
         onClick={() => void save({ method: 'settings.set', key: 'askDownload', value: !prefs?.askDownload })}><span /></button>
     </section>
+    <section className="settings-card settings-option-row"><div><h2>{t('settings.preference.libraryScreenshots')}</h2>
+      <p>{t('settings.preference.libraryScreenshotsDetail')}</p></div>
+      <button type="button" className="settings-switch" role="switch" aria-label={t('settings.preference.libraryScreenshots')}
+        aria-checked={prefs?.libraryScreenshots === 'show'} disabled={disabled}
+        onClick={() => void save({ method: 'settings.set', key: 'libraryScreenshots', value: prefs?.libraryScreenshots === 'show' ? 'hide' : 'show' })}><span /></button>
+    </section>
   </>;
   if (section === 'links') {
     const options = [

@@ -17,6 +17,35 @@ One short line that sums up the release. Optional; the website shows it as the h
 New things first, smaller fixes under "### Fixes". Describe the result for the user, not the code.
 -->
 
+## 0.13.0 — 2026-12-01
+
+Downloads in the Library and an engine update.
+
+- **Downloads in the Library:** a new Downloads section shows this session's
+  downloads and everything you saved before, each with the file's own picture,
+  as in File Explorer. Filter by type, search, retry a failed download or copy
+  its link, and drag a file out to put it anywhere. Ctrl+J opens it.
+- **Low memory:** when Windows runs low on memory, Sol unloads the tabs you
+  used least recently. It keeps your tabs in the sidebar and leaves them alone
+  if automatic unloading is set to Never.
+- **Ad blocker:** no longer in Beta. Filters are kept between starts, so ads
+  are blocked from the first page after Sol starts.
+- **Local files:** PDFs, pictures and other files opened from your PC show a
+  document mark in the sidebar and Library, and PDF, HTML, SVG and WebP files
+  opened with Sol show Sol's file icons in File Explorer.
+- **Engine:** Chromium 158.0.8127.89 with its security fixes. Sites that play
+  sound through Web Audio can now play AAC audio, and Chrome's own "download
+  started" animation no longer flies across the page.
+- **Discord:** Sol now has a community server for news, questions and
+  feedback. [Join the server](https://discord.gg/AFpKERyxvD).
+
+### Fixes
+
+- With the Library open, the window can be resized from its right edge again.
+- A fullscreen page no longer flickers when a menu opens on another display.
+- Switching tabs no longer hangs for a moment while Sol is saving your
+  workspace.
+
 ## 0.12.1 — 2026-11-26
 
 Reddit in the sidebar and a batch of fixes.

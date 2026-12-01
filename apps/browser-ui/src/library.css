@@ -111,6 +111,7 @@
 .library-sections button:nth-of-type(1) { animation: library-rail-item-in 380ms var(--lib-snap) 60ms backwards; }
 .library-sections button:nth-of-type(2) { animation: library-rail-item-in 380ms var(--lib-snap) 100ms backwards; }
 .library-sections button:nth-of-type(3) { animation: library-rail-item-in 380ms var(--lib-snap) 140ms backwards; }
+.library-sections button:nth-of-type(4) { animation: library-rail-item-in 380ms var(--lib-snap) 180ms backwards; }
 .library-rail > .library-icon-button { position: absolute; left: 10px; bottom: 10px; }
 
 /* Content sits on the window's theme background, like the sidebar. It slides
@@ -226,6 +227,8 @@
 .library-row > img, .library-row > svg, .library-row > .icon { flex: none; width: 16px; height: 16px; object-fit: contain; }
 .library-row > svg, .library-row > .icon { color: var(--lib-muted); }
 .library-row > img { border-radius: 4px; }
+.library-row > .site-mark.favicon { padding: 0; }
+.library-row > .site-mark.fallback-site-icon { color: var(--lib-muted); }
 .library-row-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .library-row-text :is(strong, small) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .library-row-text strong { font-size: 13.5px; font-weight: 400; line-height: 18px; letter-spacing: -.1px; }
@@ -435,9 +438,20 @@
 }
 .library-tree-entry[data-entry-drop="before"]::after { top: -1px; }
 .library-tree-entry[data-entry-drop="after"]::after { bottom: -1px; }
-.library-space-tab { position: relative; display: flex; align-items: center; border-radius: 9px; }
+.library-space-tab {
+  --library-tab-height: 40px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 9px;
+  /* Keep the scroll and drop geometry while Chromium skips offscreen rows.
+     Leave room for the tab button's focus ring around the painted row. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--library-tab-height);
+  overflow-clip-margin: 3px;
+}
 .library-space-tab:hover { background: var(--lib-hover); }
-.library-space-tab .library-row { min-width: 0; min-height: 40px; padding: 9px 10px; gap: 12px; }
+.library-space-tab .library-row { min-width: 0; min-height: var(--library-tab-height); padding: 9px 10px; gap: 12px; }
 .library-space-tab .library-row:hover:enabled { background: none; }
 .library-space-tab .library-row-text strong { font-size: 14px; font-weight: 500; }
 .library-space-tab:has(.library-row[aria-current="true"]) { background: var(--lib-selected); box-shadow: var(--lib-selected-shadow); }
@@ -686,10 +700,176 @@
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: none; }
 }
+/* Downloads: this session's transfers, then saved downloads and Windows
+   screenshots as one list of rows with the file's own picture; Retry and "…"
+   appear on hover. "Filter" opens a panel of chips (file type, period). */
+.library-downloads { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* Library asks once before reading Windows' Screenshots folder. */
+.library-shots-offer {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px;
+  margin: 2px 0 14px; padding: 14px 16px; border-radius: 14px;
+  background: var(--lib-field); box-shadow: inset 0 0 0 1px var(--lib-line);
+  animation: library-from-below 300ms var(--lib-snap) backwards;
+}
+.library-shots-offer > svg { color: var(--lib-muted); }
+.library-shots-offer h2 { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--lib-ink); }
+.library-shots-offer p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--lib-muted); }
+.library-shots-offer-actions { display: flex; gap: 8px; }
+@container (max-width: 560px) {
+  .library-shots-offer { grid-template-columns: auto minmax(0, 1fr); }
+  .library-shots-offer-actions { grid-column: 1 / -1; justify-content: flex-end; }
+}
+.library-downloads > .library-scroll { flex: 1; padding: 0 6px 14px; }
+.library-filter-button { gap: 6px; padding: 0 11px; }
+.library-filter-button > svg { color: var(--lib-muted); }
+.library-filter-button[data-active="true"] { background: var(--lib-field-hover); }
+.library-filter-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--lib-primary);
+  color: var(--lib-primary-ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+/* In the flow where the search row was, on the Library's own background. */
+.library-filter-panel {
+  flex: none;
+  padding: 10px 14px 12px;
+  animation: library-filter-in 240ms var(--lib-snap) backwards;
+}
+.library-filter-panel:focus { outline: none; }
+.library-filter-panel header { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.library-filter-panel header strong { flex: 1; font-size: 14px; font-weight: 650; }
+.library-filter-reset { padding: 6px 8px; border-radius: 8px; color: var(--lib-muted) !important; font-size: 12.5px; }
+.library-filter-reset:hover { background: var(--lib-hover); color: var(--lib-ink) !important; }
+.library-filter-done { height: 34px; padding: 0 14px; }
+.library-filter-panel h3 { margin: 12px 0 8px; color: var(--lib-muted); font-size: 12px; font-weight: 650; }
+.library-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.library-chip {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 9px;
+  background: var(--lib-field);
+  color: var(--lib-muted) !important;
+  font-size: 13px;
+  font-weight: 550;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease, transform 160ms var(--lib-spring);
+}
+.library-chip:hover { background: var(--lib-field-hover); color: var(--lib-ink) !important; }
+.library-chip:active { transform: scale(.95); }
+.library-chip[aria-pressed="true"] { background: var(--lib-selected); box-shadow: var(--lib-selected-shadow), inset 0 0 0 1.5px color-mix(in oklab, var(--lib-ink) 22%, transparent); color: var(--lib-ink) !important; font-weight: 650; }
+@keyframes library-filter-in { from { opacity: 0; translate: 0 -6px; } to { opacity: 1; translate: 0 0; } }
+
+.library-download-group { margin-bottom: 6px; }
+.library-download-day {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 8px 6px;
+  color: var(--lib-muted);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: .1px;
+}
+.library-download-day > span { color: var(--lib-faint); font-weight: 500; font-variant-numeric: tabular-nums; }
+.library-download-active { gap: 4px; }
+.library-download-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px 8px 9px;
+  border-radius: 11px;
+  background: var(--lib-field);
+}
+.library-download-row .library-row-text small { font-variant-numeric: tabular-nums; }
+.library-download-progress { position: relative; height: 3px; margin-top: 5px; overflow: hidden; border-radius: 2px; background: var(--lib-line); }
+.library-download-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--lib-accent); transition: width 250ms ease; }
+.library-download-progress[data-paused="true"] > span { background: var(--lib-faint); }
+.library-download-progress[data-indeterminate="true"] > span { animation: library-download-sweep 1.3s ease-in-out infinite; }
+@keyframes library-download-sweep { from { translate: -100% 0; } to { translate: 300% 0; } }
+
+/* Saved files: flat rows like the archive's; the picture is a 32 px icon or a
+   rounded preview. Retry and the menu replace nothing, they float on the row. */
+.library-download { position: relative; display: flex; align-items: center; border-radius: 10px; transition: background-color 120ms ease; }
+.library-download:is(:hover, :focus-within) { background: var(--lib-hover); }
+.library-download-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  text-align: start;
+}
+.library-download-open:active:enabled { background: var(--lib-press); }
+.library-download .file-icon { --file-icon-size: 32px; }
+.library-download .file-icon[data-cover="true"] { overflow: hidden; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--lib-line); }
+.library-download .file-icon > .file-badge { width: 26px; height: 30px; font-size: 7.5px; }
+.library-download .library-row-text strong { font-weight: 450; }
+.library-download[data-missing="true"] .file-icon { filter: grayscale(1); opacity: .35; }
+.library-download[data-missing="true"] .file-icon > img { visibility: hidden; }
+.library-download[data-missing="true"] .file-icon::after { content: ''; position: absolute; inset: 3px; border-radius: 6px; background: var(--lib-faint); }
+.library-download[data-missing="true"] .library-row-text strong { color: var(--lib-muted); }
+.library-download[data-missing="true"] .library-download-open:disabled { cursor: default; }
+.library-download[data-state="interrupted"] .library-row-text small { color: var(--lib-danger); }
+.library-download:is([data-state="canceled"], [data-state="interrupted"]) .file-icon { filter: grayscale(.7); opacity: .5; }
+.library-download:is([data-state="canceled"], [data-state="interrupted"]) .library-row-text strong { color: var(--lib-muted); }
+.library-download-actions {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  translate: 0 -50%;
+  transition: opacity 120ms ease;
+}
+.library-download:is(:hover, :focus-within) .library-download-actions, .library-download-actions:has([data-open="true"]) { opacity: 1; }
+.library-download:is(:hover, :focus-within) .library-row-text { padding-inline-end: 64px; }
+.library-download-actions .library-icon-button { width: 30px; height: 30px; background: var(--lib-field-hover); }
+.library-download-actions .library-icon-button:hover { background: var(--lib-press) !important; }
+.library-download-more { display: flex; margin: 14px auto 0; }
+.library-download-skeleton { display: grid; gap: 6px; padding: 8px 10px 0; }
+.library-download-skeleton > span { height: 40px; border-radius: 9px; background: var(--lib-field); animation: library-skeleton 1.1s ease-in-out infinite alternate; }
+@keyframes library-skeleton { from { opacity: .45; } to { opacity: 1; } }
+.library-empty small { max-width: 240px; color: var(--lib-faint); font-size: 12px; line-height: 1.4; }
+.library-download-toast {
+  position: absolute;
+  z-index: 31;
+  bottom: 14px;
+  left: 50%;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 8px 14px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--lib-popover);
+  box-shadow: var(--lib-popover-shadow);
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  translate: -50% 0;
+  animation: library-popover-in 170ms var(--lib-snap) backwards;
+}
+.library-popover-group[data-divider="true"] { margin: 4px 4px; padding: 0; }
+/* Long choices end in an ellipsis instead of widening the list (a grid item sizes to its content). */
+.library-popover { grid-template-columns: minmax(0, 1fr); }
+
 @media (prefers-reduced-motion: reduce) {
   .library-rail, .library-sections button, .library-sections button > svg, .library-section-indicator,
   .library-route-editor, .library-content .library-list > li, .library-content .library-space, .library-popover, .library-tooltip,
-  .library-content .library-new-space-slot { animation: none !important; }
+  .library-content .library-new-space-slot, .library-download-skeleton > span, .library-filter-panel, .library-download-toast,
+  .library-download-progress > span { animation: none !important; }
+  .library-chip, .library-download-progress > span { transition: none; }
   .library-content, .library-content[data-direction] { animation: library-fade 1ms backwards; }
   .library, .library-space, .library-sections button, .library-section-indicator, .library-new-space { transition: none; }
 }

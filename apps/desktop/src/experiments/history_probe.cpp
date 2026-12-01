@@ -4,6 +4,7 @@
 #include "include/wrapper/cef_closure_task.h"
 #include "navigation/shortcuts.h"
 #include "trust_policy.h"
+#include "windows/command_bar.h"
 #include "windows/panel_popup.h"
 namespace red {
 namespace {
@@ -44,19 +45,46 @@ namespace {
 constexpr char kPageScript[] = R"JS((async () => {
   const say = m => console.info('RED_HISTORY_PAGE:' + m);
   const ask = r => new Promise(ok => window.cefQuery({ request: JSON.stringify(r), persistent: false,
-    onSuccess: () => ok('ok'), onFailure: c => ok(String(c)) }));
+    onSuccess: raw => ok(JSON.parse(raw)), onFailure: c => ok(String(c)) }));
   say('shell_command:' + await ask({ method: 'tree.createTab', title: 'x', url: 'https://example.com/', expectedRevision: 0 }));
+  const query = '100%_done';
+  const { visits } = await ask({ method: 'history.list', before: 0, query });
+  const { days } = await ask({ method: 'history.days', query });
+  say('indexed:' + (visits?.length === 1 && visits[0].title === '100%_done fixture' &&
+                  days?.length === 1 && days[0].count === 1));
   const find = page => document.querySelector(`.hp-row:has(.hp-open[title$="/${page}"]) .hp-check`);
   for (let i = 0; i < 100 && !(find('alpha') && find('beta')); i++) await new Promise(r => setTimeout(r, 50));
   say('rows:' + document.querySelectorAll('.hp-row').length);
   find('alpha')?.click(); await new Promise(r => setTimeout(r, 50));
   find('beta')?.click(); await new Promise(r => setTimeout(r, 50));
   document.querySelector('.hp-danger')?.click();
-  for (let i = 0; i < 100 && document.querySelectorAll('.hp-row').length; i++) await new Promise(r => setTimeout(r, 50));
-  say('deleted:' + document.querySelectorAll('.hp-row').length);
+  for (let i = 0; i < 100 && (find('alpha') || find('beta')); i++) await new Promise(r => setTimeout(r, 50));
+  say('deleted:' + (Number(!!find('alpha')) + Number(!!find('beta'))));
   location.href = 'https://example.com/';
   setTimeout(() => say('locked:' + location.href), 700);
 })())JS";
+
+void ProbeAddressHistory(const std::shared_ptr<State>& state, int attempts) {
+  const auto command = state->browsers.find(state->command_id.load());
+  if (state->command_bar && state->command_bar->is_presented() && command != state->browsers.end() && command->second->IsValid()) {
+    const auto frame = command->second->GetMainFrame();
+    if (frame && frame->IsMain() && frame->GetURL().ToString() == kCommandUrl) {
+      frame->ExecuteJavaScript(R"JS((async () => {
+        const input = document.querySelector('[role="combobox"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '100%_done');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const rows = () => [...document.querySelectorAll('[data-kind="history"]')];
+        for (let i = 0; i < 80 && !rows().length; ++i) await new Promise(r => setTimeout(r, 50));
+        console.info('RED_COMMAND_INPUT:' + JSON.stringify({ indexedHistory:
+          rows().length === 1 && rows()[0].textContent.includes('100%_done fixture') }));
+        window.cefQuery({ request: JSON.stringify({ method: 'command.close' }), onSuccess: () => {}, onFailure: () => {} });
+      })())JS", frame->GetURL(), 0);
+      return;
+    }
+  }
+  if (attempts > 0) Later(state, 50, [attempts](const std::shared_ptr<State>& s) { ProbeAddressHistory(s, attempts - 1); });
+  else Fail(state, "address_history_not_presented");
+}
 }  // namespace
 void OnHistoryProbeLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page, const std::string& url) {
   if (state->history_probe.empty() || !state->history) return;
@@ -78,6 +106,11 @@ void OnHistoryProbeLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowse
       data->SetBool("registered", state->internal_pages.contains(page->GetIdentifier()));
       state->Record("history_page_opened", data);
       page->GetMainFrame()->ExecuteJavaScript(kPageScript, page->GetMainFrame()->GetURL(), 0);
+      Later(state, 900, [](const std::shared_ptr<State>& s) {
+        s->window->Activate();
+        ExecuteShortcut(s, Shortcut::Address);
+        ProbeAddressHistory(s, 100);
+      });
     }
     return;
   }

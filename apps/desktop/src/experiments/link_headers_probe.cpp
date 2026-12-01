@@ -6,12 +6,14 @@
 #include "experiments/passwords_probe.h"
 #include "experiments/page_background_probe.h"
 #include "include/base/cef_callback.h"
+#include "include/cef_command_line.h"
 #include "include/cef_devtools_message_observer.h"
 #include "include/cef_parser.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "workspace/controller.h"
 #include "windows/devtools.h"
 #include "app/session.h"
+#include "app/auto_archive.h"
 namespace red {
 namespace {
 void Click(CefRefPtr<CefBrowser> page) {
@@ -156,6 +158,57 @@ void Unload(std::weak_ptr<State> weak, std::string other) {
   at(12500, [](std::weak_ptr<State> weak, std::string) { SourceLive(weak, "back"); });
   at(13000, [](std::weak_ptr<State> weak, std::string) { if (auto s = weak.lock()) s->link_headers_done = true; });
 }
+void SetProbePressure(const std::shared_ptr<State>& state, bool low) {
+  if (state->probe && state->session && state->session->auto_archive &&
+      (state->initial_url.starts_with("http://127.0.0.1:") || state->initial_url.starts_with("http://localhost:")))
+    state->session->auto_archive->SetMemoryPressureForProbe(low);
+}
+void PressureStep(const std::shared_ptr<State>& state, const char* step, bool select_source = false) {
+  const auto snapshot = state->workspace->Snapshot();
+  const auto nodes = snapshot->GetList("nodes");
+  if (!nodes) return;
+  auto details = CefDictionaryValue::Create();
+  details->SetString("step", step);
+  std::string source;
+  for (size_t i = 0; i < nodes->GetSize(); ++i) {
+    const auto row = nodes->GetDictionary(i);
+    if (!row) continue;
+    const auto url = row->GetString("currentUrl").ToString();
+    const char* key = url.find("/source") != std::string::npos ? "source" :
+        url.ends_with("/second") ? "second" : url.ends_with("/other") ? "other" : nullptr;
+    if (!key) continue;
+    const auto id = row->GetString("id").ToString();
+    auto tab = CefDictionaryValue::Create();
+    tab->SetBool("listed", !row->GetBool("archived") && !row->GetBool("closing"));
+    tab->SetBool("live", row->GetBool("live"));
+    tab->SetBool("active", snapshot->GetString("activeId") == id);
+    details->SetDictionary(key, tab);
+    if (url.find("/source") != std::string::npos) source = id;
+  }
+  state->Record("pressure_probe_step", details);
+  if (select_source && !source.empty()) {
+    auto request = CefDictionaryValue::Create();
+    request->SetString("method", "tree.activate"); request->SetString("id", source);
+    request->SetDouble("expectedRevision", snapshot->GetDouble("treeRevision"));
+    state->workspace->Handle(request, [](int, const std::string&, CefRefPtr<CefDictionaryValue>) {});
+  }
+}
+void PressureUnload(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page, const std::string& url) {
+  const bool veto = url.ends_with("?pressure-veto");
+  const auto base = url.substr(0, url.find("/source"));
+  const auto at = [&](int ms, auto task) {
+    CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, decltype(task) task) {
+      if (const auto state = weak.lock(); state && state->workspace) task(state);
+    }, std::weak_ptr<State>(state), std::move(task)), ms);
+  };
+  if (veto) CefPostDelayedTask(TID_UI, base::BindOnce(&Click, page), 600);
+  at(1100, [base](const auto& state) { state->workspace->OpenLink(base + "/second", true); });
+  at(2800, [base](const auto& state) { state->workspace->OpenLink(base + "/other", true); });
+  at(5800, [](const auto& state) { PressureStep(state, "normal"); SetProbePressure(state, true); });
+  at(8000, [veto](const auto& state) { PressureStep(state, "first"); if (!veto) SetProbePressure(state, false); });
+  at(10500, [](const auto& state) { SetProbePressure(state, false); PressureStep(state, "recovered", true); });
+  at(13000, [](const auto& state) { PressureStep(state, "reopened"); state->link_headers_done = true; });
+}
 // Discard mode (scripts/discard_history_experiment.py, --probe-unload): the
 // source tab follows a link to /source2, scrolls and fills a field, goes to the
 // background, is unloaded for memory and, selected again, must come back with
@@ -223,9 +276,10 @@ void Discard(std::weak_ptr<State> weak, std::string other) {
   });
   at(3200, [](std::weak_ptr<State> weak, std::string) { AskDiscardPage(weak, "before"); });
   at(3600, [](std::weak_ptr<State> weak, std::string other) { if (auto s = weak.lock(); s && s->workspace) s->workspace->OpenLink(other, true); });
+  at(6300, [](std::weak_ptr<State> weak, std::string) { if (const auto s = weak.lock()) SetProbePressure(s, true); });
   at(9500, [](std::weak_ptr<State> weak, std::string) {
     AskDiscardPage(weak, "idle");
-    if (auto s = weak.lock(); s && s->workspace) s->workspace->CycleTab(true);
+    if (auto s = weak.lock(); s && s->workspace) { SetProbePressure(s, false); s->workspace->CycleTab(true); }
   });
   // The restored page is created and loaded on selection; a Dev engine can take
   // seconds. Ask once it has finished loading (form state is applied on load).
@@ -302,6 +356,9 @@ void Preload(std::weak_ptr<State> weak, std::string other) {
     auto s = weak.lock(); if (!s || !s->workspace) return;
     s->workspace->AutoArchiveUnload(SourceId(s), [](bool) {});
   });
+  // Setup done (its new page and tab switches): taskbar_flash_experiment.py puts
+  // another window in front from here, before the preload.
+  at(4500, [](std::weak_ptr<State> weak, std::string) { PreloadStep(weak, "settled"); });
   at(6000, [](std::weak_ptr<State> weak, std::string) {
     if (auto s = weak.lock(); s && s->workspace) g_preload_source_id = SourceId(s);
     PreloadStep(weak, "unloaded");
@@ -695,7 +752,11 @@ void OnLinkHeadersProbeLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBr
   if (state->link_headers_transfer) { Transfer(std::weak_ptr<State>(state), page); return; }
   if (state->link_headers_tabmenu) { TabMenu(std::weak_ptr<State>(state), url.substr(0, url.find("/source"))); return; }
   if (state->link_headers_discard) { Discard(std::weak_ptr<State>(state), url.substr(0, url.find("/source")) + "/other"); return; }
-  if (state->link_headers_unload) { Unload(std::weak_ptr<State>(state), url.substr(0, url.find("/source")) + "/other"); return; }
+  if (state->link_headers_unload) {
+    if (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-unload") == "pressure") PressureUnload(state, page, url);
+    else Unload(std::weak_ptr<State>(state), url.substr(0, url.find("/source")) + "/other");
+    return;
+  }
   if (state->link_headers_preload) { Preload(std::weak_ptr<State>(state), url.substr(0, url.find("/source")) + "/other"); return; }
   // Link Peek mode: links from a pinned tab to another site open the preview.
   if (url.ends_with("/source?peek") && state->workspace) state->workspace->TogglePin();

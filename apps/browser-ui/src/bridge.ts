@@ -3,6 +3,9 @@ import { isStaleRevision, retryable } from './sidebar-model';
 import { sharedUpdate } from './snapshot-sharing';
 export type { Command, Snapshot, TreeNode, TreeMutation } from '../../../packages/browser-contracts/src';
 let previousSnapshot:Snapshot|undefined;
+type LibraryReplyProbe = (phase: 'reply' | 'decoded', size: number) => void;
+let libraryReplyProbe: LibraryReplyProbe | undefined;
+export function observeLibraryReplyForProbe(observer?: LibraryReplyProbe) { libraryReplyProbe = observer; }
 function decodeUpdate(raw:string):{snapshot:Snapshot;themeOnly:boolean} {
   const decoded=sharedUpdate(previousSnapshot,parseSnapshotUpdate(raw,previousSnapshot));
   if(!previousSnapshot||decoded.snapshot.revision>=previousSnapshot.revision)previousSnapshot=decoded.snapshot;
@@ -26,7 +29,16 @@ export function request(command: Command): Promise<Snapshot> {
       (command?.method === 'linkPeek.control' && command.action === 'close') ? 300000 : 5000);
     try {
       query = window.cefQuery({ request: JSON.stringify(command), persistent: false,
-        onSuccess: response => { clearTimeout(timeout); try { resolve(decodeSnapshot(response)); } catch (error) { reject(error); } },
+        onSuccess: response => {
+          clearTimeout(timeout);
+          try {
+            const observer = command.method === 'library.setSection' ? libraryReplyProbe : undefined;
+            observer?.('reply', response.length);
+            const snapshot = decodeSnapshot(response);
+            observer?.('decoded', response.length);
+            resolve(snapshot);
+          } catch (error) { reject(error); }
+        },
         onFailure: (code, message) => { clearTimeout(timeout); reject(new Error(`${code}: ${message}`)); },
       });
     } catch (error) { clearTimeout(timeout); reject(error); }

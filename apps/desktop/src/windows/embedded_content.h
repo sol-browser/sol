@@ -98,6 +98,7 @@ class EmbeddedContent {
   // Page (JavaScript Fullscreen API) fullscreen: the root window becomes
   // fullscreen and that page covers the whole client area, over our shell.
   void SetFullscreen(CefRefPtr<CefBrowser> browser, bool fullscreen);
+  void KeepFullscreenPageInClient(int id, HWND page, WINDOWPOS& position) const;
   // F11 belongs to the top-level Red window, never Chrome's child widget.
   void ToggleBrowserFullscreen();
   bool ExitBrowserFullscreen();  // Escape, unless the HTML Fullscreen API owns it.

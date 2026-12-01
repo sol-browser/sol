@@ -45,6 +45,8 @@ if (!$ClientOnly) {
   throw 'Existing dev SDK required for -ClientOnly; run the full dev_red.ps1 setup first'
 }
 $build = Join-Path "$repo\build" $BuildDirectory
+python "$repo\scripts\fetch_ublock.py"
+if ($LASTEXITCODE) { throw 'uBlock Origin setup failed' }
 Push-Location (Join-Path $repo 'apps\browser-ui')
 try {
   & npm.cmd run build

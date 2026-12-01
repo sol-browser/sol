@@ -12,15 +12,17 @@ namespace {
 constexpr wchar_t kClient[] = L"Software\\Clients\\StartMenuInternet\\Sol";
 constexpr wchar_t kCapabilities[] = L"Software\\Clients\\StartMenuInternet\\Sol\\Capabilities";
 constexpr wchar_t kUrlId[] = L"SolBrowserURL";
-constexpr wchar_t kHtmlId[] = L"SolBrowserHTML";
-constexpr wchar_t kPdfId[] = L"SolBrowserPDF";
+constexpr wchar_t kClasses[] = L"Software\\Classes\\";
 std::wstring Read(const std::wstring& key, const wchar_t* name = nullptr) {
   DWORD bytes = 0;
   if (RegGetValueW(HKEY_CURRENT_USER, key.c_str(), name, RRF_RT_REG_SZ, nullptr, nullptr, &bytes) != ERROR_SUCCESS ||
       !bytes || bytes > 32768) return {};
   std::wstring value(bytes / sizeof(wchar_t), L'\0');
   if (RegGetValueW(HKEY_CURRENT_USER, key.c_str(), name, RRF_RT_REG_SZ, nullptr, value.data(), &bytes) != ERROR_SUCCESS) return {};
-  if (!value.empty() && value.back() == L'\0') value.pop_back();
+  // The size query may reserve extra terminator space. Use the returned byte
+  // count and strip terminators before comparing a registered path or ProgID.
+  value.resize(bytes / sizeof(wchar_t));
+  while (!value.empty() && value.back() == L'\0') value.pop_back();
   return value;
 }
 bool Write(const std::wstring& key, const wchar_t* name, const std::wstring& value) {
@@ -36,17 +38,37 @@ bool WriteDword(const std::wstring& key, const wchar_t* name, DWORD value) {
   const auto status = RegSetValueExW(handle, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value));
   RegCloseKey(handle); return status == ERROR_SUCCESS;
 }
+void DeleteValue(const std::wstring& key, const wchar_t* name) {
+  HKEY handle = nullptr;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, KEY_SET_VALUE, &handle) != ERROR_SUCCESS) return;
+  RegDeleteValueW(handle, name); RegCloseKey(handle);
+}
+// Sol 0.12 and earlier offered SVG and WebP under the HTML class. Drop that
+// "Open with" entry unless it is the person's current choice for the type.
+void RemoveLegacyHtmlOffers() {
+  for (const auto* type : {L".svg", L".webp"}) {
+    const auto choice = Read(std::wstring(L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\") + type +
+                             L"\\UserChoice", L"ProgId");
+    if (choice != kSolHtmlId) DeleteValue(std::wstring(kClasses) + type + L"\\OpenWithProgids", kSolHtmlId);
+  }
+}
 std::wstring OpenCommand(const std::filesystem::path& path) {
   return L"\"" + path.wstring() + L"\" --workspace -- \"%1\"";
 }
 bool Registered(const std::filesystem::path& path) {
-  return !path.empty() && Read(L"Software\\RegisteredApplications", L"Sol") == kCapabilities &&
-      Read(L"Software\\Classes\\SolBrowserURL\\shell\\open\\command") == OpenCommand(path) &&
-      Read(std::wstring(kCapabilities) + L"\\URLAssociations", L"http") == kUrlId &&
-      Read(std::wstring(kCapabilities) + L"\\URLAssociations", L"https") == kUrlId &&
-      Read(std::wstring(kCapabilities) + L"\\FileAssociations", kSolPdfType) == kPdfId &&
-      Read(std::wstring(kCapabilities) + L"\\FileAssociations", L".webp") == kHtmlId &&
-      Read(L"Software\\Classes\\SolBrowserPDF\\shell\\open\\command") == OpenCommand(path);
+  if (path.empty() || Read(L"Software\\RegisteredApplications", L"Sol") != kCapabilities) return false;
+  const auto caps = std::wstring(kCapabilities);
+  const auto command = OpenCommand(path);
+  if (Read(std::wstring(kClasses) + kUrlId + L"\\shell\\open\\command") != command ||
+      Read(caps + L"\\URLAssociations", L"http") != kUrlId || Read(caps + L"\\URLAssociations", L"https") != kUrlId) return false;
+  for (const auto& file_class : kSolFileClasses) {
+    const auto key = std::wstring(kClasses) + file_class.prog_id;
+    if (Read(key + L"\\DefaultIcon") != SolFileIcon(path, file_class.icon_resource) ||
+        Read(key + L"\\shell\\open\\command") != command) return false;
+    for (const auto* type : file_class.extensions)
+      if (Read(caps + L"\\FileAssociations", type) != file_class.prog_id) return false;
+  }
+  return true;
 }
 bool Register(const std::filesystem::path& path) {
   const auto icon = L"\"" + path.wstring() + L"\",0";
@@ -54,10 +76,19 @@ bool Register(const std::filesystem::path& path) {
   // Claims are offers in Windows Settings, never writes to effective defaults.
   const std::wstring app_paths = L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\sol.exe";
   const std::wstring application = L"Software\\Classes\\Applications\\sol.exe";
+  const auto command = OpenCommand(path);
+  const auto register_class = [&](const wchar_t* id, const wchar_t* name, const std::wstring& default_icon) {
+    const auto key = std::wstring(kClasses) + id;
+    return Write(key, nullptr, name) && Write(key + L"\\DefaultIcon", nullptr, default_icon) &&
+        Write(key + L"\\shell\\open\\command", nullptr, command) &&
+        Write(key + L"\\Application", L"ApplicationName", L"Sol") && Write(key + L"\\Application", L"ApplicationIcon", icon) &&
+        Write(key + L"\\Application", L"ApplicationCompany", L"Sol") &&
+        Write(key + L"\\Application", L"ApplicationDescription", L"Browse the web with Sol.") &&
+        Write(key, L"AppUserModelId", kBrowserAppId) && Write(key + L"\\Application", L"AppUserModelId", kBrowserAppId);
+  };
   bool ok = EnsureBrowserShortcut(path) && Write(app_paths, nullptr, path.wstring()) && Write(app_paths, L"Path", path.parent_path().wstring()) &&
       Write(application, L"FriendlyAppName", L"Sol") &&
-      Write(application + L"\\shell\\open\\command", nullptr, OpenCommand(path)) &&
-      Write(application + L"\\SupportedTypes", kSolPdfType, L"") &&
+      Write(application + L"\\shell\\open\\command", nullptr, command) &&
       Write(client, nullptr, L"Sol") && Write(client + L"\\DefaultIcon", nullptr, icon) &&
       Write(client + L"\\shell\\open\\command", nullptr, L"\"" + path.wstring() + L"\" --workspace") &&
       Write(client + L"\\InstallInfo", L"ReinstallCommand", L"\"" + path.wstring() + L"\" --make-default-browser") &&
@@ -67,23 +98,17 @@ bool Register(const std::filesystem::path& path) {
       Write(capabilities, L"ApplicationIcon", icon) &&
       Write(capabilities + L"\\Startmenu", L"StartMenuInternet", L"Sol") &&
       Write(capabilities + L"\\URLAssociations", L"http", kUrlId) &&
-      Write(capabilities + L"\\URLAssociations", L"https", kUrlId) &&
-      Write(capabilities + L"\\FileAssociations", kSolPdfType, kPdfId);
-  for (const auto* type : kSolDocumentTypes)
-    ok = ok && Write(application + L"\\SupportedTypes", type, L"") && Write(capabilities + L"\\FileAssociations", type, kHtmlId);
-  for (const auto* id : {kUrlId, kHtmlId, kPdfId}) {
-    const auto key = std::wstring(L"Software\\Classes\\") + id;
-    ok = ok && Write(key, nullptr, id == kUrlId ? L"Sol URL" : id == kPdfId ? L"Sol PDF Document" : L"Sol HTML Document") &&
-        Write(key + L"\\DefaultIcon", nullptr, icon) && Write(key + L"\\shell\\open\\command", nullptr, OpenCommand(path)) &&
-        Write(key + L"\\Application", L"ApplicationName", L"Sol") && Write(key + L"\\Application", L"ApplicationIcon", icon) &&
-        Write(key + L"\\Application", L"ApplicationCompany", L"Sol") &&
-        Write(key + L"\\Application", L"ApplicationDescription", L"Browse the web with Sol.") &&
-        Write(key, L"AppUserModelId", kBrowserAppId) && Write(key + L"\\Application", L"AppUserModelId", kBrowserAppId);
+      Write(capabilities + L"\\URLAssociations", L"https", kUrlId) && register_class(kUrlId, L"Sol URL", icon) &&
+      Write(std::wstring(kClasses) + kUrlId, L"URL Protocol", L"");
+  for (const auto& file_class : kSolFileClasses) {
+    ok = ok && register_class(file_class.prog_id, file_class.name, SolFileIcon(path, file_class.icon_resource));
+    for (const auto* type : file_class.extensions) {
+      ok = ok && Write(application + L"\\SupportedTypes", type, L"") &&
+          Write(capabilities + L"\\FileAssociations", type, file_class.prog_id) &&
+          Write(std::wstring(kClasses) + type + L"\\OpenWithProgids", file_class.prog_id, L"");
+    }
   }
-  ok = ok && Write(L"Software\\Classes\\SolBrowserURL", L"URL Protocol", L"") &&
-      Write(std::wstring(L"Software\\Classes\\") + kSolPdfType + L"\\OpenWithProgids", kPdfId, L"");
-  for (const auto* type : kSolDocumentTypes)
-    ok = ok && Write(std::wstring(L"Software\\Classes\\") + type + L"\\OpenWithProgids", kHtmlId, L"");
+  if (ok) RemoveLegacyHtmlOffers();
   // Publish last so a partial registration is not advertised as complete.
   // ApplicationName must match this value name (Microsoft's registration
   // contract); a differing name can omit the app from Windows Settings.
@@ -144,12 +169,14 @@ int RemoveChromiumRegistrations(const std::filesystem::path& executable) {
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
       RegDeleteValueW(key, client.c_str()); RegCloseKey(key);
     }
-    for (const auto* type : {L".htm", L".html", L".shtml", L".xht", L".xhtml", L".mhtml", L".svg", L".webp", L".pdf"}) {
-      const auto list = std::wstring(L"Software\\Classes\\") + type + L"\\OpenWithProgids";
-      if (RegOpenKeyExW(HKEY_CURRENT_USER, list.c_str(), 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) continue;
-      RegDeleteValueW(key, (L"ChromiumHTM" + suffix).c_str());
-      RegDeleteValueW(key, (L"ChromiumPDF" + suffix).c_str());
-      RegCloseKey(key);
+    for (const auto& file_class : kSolFileClasses) {
+      for (const auto* type : file_class.extensions) {
+        const auto list = std::wstring(kClasses) + type + L"\\OpenWithProgids";
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, list.c_str(), 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) continue;
+        RegDeleteValueW(key, (L"ChromiumHTM" + suffix).c_str());
+        RegDeleteValueW(key, (L"ChromiumPDF" + suffix).c_str());
+        RegCloseKey(key);
+      }
     }
   }
   // Its chromium: URL protocol, when that starts Sol.
@@ -161,18 +188,22 @@ int RemoveChromiumRegistrations(const std::filesystem::path& executable) {
 void Unregister() {
   // Offers only: Windows keeps the person's own choices (UserChoice) and drops
   // ours with the ProgIDs. The profile is never touched.
-  for (const auto* tree : {L"Software\\Classes\\SolBrowserURL", L"Software\\Classes\\SolBrowserHTML", L"Software\\Classes\\SolBrowserPDF",
+  for (const auto* tree : {L"Software\\Classes\\SolBrowserURL",
                            L"Software\\Clients\\StartMenuInternet\\Sol",
                            L"Software\\Classes\\Applications\\sol.exe", L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\sol.exe"})
     RegDeleteTreeW(HKEY_CURRENT_USER, tree);
   HKEY key = nullptr;
   if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) { RegDeleteValueW(key, L"Sol"); RegCloseKey(key); }
-  for (const auto* type : kSolDocumentTypes)
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\") + type + L"\\OpenWithProgids").c_str(), 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
-      RegDeleteValueW(key, kHtmlId); RegCloseKey(key);
+  for (const auto& file_class : kSolFileClasses) {
+    RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(kClasses) + file_class.prog_id).c_str());
+    for (const auto* type : file_class.extensions) {
+      const auto list = std::wstring(kClasses) + type + L"\\OpenWithProgids";
+      if (RegOpenKeyExW(HKEY_CURRENT_USER, list.c_str(), 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) continue;
+      RegDeleteValueW(key, file_class.prog_id);
+      // SVG and WebP were previously advertised under the HTML class.
+      if (std::wstring_view(type) == L".svg" || std::wstring_view(type) == L".webp") RegDeleteValueW(key, kSolHtmlId);
+      RegCloseKey(key);
     }
-  if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\.pdf\\OpenWithProgids", 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
-    RegDeleteValueW(key, kPdfId); RegCloseKey(key);
   }
   RemoveBrowserShortcut();
   SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);

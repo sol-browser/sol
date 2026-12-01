@@ -242,7 +242,25 @@ int wmain(int argc, wchar_t** argv) {
     c.parent = ""; c.title = "Other"; r = apply(c); other = r.created_id;
     c = {red::TreeAction::Pin}; c.id = tab; c.value = true; Check(static_cast<bool>(apply(c)), "pin nested tab");
     c = {red::TreeAction::Expand}; c.id = folder; c.value = false; Check(static_cast<bool>(apply(c)), "collapse preserves descendants");
-    c = {red::TreeAction::Activate}; c.id = tab; Check(static_cast<bool>(apply(c)), "activate saved tab");
+    const auto before_selection = store.Read().snapshot;
+    c = {red::TreeAction::Activate}; c.id = tab;
+    const auto selected = apply(c);
+    Check(selected && selected.snapshot.revision == before_selection.revision &&
+          selected.snapshot.active_id == tab && selected.snapshot.ActiveSpace()->active_id == tab &&
+          Find(selected.snapshot, tab).last_active_at > 0,
+          "selection saves the active tab and activity without invalidating tree edits");
+    const auto saved_selection = store.Read();
+    Check(saved_selection && saved_selection.snapshot.active_id == tab &&
+          saved_selection.snapshot.revision == before_selection.revision,
+          "selection remains saved at the same structural revision");
+    red::TreeCommand rename{red::TreeAction::Rename}; rename.id = folder; rename.title = "Рабочие вкладки";
+    const auto renamed = apply(rename);
+    c.id = other; c.expected_revision = before_selection.revision;
+    Check(store.Apply(c, &before_selection).code == 409, "ordinary selection still requires the current revision");
+    const auto deferred = store.Apply(c, &before_selection, nullptr, true);
+    Check(renamed && deferred && deferred.snapshot.revision == renamed.snapshot.revision &&
+          deferred.snapshot.active_id == other && Find(deferred.snapshot, folder).title == rename.title,
+          "a presented selection persists across an unrelated tree edit");
     const auto metadata_revision = store.Read().snapshot.revision;
     const std::string home = "https://example.com/";
     auto metadata = store.SetPageTitle(tab, home, "Website title");
@@ -357,10 +375,14 @@ int wmain(int argc, wchar_t** argv) {
       Check(static_cast<bool>(r) && Find(r.snapshot, other).last_active_at > closed, "using the tab again puts it after its closing");
       c = {red::TreeAction::Unload}; c.id = other; r = apply(c);
     }
+    const auto before_archive = store.Read().snapshot;
     c = {red::TreeAction::Archive}; c.id = other;
     r = apply(c); Check(static_cast<bool>(r) && Find(r.snapshot, other).archived && !Find(r.snapshot, other).favorite, "explicit removal goes to recoverable archive");
     Check(Find(r.snapshot, other).archived_at > 1700000000000LL, "archiving records when it happened (epoch ms)");
     c = {red::TreeAction::Activate}; c.id = other; Check(apply(c).code == 400, "archived entry cannot activate without restore");
+    c.expected_revision = before_archive.revision;
+    Check(store.Apply(c, &before_archive, nullptr, true).code == 409,
+          "a deferred selection does not reopen a newly archived entry");
     c = {red::TreeAction::Restore}; c.id = other;
     r = apply(c); Check(static_cast<bool>(r) && r.snapshot.active_id == other && !Find(r.snapshot, other).archived && !Find(r.snapshot, other).pinned, "restore retains identity and returns to Today");
     Check(Find(r.snapshot, other).archived_at == 0, "restore clears the archive time");

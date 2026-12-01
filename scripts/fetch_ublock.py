@@ -1,8 +1,8 @@
 """Acquire the checksum-locked uBlock Origin package built into Sol (docs/ublock-origin.md).
 
-Extracts the official Chromium release archive into third_party/ublock. The
-engine registers it as a component extension from <exe dir>/extensions/ublock;
-its ID comes from the manifest's official key and is checked by the engine.
+Prepares the official Chromium release and Sol's early cache patch in
+third_party/ublock. The engine registers the staged component from
+<exe dir>/extensions/ublock and verifies its ID against the official key.
 """
 import base64
 import hashlib
@@ -10,11 +10,14 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
+import subprocess
+import tempfile
 import zipfile
 
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+PATCH = ROOT / 'cmake/ublock-early-cache.patch'
 
 
 def extension_id(key):
@@ -42,11 +45,31 @@ def main():
         raise RuntimeError("uBlock Origin archive SHA-256 mismatch")
     destination = ROOT / "third_party" / "ublock"
     marker = destination / ".archive-sha256"
-    if marker.exists() and marker.read_text().strip() == digest:
+    patch = PATCH.read_text(encoding='utf-8').encode('utf-8')
+    stamp = digest + '\n' + hashlib.sha256(patch).hexdigest() + '\nlf\n'
+    if marker.exists() and marker.read_text() == stamp:
         print(destination)
         return
-    if destination.exists():
-        shutil.rmtree(destination)
+    # Verify the patched tree before replacing the prepared build input.
+    with tempfile.TemporaryDirectory(prefix='sol-ublock-') as directory:
+        prepared = Path(directory)
+        prepare(archive, lock, prepared, patch)
+        (prepared / marker.name).write_text(stamp)
+        if destination.resolve() != (ROOT / 'third_party').resolve() / 'ublock':
+            raise RuntimeError('uBlock Origin destination must be the repository dependency directory')
+        if destination.exists():
+            shutil.rmtree(destination)
+        shutil.copytree(prepared, destination)
+    print(destination)
+
+
+def prepare(archive, lock, destination, patch):
+    extract(archive, lock, destination)
+    subprocess.run(['git', '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false',
+                    'apply', '--whitespace=nowarn', '-'], cwd=destination, input=patch, check=True)
+
+
+def extract(archive, lock, destination):
     prefix = lock["prefix"] + "/"
     with zipfile.ZipFile(archive) as bundle:
         for info in bundle.infolist():
@@ -68,8 +91,6 @@ def main():
     if extension_id(lock["manifest_key"]) != lock["extension_id"]:
         raise RuntimeError("uBlock Origin key does not give the locked extension ID")
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    marker.write_text(digest + "\n")
-    print(destination)
 
 
 if __name__ == "__main__":

@@ -91,6 +91,120 @@
   "library.noMatches": {
     "defaultMessage": "No matching tabs"
   },
+  "library.filterKind": {
+    "defaultMessage": "File type"
+  },
+  "library.kind.image": {
+    "defaultMessage": "Images"
+  },
+  "library.kind.video": {
+    "defaultMessage": "Videos"
+  },
+  "library.kind.audio": {
+    "defaultMessage": "Audio"
+  },
+  "library.kind.document": {
+    "defaultMessage": "Documents"
+  },
+  "library.kind.archive": {
+    "defaultMessage": "Archives"
+  },
+  "library.kind.app": {
+    "defaultMessage": "Apps and installers"
+  },
+  "library.downloadsFailed": {
+    "defaultMessage": "Couldn't load downloads."
+  },
+  "library.downloadsHint": {
+    "defaultMessage": "Drag a file from here into any app or web page."
+  },
+  "library.kind.screenshots": {
+    "defaultMessage": "Screenshots"
+  },
+  "library.noScreenshots": {
+    "defaultMessage": "No screenshots yet"
+  },
+  "library.screenshotsHint": {
+    "defaultMessage": "Win+Print Screen and the Snipping Tool save screenshots here."
+  },
+  "library.screenshotsOffer": {
+    "defaultMessage": "Show your Windows screenshots here?"
+  },
+  "library.screenshotsOfferDetail": {
+    "defaultMessage": "Sol can list the pictures from your Screenshots folder (Win+Print Screen, the Snipping Tool) next to your downloads. You can change this in Settings."
+  },
+  "library.screenshotsOfferYes": {
+    "defaultMessage": "Show"
+  },
+  "library.screenshotsOfferNo": {
+    "defaultMessage": "No thanks"
+  },
+  "library.screenshotsNoFolder": {
+    "defaultMessage": "Windows creates the Screenshots folder with your first Win+Print Screen."
+  },
+  "library.screenshot": {
+    "defaultMessage": "Screenshot"
+  },
+  "library.downloads": {
+    "defaultMessage": "Downloads"
+  },
+  "library.filter": {
+    "defaultMessage": "Filter"
+  },
+  "library.filterTitle": {
+    "defaultMessage": "Filter downloads"
+  },
+  "library.filterReset": {
+    "defaultMessage": "Reset"
+  },
+  "library.filterDone": {
+    "defaultMessage": "Done"
+  },
+  "library.filterWhen": {
+    "defaultMessage": "When was it downloaded?"
+  },
+  "library.when.today": {
+    "defaultMessage": "Today"
+  },
+  "library.when.week": {
+    "defaultMessage": "This week"
+  },
+  "library.when.month": {
+    "defaultMessage": "This month"
+  },
+  "library.linkCopied": {
+    "defaultMessage": "Download link copied"
+  },
+  "library.fileCopied": {
+    "defaultMessage": "{name} copied"
+  },
+  "library.retrying": {
+    "defaultMessage": "Downloading {name} again…"
+  },
+  "library.fileMissing": {
+    "defaultMessage": "File moved or missing"
+  },
+  "library.openNamed": {
+    "defaultMessage": "Open {name}"
+  },
+  "library.showInFolder": {
+    "defaultMessage": "Show in File Explorer"
+  },
+  "library.copyNamed": {
+    "defaultMessage": "Copy {name}"
+  },
+  "library.copyLink": {
+    "defaultMessage": "Copy download link"
+  },
+  "library.removeFromList": {
+    "defaultMessage": "Remove from list"
+  },
+  "library.retry": {
+    "defaultMessage": "Retry download"
+  },
+  "library.retryNamed": {
+    "defaultMessage": "Download {name} again"
+  },
   "library.more": {
     "defaultMessage": "Show more"
   },
@@ -331,7 +445,7 @@
     "defaultMessage": "Free memory of tabs idle for"
   },
   "settings.preference.unloadDetail": {
-    "defaultMessage": "Unloaded tabs stay in the sidebar and load again when you open them, with their back history, scroll position and form contents. Playing, visible and protected tabs stay loaded; Pinned and Favorites only unload while on their saved page."
+    "defaultMessage": "When Windows is low on memory, Sol may unload inactive tabs sooner. Choose Never to turn off automatic unloading. Unloaded tabs stay in the sidebar and reopen with saved history, scroll position and form contents where supported. Playing, visible and protected tabs stay loaded. Pinned and Favorites only unload on their saved page."
   },
   "settings.blocker.title": {
     "defaultMessage": "Block ads and trackers",
@@ -411,6 +525,12 @@
   },
   "settings.preference.askLocationDetail": {
     "defaultMessage": "Choose a location and filename before the download starts."
+  },
+  "settings.preference.libraryScreenshots": {
+    "defaultMessage": "Show Windows screenshots in Library"
+  },
+  "settings.preference.libraryScreenshotsDetail": {
+    "defaultMessage": "List the pictures from your Screenshots folder next to your downloads."
   },
   "settings.preference.littleCategory": {
     "defaultMessage": "LITTLE SOL"
@@ -2560,23 +2680,11 @@
   "welcome.continue": {
     "defaultMessage": "Continue"
   },
-  "welcome.step": {
-    "defaultMessage": "Step {step, number} of {total, number}"
-  },
   "welcome.importTitle": {
-    "defaultMessage": "Bring your browser with you"
+    "defaultMessage": "Get up to speed"
   },
   "welcome.importDetail": {
-    "defaultMessage": "Pick the browser you used before: Sol brings your tabs, bookmarks, history and saved passwords."
-  },
-  "welcome.setupTitle": {
-    "defaultMessage": "Make Sol yours"
-  },
-  "welcome.defaultDetail": {
-    "defaultMessage": "Links from other apps open in Sol."
-  },
-  "welcome.makeDefault": {
-    "defaultMessage": "Make Sol the default"
+    "defaultMessage": "Bring your tabs, bookmarks, history and passwords from the browser you used before."
   },
   "welcome.searchDetail": {
     "defaultMessage": "What the address bar searches with. You can change it in Settings."
@@ -2595,6 +2703,83 @@
   },
   "welcome.musicOff": {
     "defaultMessage": "Music off"
+  },
+  "welcome.count": {
+    "defaultMessage": "{step} of {total}",
+    "description": "Setup card position, e.g. \"01 of 05\" (numbers are already padded)."
+  },
+  "welcome.next": {
+    "defaultMessage": "Next",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.later": {
+    "defaultMessage": "Do this later",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.starting": {
+    "defaultMessage": "Sol is still starting…",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.yes": {
+    "defaultMessage": "Yes",
+    "description": "Bold first word of a Yes/No setup choice; the rest follows it."
+  },
+  "welcome.no": {
+    "defaultMessage": "No",
+    "description": "Bold first word of a Yes/No setup choice; the rest follows it."
+  },
+  "welcome.theme.title": {
+    "defaultMessage": "Pick a color",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.theme.detail": {
+    "defaultMessage": "Drag the colours round the wheel to make Sol your own. It is the same editor as in Settings, so you can change it any time.",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.search.title": {
+    "defaultMessage": "Search with",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.blocker.title": {
+    "defaultMessage": "Block ads?",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.blocker.detail": {
+    "defaultMessage": "Sol has uBlock Origin built in, so pages open without ads and trackers.",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.blocker.yes": {
+    "defaultMessage": ", block ads and trackers",
+    "description": "Follows the bold \"Yes\"."
+  },
+  "welcome.blocker.no": {
+    "defaultMessage": ", show pages as they are",
+    "description": "Follows the bold \"No\"."
+  },
+
+  "welcome.default.title": {
+    "defaultMessage": "Open links in Sol?",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.default.detail": {
+    "defaultMessage": "Make Sol your default browser, and links from your other apps open right here.",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.default.yes": {
+    "defaultMessage": ", make Sol my default",
+    "description": "Follows the bold \"Yes\"."
+  },
+  "welcome.default.no": {
+    "defaultMessage": ", not right now",
+    "description": "Follows the bold \"No\"."
+  },
+  "welcome.default.windows": {
+    "defaultMessage": "Windows asks you to confirm it once Sol opens.",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.import.doneDetail": {
+    "defaultMessage": "It is all in Sol now. You can import from another browser in Settings at any time.",
+    "description": "First-run setup (Welcome.tsx)."
   },
   "import.source": {
     "defaultMessage": "FROM ANOTHER BROWSER"

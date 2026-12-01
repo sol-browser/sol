@@ -90,6 +90,120 @@
   "library.noMatches": {
     "defaultMessage": "Немає відповідних вкладок"
   },
+  "library.filterKind": {
+    "defaultMessage": "Тип файлу"
+  },
+  "library.kind.image": {
+    "defaultMessage": "Зображення"
+  },
+  "library.kind.video": {
+    "defaultMessage": "Відео"
+  },
+  "library.kind.audio": {
+    "defaultMessage": "Аудіо"
+  },
+  "library.kind.document": {
+    "defaultMessage": "Документи"
+  },
+  "library.kind.archive": {
+    "defaultMessage": "Архіви"
+  },
+  "library.kind.app": {
+    "defaultMessage": "Програми та інсталятори"
+  },
+  "library.downloadsFailed": {
+    "defaultMessage": "Не вдалося показати завантаження."
+  },
+  "library.downloadsHint": {
+    "defaultMessage": "Перетягніть файл звідси в будь-яку програму чи вебсторінку."
+  },
+  "library.kind.screenshots": {
+    "defaultMessage": "Знімки екрана"
+  },
+  "library.noScreenshots": {
+    "defaultMessage": "Знімків екрана ще немає"
+  },
+  "library.screenshotsHint": {
+    "defaultMessage": "Сюди потрапляють знімки з Win+Print Screen і «Ножиць»."
+  },
+  "library.screenshotsOffer": {
+    "defaultMessage": "Показувати тут ваші знімки екрана Windows?"
+  },
+  "library.screenshotsOfferDetail": {
+    "defaultMessage": "Sol може показувати зображення з вашої теки «Знімки екрана» (Win+Print Screen, «Ножиці») поруч із файлами. Це можна змінити в налаштуваннях."
+  },
+  "library.screenshotsOfferYes": {
+    "defaultMessage": "Показувати"
+  },
+  "library.screenshotsOfferNo": {
+    "defaultMessage": "Ні, дякую"
+  },
+  "library.screenshotsNoFolder": {
+    "defaultMessage": "Windows створить теку «Знімки екрана» після першого Win+Print Screen."
+  },
+  "library.screenshot": {
+    "defaultMessage": "Знімок екрана"
+  },
+  "library.downloads": {
+    "defaultMessage": "Файли"
+  },
+  "library.filter": {
+    "defaultMessage": "Фільтр"
+  },
+  "library.filterTitle": {
+    "defaultMessage": "Фільтр завантажень"
+  },
+  "library.filterReset": {
+    "defaultMessage": "Скинути"
+  },
+  "library.filterDone": {
+    "defaultMessage": "Готово"
+  },
+  "library.filterWhen": {
+    "defaultMessage": "Коли завантажено?"
+  },
+  "library.when.today": {
+    "defaultMessage": "Сьогодні"
+  },
+  "library.when.week": {
+    "defaultMessage": "Цього тижня"
+  },
+  "library.when.month": {
+    "defaultMessage": "Цього місяця"
+  },
+  "library.linkCopied": {
+    "defaultMessage": "Посилання скопійовано"
+  },
+  "library.fileCopied": {
+    "defaultMessage": "{name} скопійовано"
+  },
+  "library.retrying": {
+    "defaultMessage": "Знову завантажую {name}…"
+  },
+  "library.fileMissing": {
+    "defaultMessage": "Файл переміщено або видалено"
+  },
+  "library.openNamed": {
+    "defaultMessage": "Відкрити {name}"
+  },
+  "library.showInFolder": {
+    "defaultMessage": "Показати в Провіднику"
+  },
+  "library.copyNamed": {
+    "defaultMessage": "Копіювати {name}"
+  },
+  "library.copyLink": {
+    "defaultMessage": "Копіювати посилання"
+  },
+  "library.removeFromList": {
+    "defaultMessage": "Прибрати зі списку"
+  },
+  "library.retry": {
+    "defaultMessage": "Завантажити знову"
+  },
+  "library.retryNamed": {
+    "defaultMessage": "Завантажити {name} знову"
+  },
   "library.more": {
     "defaultMessage": "Показати більше"
   },
@@ -327,7 +441,7 @@
     "defaultMessage": "Вивантажувати неактивні вкладки через"
   },
   "settings.preference.unloadDetail": {
-    "defaultMessage": "Вивантажені вкладки залишаються на бічній панелі й завантажуються при відкритті разом з історією переходів, позицією прокручування та вмістом форм. Вкладки, що відтворюють медіа, видимі й захищені вкладки залишаються завантаженими. Закріплені й улюблені вкладки вивантажуються лише на збереженій сторінці."
+    "defaultMessage": "Коли Windows бракує пам’яті, Sol може вивантажити неактивні вкладки раніше. Виберіть «Ніколи», щоб вимкнути автоматичне вивантаження. Вивантажені вкладки залишаються на бічній панелі й відновлюють історію, позицію прокручування та вміст форм, якщо це підтримується. Видимі й захищені вкладки та вкладки з активним відтворенням залишаються завантаженими. Закріплені й улюблені вкладки вивантажуються лише на збереженій сторінці."
   },
   "settings.blocker.title": {
     "defaultMessage": "Блокувати рекламу й трекери",
@@ -407,6 +521,12 @@
   },
   "settings.preference.askLocationDetail": {
     "defaultMessage": "Вибирайте папку й назву файлу перед початком завантаження."
+  },
+  "settings.preference.libraryScreenshots": {
+    "defaultMessage": "Знімки екрана Windows у бібліотеці"
+  },
+  "settings.preference.libraryScreenshotsDetail": {
+    "defaultMessage": "Показувати зображення з теки «Знімки екрана» поруч із файлами."
   },
   "settings.preference.littleCategory": {
     "defaultMessage": "LITTLE SOL"
@@ -2556,23 +2676,11 @@
   "welcome.continue": {
     "defaultMessage": "Продовжити"
   },
-  "welcome.step": {
-    "defaultMessage": "Крок {step, number} із {total, number}"
-  },
   "welcome.importTitle": {
-    "defaultMessage": "Перенесіть дані з браузера"
+    "defaultMessage": "Переїжджайте швидко"
   },
   "welcome.importDetail": {
-    "defaultMessage": "Виберіть попередній браузер. Sol перенесе ваші вкладки, закладки, історію та збережені паролі."
-  },
-  "welcome.setupTitle": {
-    "defaultMessage": "Налаштуйте Sol"
-  },
-  "welcome.defaultDetail": {
-    "defaultMessage": "Посилання з інших програм відкриваються в Sol."
-  },
-  "welcome.makeDefault": {
-    "defaultMessage": "Зробити Sol типовим браузером"
+    "defaultMessage": "Перенесіть вкладки, закладки, історію й паролі з браузера, яким користувалися раніше."
   },
   "welcome.searchDetail": {
     "defaultMessage": "Пошукова система для адресного рядка. Її можна змінити в налаштуваннях."
@@ -2591,6 +2699,83 @@
   },
   "welcome.musicOff": {
     "defaultMessage": "Музику вимкнено"
+  },
+  "welcome.count": {
+    "defaultMessage": "{step} з {total}",
+    "description": "Setup card position, e.g. \"01 of 05\" (numbers are already padded)."
+  },
+  "welcome.next": {
+    "defaultMessage": "Далі",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.later": {
+    "defaultMessage": "Пізніше",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.starting": {
+    "defaultMessage": "Sol ще запускається…",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.yes": {
+    "defaultMessage": "Так",
+    "description": "Bold first word of a Yes/No setup choice; the rest follows it."
+  },
+  "welcome.no": {
+    "defaultMessage": "Ні",
+    "description": "Bold first word of a Yes/No setup choice; the rest follows it."
+  },
+  "welcome.theme.title": {
+    "defaultMessage": "Оберіть колір",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.theme.detail": {
+    "defaultMessage": "Перетягуйте кольори по колу, щоб зробити Sol своїм. Це той самий редактор, що й у налаштуваннях, тож змінити можна будь-коли.",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.search.title": {
+    "defaultMessage": "Шукати через",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.blocker.title": {
+    "defaultMessage": "Блокувати рекламу?",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.blocker.detail": {
+    "defaultMessage": "У Sol вбудовано uBlock Origin, тож сторінки відкриваються без реклами й трекерів.",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.blocker.yes": {
+    "defaultMessage": ", блокувати рекламу й трекери",
+    "description": "Follows the bold \"Yes\"."
+  },
+  "welcome.blocker.no": {
+    "defaultMessage": ", показувати сторінки як є",
+    "description": "Follows the bold \"No\"."
+  },
+
+  "welcome.default.title": {
+    "defaultMessage": "Відкривати посилання в Sol?",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.default.detail": {
+    "defaultMessage": "Зробіть Sol типовим браузером, і посилання з інших програм відкриватимуться тут.",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.default.yes": {
+    "defaultMessage": ", зробити Sol типовим",
+    "description": "Follows the bold \"Yes\"."
+  },
+  "welcome.default.no": {
+    "defaultMessage": ", не зараз",
+    "description": "Follows the bold \"No\"."
+  },
+  "welcome.default.windows": {
+    "defaultMessage": "Windows попросить підтвердити це, коли Sol відкриється.",
+    "description": "First-run setup (Welcome.tsx)."
+  },
+  "welcome.import.doneDetail": {
+    "defaultMessage": "Усе вже в Sol. Імпортувати з іншого браузера можна будь-коли в налаштуваннях.",
+    "description": "First-run setup (Welcome.tsx)."
   },
   "import.source": {
     "defaultMessage": "З ІНШОГО БРАУЗЕРА"

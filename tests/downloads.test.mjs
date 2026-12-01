@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatBytes, statusLine, extensionLabel, fraction, overallProgress } from '../apps/browser-ui/src/downloads-model.ts';
+import { formatBytes, statusLine, extensionLabel, fraction, overallProgress, fileKind, hasPreview, downloadIconUrl } from '../apps/browser-ui/src/downloads-model.ts';
 
 const item = (patch = {}) => ({ id: 1, name: 'report.pdf', origin: 'example.com', state: 'in_progress', received: 0, total: -1, speed: 0, ...patch });
 
@@ -36,4 +36,30 @@ test('computes per-item and overall progress', () => {
     item({ id: 3, received: 10 }), item({ id: 4, state: 'complete', received: 9, total: 9 })]);
   assert.equal(overall.active, 3);
   assert.equal(overall.fraction, 0.5);
+});
+
+test('groups files for Library filters by extension', () => {
+  assert.equal(fileKind('Photo.JPG'), 'image');
+  assert.equal(fileKind('clip.webm'), 'video');
+  assert.equal(fileKind('song.flac'), 'audio');
+  assert.equal(fileKind('report.pdf'), 'document');
+  assert.equal(fileKind('backup.tar.gz'), 'archive');
+  assert.equal(fileKind('SolSetup.exe'), 'app');
+  assert.equal(fileKind('README'), 'other');
+  assert.equal(fileKind('.png'), 'other');
+  assert.equal(fileKind('data.unknownext'), 'other');
+});
+test('shows previews only for kinds Windows draws pictures of', () => {
+  assert.equal(hasPreview('a.png'), true);
+  assert.equal(hasPreview('a.mp4'), true);
+  assert.equal(hasPreview('a.pdf'), true);
+  assert.equal(hasPreview('a.svg'), false);
+  assert.equal(hasPreview('a.exe'), false);
+  assert.equal(hasPreview('a.docx'), false);
+});
+test('builds native icon addresses the shell accepts', () => {
+  assert.equal(downloadIconUrl('r', 12, 32, 1.5), 'sol://ui/download-icon/r12/48');
+  assert.equal(downloadIconUrl('s', 7, 112, 3, 'done'), 'sol://ui/download-icon/s7/256/done');
+  assert.equal(downloadIconUrl('s', 7, 4, 1), 'sol://ui/download-icon/s7/16');
+  assert.equal(downloadIconUrl('r', 3, 32, NaN, '../x'), 'sol://ui/download-icon/r3/32');
 });

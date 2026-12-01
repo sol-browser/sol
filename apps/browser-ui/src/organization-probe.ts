@@ -7,7 +7,9 @@ let waits = 0;
 async function waitFor(predicate: (snapshot: Snapshot) => boolean) {
   const wait = ++waits;
   let last: Snapshot | undefined;
-  for (let i = 0; i < 100; ++i) {
+  // 10 s: a fresh profile's first loads can wait ~2 s for the blocker's filters
+  // (docs/ublock-origin.md, early filter cache).
+  for (let i = 0; i < 250; ++i) {
     const s = last = await request({ method: 'browser.getSnapshot' });
     if (predicate(s)) { await sleep(40); return s; }
     await sleep(40);
@@ -264,6 +266,9 @@ export async function organizationProbe() {
   (await dom<HTMLButtonElement>(`[data-library-restore="${tab.id}"]`)).click();
   await loaded(tab.id);
   (await dom<HTMLButtonElement>('[data-action="close-library"]')).click();
+  // The Library glides shut (snapshot libraryGlide); a person drags once the sidebar is back.
+  await waitFor(() => !document.querySelector('.library'));
+  await sleep(600);
   await drop(tab.id, row(folder.id));
   await waitFor(s => s.nodes!.some(n => n.id === tab.id && n.parentId === folder.id && n.pinned));
   // Genuine beforeunload: local CEF DevTools input produces sticky activation.

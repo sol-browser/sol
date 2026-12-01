@@ -7,7 +7,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 });
 
 async function probe(tabId, title) {
-  const checks = { service_worker: true, content_script: title === 'Red controlled fixture' };
+  const checks = { service_worker: true, content_script: title === 'Sol controlled fixture' };
   const errors = {};
   async function test(name, action) {
     try { checks[name] = await action(); }
@@ -22,7 +22,7 @@ async function probe(tabId, title) {
   await test('scripting', async () => {
     const result = await chrome.scripting.executeScript({ target: { tabId },
       func: () => { document.documentElement.dataset.redProbe = 'executed'; return document.title; } });
-    return result[0]?.result === 'Red controlled fixture';
+    return result[0]?.result === 'Sol controlled fixture';
   });
   await test('extension_no_host_bridge', async () => {
     const result = await chrome.scripting.executeScript({ target: { tabId }, func: () => typeof window.cefQuery });

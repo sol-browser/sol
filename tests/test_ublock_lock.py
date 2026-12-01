@@ -1,6 +1,7 @@
 """The uBlock Origin lock gives the official extension ID (scripts/fetch_ublock.py)."""
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -22,6 +23,21 @@ class UBlockLockTest(unittest.TestCase):
         self.assertTrue(self.lock["url"].startswith("https://github.com/gorhill/uBlock/releases/download/"))
         self.assertIn(self.lock["version"], self.lock["url"])
         self.assertRegex(self.lock["sha256"], r"^[0-9a-f]{64}$")
+
+    def test_prepared_archive_contains_the_versioned_cache(self):
+        archive = ROOT / '.cache' / self.lock['archive']
+        if not archive.is_file():
+            self.skipTest('The pinned source archive has not been fetched')
+        with tempfile.TemporaryDirectory() as directory:
+            prepared = Path(directory)
+            patch = fetch_ublock.PATCH.read_text(encoding='utf-8').encode('utf-8')
+            fetch_ublock.prepare(archive, self.lock, prepared, patch)
+            manifest = json.loads((prepared / 'manifest.json').read_text(encoding='utf-8'))
+            self.assertEqual(manifest['version'], self.lock['version'])
+            self.assertEqual(fetch_ublock.extension_id(manifest['key']), self.lock['extension_id'])
+            storage = (prepared / 'js/storage.js').read_text(encoding='utf-8')
+            self.assertIn("'selfie/staticSol1/'", storage)
+            self.assertIn('network?.token !== token || cosmetic?.token !== token', storage)
 
 
 if __name__ == "__main__":
