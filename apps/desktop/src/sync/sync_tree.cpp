@@ -270,7 +270,12 @@ TreeApply ApplyTreeValues(const TreeSnapshot& local, const Values& values) {
   if (spaces.empty()) return out;  // A synced state always has a Space; refuse to empty the sidebar.
 
   TreeSnapshot tree = local;
-  // Profiles: renamed or added, never removed (Sol has no profile deletion).
+  // Profiles: exactly the synced ones. Every state since Sync began lists the
+  // default profile, so a state without it (or without any) removes nothing.
+  // A deleted profile's Spaces and Favorites go to the default profile, as when
+  // two PCs disagree (one deleted it, the other moved a Space into it).
+  if (profile_names.contains("default"))
+    std::erase_if(tree.profiles, [&](const auto& p) { return p.id != "default" && !profile_names.contains(p.id); });
   for (const auto& [id, name] : profile_names) {
     const auto found = std::find_if(tree.profiles.begin(), tree.profiles.end(), [&](const auto& p) { return p.id == id; });
     if (found != tree.profiles.end()) found->name = name;
@@ -278,6 +283,11 @@ TreeApply ApplyTreeValues(const TreeSnapshot& local, const Values& values) {
   }
   std::set<std::string> profile_ids;
   for (const auto& p : tree.profiles) profile_ids.insert(p.id);
+  const auto deleted = [&](const std::string& id) {
+    return !profile_ids.contains(id) && std::any_of(local.profiles.begin(), local.profiles.end(), [&](const auto& p) { return p.id == id; });
+  };
+  for (auto& [id, space] : spaces) if (deleted(space.profile)) space.profile = "default";
+  for (auto& [id, record] : records) if (deleted(record.node.profile)) record.node.profile = "default";
 
   // Spaces: exactly the synced ones, in synced order; this PC keeps its last page per Space.
   std::vector<Space> ordered;
@@ -363,7 +373,10 @@ TreeApply ApplyTreeValues(const TreeSnapshot& local, const Values& values) {
     nodes.push_back(std::move(n));
   }
   std::vector<TreeNode> locals;
-  for (const auto& n : local.nodes) if (!Synced(n) && n.parent.empty() && space_ids.contains(n.space) && !records.contains(n.id)) locals.push_back(n);
+  for (const auto& n : local.nodes) if (!Synced(n) && n.parent.empty() && space_ids.contains(n.space) && !records.contains(n.id)) {
+    locals.push_back(n);
+    if (!profile_ids.contains(n.profile)) locals.back().profile = "default";
+  }
   std::sort(locals.begin(), locals.end(), [](const auto& a, const auto& b) { return a.position < b.position; });
 
   // Positions. Top-level positions are one namespace in the store; sections are

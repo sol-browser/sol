@@ -66,5 +66,3 @@
 @keyframes media-note { 0%, 100% { transform: translateY(0); opacity: .8; } 50% { transform: translateY(-2px); opacity: 1; } }
 @keyframes media-player-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 
-/* Session artwork in place of the site icon (Media Session, engine patch 09). */
-.media-artwork { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; display: block; }

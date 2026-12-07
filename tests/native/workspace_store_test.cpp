@@ -1,5 +1,7 @@
 #include "storage/tree_store.h"
+#include "storage/profile_deletion.h"
 #include "workspace/tab_order.h"
+#include <fstream>
 #include <windows.h>
 #include <algorithm>
 #include <cstdio>
@@ -852,6 +854,93 @@ int wmain(int argc, wchar_t** argv) {
       red::BrowsingProfileId(restored.snapshot,work_favorite)==work, "profile identities and Favorites survive SQLite restart");
   }
   for (const auto& suffix:{L"",L"-wal",L"-shm"}) { std::error_code error; std::filesystem::remove(profiles_path+suffix,error); }
+  // Profile deletion: Spaces and Favorites move to the chosen profile; Favorites
+  // beyond its 12 become Pinned tabs and leave their split views.
+  const auto deletion_path = path.wstring() + L"-profile-delete";
+  std::string doomed, doomed_space, kept_favorite, demoted_favorite, split_anchor;
+  {
+    red::TreeStore store; const auto initial=store.Open(deletion_path); const auto home=initial.snapshot.active_space;
+    auto apply=[&](red::TreeCommand item){item.expected_revision=store.Read().snapshot.revision;return store.Apply(item);};
+    auto favorite=[&](const std::string& title){
+      red::TreeCommand item{red::TreeAction::CreateTab}; item.title=title; item.url="https://example.com/"+title; auto made=apply(item);
+      item={red::TreeAction::Place}; item.id=made.created_id; item.section="favorites"; return apply(item) ? made.created_id : std::string();
+    };
+    for (int i=0;i<11;++i) Check(!favorite("home"+std::to_string(i)).empty(),"default profile Favorite fixture");
+    red::TreeCommand item{red::TreeAction::CreateProfile}; item.title="Temporary"; auto result=apply(item); doomed=result.created_id;
+    item={red::TreeAction::CreateSpace}; item.title="Temp"; item.profile=doomed; result=apply(item); doomed_space=result.created_id;
+    kept_favorite=favorite("tempA"); demoted_favorite=favorite("tempB");
+    // The first in sidebar order keeps the last free Favorite slot.
+    if (const auto now=store.Read().snapshot; Find(now,demoted_favorite).position<Find(now,kept_favorite).position) std::swap(kept_favorite,demoted_favorite);
+    item={red::TreeAction::CreateTab}; item.title="Anchor"; item.url="https://example.com/anchor"; result=apply(item); split_anchor=result.created_id;
+    item={red::TreeAction::CreateSplit}; item.id=split_anchor; item.parent=demoted_favorite; result=apply(item);
+    Check(result && result.snapshot.splits.size()==1 && Find(result.snapshot,kept_favorite).profile==doomed, "deletion fixture: two Favorites and a split in the doomed profile");
+    item={red::TreeAction::DeleteProfile}; item.id="default"; item.profile=doomed;
+    Check(apply(item).code==400, "the default profile cannot be deleted");
+    item.id=doomed; item.profile=doomed; Check(apply(item).code==400, "a profile cannot hand its Spaces to itself");
+    item.profile="ffffffff-ffff-ffff-ffff-ffffffffffff"; Check(apply(item).code==400, "an unknown destination profile is rejected");
+    item.profile="default"; result=apply(item);
+    const auto& tree=result.snapshot;
+    const auto space=std::find_if(tree.spaces.begin(),tree.spaces.end(),[&](const auto& s){return s.id==doomed_space;});
+    Check(result && tree.profiles.size()==1 && space!=tree.spaces.end() && space->profile=="default" && space->active_id.empty(),
+      "deleting a profile reassigns its Space to the chosen profile");
+    const auto kept=Find(tree,kept_favorite); const auto demoted=Find(tree,demoted_favorite);
+    Check(kept.favorite && kept.profile=="default", "a Favorite that fits stays a Favorite of the chosen profile");
+    Check(!demoted.favorite && demoted.pinned && demoted.space==home && demoted.parent.empty(),
+      "a Favorite beyond the chosen profile's 12 becomes a Pinned tab of its first Space");
+    Check(tree.splits.empty() && red::TreeStore::ValidateSnapshot(tree), "the demoted Favorite leaves its split view");
+    item={red::TreeAction::DeleteProfile}; item.id=doomed; item.profile="default";
+    Check(apply(item).code==400, "a deleted profile cannot be deleted twice");
+  }
+  {
+    red::TreeStore store; const auto reopened=store.Open(deletion_path);
+    Check(reopened && reopened.snapshot.profiles.size()==1 && reopened.snapshot.profiles[0].id=="default",
+      "the deleted profile's row is gone after SQLite restart");
+  }
+  for (const auto& suffix:{L"",L"-wal",L"-shm"}) { std::error_code error; std::filesystem::remove(deletion_path+suffix,error); }
+  {
+    // Files of deleted profiles: removed at the next start unless Sync brought the profile back.
+    namespace fs = std::filesystem;
+    const fs::path root = path.wstring() + L"-profile-files";
+    std::error_code error; fs::remove_all(root, error);
+    const std::string gone = "11111111-2222-3333-4444-555555555555", back = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const fs::path outside = root / "Outside";
+    for (const auto& made : {root / ("Profile-" + gone) / "Default" / "Cache", root / "BrowserData" / ("Profile-" + gone),
+                               root / ("Profile-" + back), root / "Default", outside})
+      fs::create_directories(made, error);
+    for (const auto& file : {root / ("Profile-" + gone) / "Default" / "Cookies", root / "BrowserData" / ("Profile-" + gone) / "history.sqlite3",
+                             root / ("Profile-" + back) / "Preferences", outside / "keep.txt"})
+      std::ofstream(file) << "x";
+    Check(!red::QueueProfileDataRemoval(root, "default") && !red::QueueProfileDataRemoval(root, "../Default") &&
+          !fs::exists(red::DeletedProfilesList(root)), "the default profile and path-shaped ids are never queued");
+    Check(red::QueueProfileDataRemoval(root, gone) && red::QueueProfileDataRemoval(root, back) && red::QueueProfileDataRemoval(root, gone),
+          "deleted profiles are queued once each");
+    // A hand-edited list cannot reach outside the profile folders.
+    std::ofstream(red::DeletedProfilesList(root), std::ios::app) << "..\\Outside\r\ndefault\r\n";
+    const auto removal = red::RemoveDeletedProfileData(root, {"default", back});
+    Check(removal.removed == 1 && removal.kept == 1 && removal.pending == 0, "one profile removed, one kept because it exists again");
+    Check(!fs::exists(root / ("Profile-" + gone)) && !fs::exists(root / "BrowserData" / ("Profile-" + gone)),
+          "both the Chromium folder and Sol's data folder of the deleted profile are gone");
+    Check(fs::exists(root / ("Profile-" + back) / "Preferences") && fs::exists(root / "Default") && fs::exists(outside / "keep.txt"),
+          "other profiles and folders are untouched");
+    Check(!fs::exists(red::DeletedProfilesList(root)), "a finished list is removed");
+    const auto again = red::RemoveDeletedProfileData(root, {"default"});
+    Check(again.removed == 0 && again.pending == 0 && fs::exists(root / ("Profile-" + back)), "without a list nothing is removed");
+    // A file still open (a crashed helper process) keeps the id listed for the next start.
+    const std::string busy = "99999999-8888-7777-6666-555555555555";
+    fs::create_directories(root / ("Profile-" + busy), error);
+    const auto busy_file = root / ("Profile-" + busy) / "Cookies";
+    std::ofstream(busy_file) << "x";
+    const HANDLE held = CreateFileW(busy_file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    red::QueueProfileDataRemoval(root, busy);
+    const auto blocked = red::RemoveDeletedProfileData(root, {"default"});
+    Check(held != INVALID_HANDLE_VALUE && blocked.pending == 1 && blocked.removed == 0 && fs::exists(red::DeletedProfilesList(root)),
+          "a profile whose files are in use stays listed");
+    if (held != INVALID_HANDLE_VALUE) CloseHandle(held);
+    const auto retried = red::RemoveDeletedProfileData(root, {"default"});
+    Check(retried.removed == 1 && !fs::exists(root / ("Profile-" + busy)) && !fs::exists(red::DeletedProfilesList(root)),
+          "the next start finishes the removal");
+    fs::remove_all(root, error);
+  }
   {
     red::TreeStore store; const auto initial=store.Open(":memory:"); const auto first=initial.snapshot.active_space;
     auto apply=[&](red::TreeCommand item){item.expected_revision=store.Read().snapshot.revision;return store.Apply(item);};

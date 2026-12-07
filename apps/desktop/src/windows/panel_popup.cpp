@@ -279,7 +279,10 @@ void PanelPopup::Reposition() {
   auto p = parent(); if (!p || !window_) return;
   if (presentation_.closing()) { presentation_.Conceal(); return; }
   const auto root = p->GetClientAreaBoundsInScreen();
-  const int height = std::clamp(height_, 60, std::max(60, root.height - kToolbarHeight - 16));
+  const auto state=state_.lock();
+  // Popovers stay below the top bar, or below the top inset without one.
+  const int top = WorkspaceTop(state && state->sidebar_address);
+  const int height = std::clamp(height_, 60, std::max(60, root.height - top - 16));
   // Center on the opening button where possible. At the window edges retain
   // the button's actual horizontal position as the growth origin, rather than
   // making the card grow from its unrelated geometric center.
@@ -289,9 +292,8 @@ void PanelPopup::Reposition() {
   const int desired=kind_=="folderIcon" ? 288 : kind_=="translation" ? 292 : kind_=="selectionTranslation" || kind_=="moveToProfile" || kind_=="deleteSpace" || kind_=="deleteFolder" ? 360 : kind_=="installExtension" || kind_=="protectedMedia" ? 400 : kind_=="history" || modal ? kHistoryWidth : compact_integration ? 248 : kPanelWidth;
   // spaceTheme: the theme of a Space being created in the sidebar (preview only).
   const bool editor=kind_=="space" || kind_=="newSpace" || kind_=="theme" || kind_=="spaceTheme";
-  const auto state=state_.lock();
   const auto page=WorkspaceContentArea(root.width,root.height,state && state->sidebar_visible,state?state->sidebar_width:kSidebarWidth,
-                                       state ? state->VisibleLibrarySection() : std::string_view{}, state ? state->library_spaces : 0);
+                                       state ? state->VisibleLibrarySection() : std::string_view{}, state ? state->library_spaces : 0, state ? state->PageTop() : top);
   // From a Library column the editor opens at its brush, over the Library.
   const bool beside_library = editor && state && (state->library_open || kind_ == "spaceTheme");  // spaceTheme: centred below
   const int width = std::max(1, std::min(desired, editor && !beside_library ? VisibleContentWidth(page,root.width)-32 : root.width-16));
@@ -299,20 +301,20 @@ void PanelPopup::Reposition() {
   int x = static_cast<int>(std::lround(button_center - width / 2.f));
   int y = kind_ == "archive" ? anchor_.y - height - 6 : anchor_.y + anchor_.height + 6;
   x = std::clamp(x, 8, std::max(8, root.width - width - 8));
-  y = std::clamp(y, kToolbarHeight, std::max(kToolbarHeight, root.height - height - 8));
-  if (editor && !beside_library) { x=page.x+std::min(24,std::max(0,(page.width-width)/2)); y=std::min(kToolbarHeight+24,std::max(kToolbarHeight,root.height-height-8)); }
+  y = std::clamp(y, top, std::max(top, root.height - height - 8));
+  if (editor && !beside_library) { x=page.x+std::min(24,std::max(0,(page.width-width)/2)); y=std::min(top+24,std::max(top,root.height-height-8)); }
   // The Create Space form's theme editor opens in the middle of the window.
-  if (kind_ == "spaceTheme") { x = std::max(8, (root.width - width) / 2); y = std::max(kToolbarHeight, (root.height - height) / 2); }
+  if (kind_ == "spaceTheme") { x = std::max(8, (root.width - width) / 2); y = std::max(top, (root.height - height) / 2); }
   if (beside_library) {
     x = std::clamp(anchor_.x + anchor_.width - width, 8, std::max(8, root.width - width - 8));
-    y = std::clamp(anchor_.y + anchor_.height + 6, kToolbarHeight, std::max(kToolbarHeight, root.height - height - 8));
+    y = std::clamp(anchor_.y + anchor_.height + 6, top, std::max(top, root.height - height - 8));
   }
   origin_x_ = std::clamp((button_center - x) / width, 0.f, 1.f);
   if (editor && !beside_library) origin_x_=0;
   if (modal) { x = (root.width - width) / 2; y = (root.height - height) / 2; origin_x_ = .5f; }
   CefRect target(root.x + x, root.y + y, width, height);
   if (hover_only_) {
-    const auto placement = PlaceIntegrationCard(root, anchor_, width, height, kToolbarHeight, integration_favorite_);
+    const auto placement = PlaceIntegrationCard(root, anchor_, width, height, top, integration_favorite_);
     target = placement.bounds; origin_x_ = placement.origin_x; integration_origin_y_ = placement.origin_y;
   }
   const auto current = window_->GetBounds();
@@ -632,7 +634,9 @@ void PanelPopup::ShowPageTranslation() {
   const auto s = state_.lock();
   if (!s || !s->window || (open_ && kind_ == "translation")) return;
   const auto root = s->window->GetClientAreaBoundsInScreen();
-  Toggle("translation", CefRect(std::max(0, root.width - 135), 0, 24, kToolbarHeight));
+  // Under the top bar's translate button; without a top bar, at the page's top right.
+  Toggle("translation", s->sidebar_address ? CefRect(std::max(0, root.width - 40), 0, 24, kContentInset)
+                                           : CefRect(std::max(0, root.width - 135), 0, 24, kToolbarHeight));
 }
 void PanelPopup::ShowSelectionTranslation(CefRefPtr<CefBrowser> page, const CefString& text) {
   const auto s = state_.lock();
@@ -646,7 +650,7 @@ void PanelPopup::ShowSelectionTranslation(CefRefPtr<CefBrowser> page, const CefS
   selection_browser_ = page->GetIdentifier();
   selection_document_ = 0;
   Toggle("selectionTranslation", CefRect(std::clamp(point.x - root.x, 0, root.width),
-                                         std::clamp(point.y - root.y, kToolbarHeight, std::max(kToolbarHeight, root.height)), 1, 1));
+                                         std::clamp(point.y - root.y, WorkspaceTop(s->sidebar_address), std::max(WorkspaceTop(s->sidebar_address), root.height)), 1, 1));
   if (!open_ || kind_ != "selectionTranslation") return;
   TranslateSelection(s, page, text, [weak = weak_from_this(), request = request_](const SelectionTranslation& next) {
     const auto self = weak.lock();
@@ -846,6 +850,9 @@ void RunPinnedPreview(std::shared_ptr<PinnedPreviewAction> action) {
     return;
   }
   const auto source = frame->GetURL().ToString();
+  // A favorite just loaded by the activation has no address until its first navigation
+  // commits: wait for it rather than replacing it with the provider's inbox.
+  if (!action->navigated && (source.empty() || source == "about:blank")) { retry(); return; }
   const bool click = action->compose || !action->token.empty();
   const bool on_target = IsPreviewPage(action->target,source) &&
       (!IsCalendarDayView(action->url) || action->navigated || source == action->url);

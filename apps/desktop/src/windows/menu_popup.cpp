@@ -1,444 +1,534 @@
 #include "windows/menu_popup.h"
+#include "experiments/focus_probe.h"
 #include "windows/menu_placement.h"
-#include <algorithm>
-#include <dwmapi.h>
-#include "app/session.h"
-#include "include/cef_parser.h"
-#include "include/views/cef_display.h"
-#include "include/views/cef_fill_layout.h"
-#include "trust_policy.h"
-#include "windows/focus.h"
-#include "windows/ui_context_menu.h"
-#include "windows/window_close.h"
+#include "windows/motion.h"
 #include "workspace/controller.h"
-#include "app/theme.h"
+#include "include/base/cef_callback.h"
+#include "include/views/cef_display.h"
+#include "include/wrapper/cef_closure_task.h"
+#include <dwmapi.h>
+#include <oleacc.h>
+#include <windowsx.h>
+#include <cmath>
 
 namespace red {
 namespace {
-constexpr int kMinWidth = 180, kMaxWidth = 420, kMaxHeight = 640;
-constexpr int kMenuClosingMs = 110;
+constexpr int kPadding = 5, kRow = 32, kSeparator = 9, kMaxHeight = 640, kMaxWidth = 420;
+constexpr UINT_PTR kHover = 1, kClosing = 2;
+constexpr wchar_t kWindowClass[] = L"SolNativeMenu";
 
-class MenuClient final : public CefClient, public CefLifeSpanHandler, public CefRequestHandler, public CefKeyboardHandler, public CefDisplayHandler,
-    public CefMessageRouterBrowserSide::Handler {
- public:
-  MenuClient(std::weak_ptr<MenuPopup> owner, int level, std::weak_ptr<State> state) : owner_(owner), level_(level), state_(state) {
-    router_ = CefMessageRouterBrowserSide::Create(CefMessageRouterConfig()); router_->AddHandler(this, false);
-  }
-  ~MenuClient() override { router_->RemoveHandler(this); }
-  CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
-  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
-  CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
-  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return new UiContextMenu(state_); }
-  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
-  bool OnConsoleMessage(CefRefPtr<CefBrowser>, cef_log_severity_t, const CefString& message, const CefString&, int) override {
-    // Probe evidence only: what the menu document logged (errors included).
-    if (auto s = state_.lock(); s && s->probe) {
-      auto details = CefDictionaryValue::Create(); details->SetInt("level", level_); details->SetString("message", message.ToString().substr(0, 300));
-      s->Record("menu_console", details);
-    }
-    return false;
-  }
-  void OnAfterCreated(CefRefPtr<CefBrowser> b) override { if (auto o = owner_.lock()) o->Created(level_, b); }
-  void OnBeforeClose(CefRefPtr<CefBrowser> b) override { router_->OnBeforeClose(b); if (auto o = owner_.lock()) o->Closed(level_, b->GetIdentifier()); }
-  bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString&, const CefString&,
-      cef_window_open_disposition_t, bool, const CefPopupFeatures&, CefWindowInfo&, CefRefPtr<CefClient>&,
-      CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&, bool*) override { return true; }
-  bool OnBeforeBrowse(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, CefRefPtr<CefRequest> r, bool, bool) override {
-    router_->OnBeforeBrowse(b, f); return !f->IsMain() || r->GetURL().ToString() != kMenuUrl;
-  }
-  void OnRenderProcessTerminated(CefRefPtr<CefBrowser> b, TerminationStatus, int, const CefString&) override {
-    router_->OnRenderProcessTerminated(b); if (auto o = owner_.lock()) o->Close(false);
-  }
-  bool OnPreKeyEvent(CefRefPtr<CefBrowser>, const CefKeyEvent& e, CefEventHandle, bool*) override {
-    if (e.type == KEYEVENT_RAWKEYDOWN && e.windows_key_code == VK_ESCAPE) { if (auto o = owner_.lock()) o->Escape(level_); return true; }
-    if (e.type == KEYEVENT_RAWKEYDOWN && e.windows_key_code == VK_F4 && (e.modifiers & EVENTFLAG_ALT_DOWN))
-      if (auto s = state_.lock(); s && s->window) { s->window->Close(); return true; }
-    return false;
-  }
-  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, CefProcessId p, CefRefPtr<CefProcessMessage> m) override {
-    return router_->OnProcessMessageReceived(b, f, p, m);
-  }
-  bool OnQuery(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t, const CefString& r, bool persistent, CefRefPtr<Callback> cb) override {
-    if (auto o = owner_.lock()) return o->Query(level_, b, f, r, persistent, cb);
-    cb->Failure(410, "Menu closed"); return true;
-  }
- private:
-  std::weak_ptr<MenuPopup> owner_; int level_; std::weak_ptr<State> state_;
-  CefRefPtr<CefMessageRouterBrowserSide> router_;
-  IMPLEMENT_REFCOUNTING(MenuClient);
-};
-class MenuView final : public CefBrowserViewDelegate {
- public: cef_runtime_style_t GetBrowserRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
- private: IMPLEMENT_REFCOUNTING(MenuView);
-};
-class MenuWindow final : public CefWindowDelegate {
- public:
-  MenuWindow(std::weak_ptr<MenuPopup> owner, int level, CefRefPtr<CefBrowserView> view, cef_color_t background)
-      : owner_(owner), level_(level), view_(view), background_(background) {}
-  cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
-  bool IsFrameless(CefRefPtr<CefWindow>) override { return true; }
-  bool CanResize(CefRefPtr<CefWindow>) override { return false; }
-  bool CanMaximize(CefRefPtr<CefWindow>) override { return false; }
-  bool CanMinimize(CefRefPtr<CefWindow>) override { return false; }
-  CefRefPtr<CefWindow> GetParentWindow(CefRefPtr<CefWindow>, bool* menu, bool*) override {
-    *menu = false; if (auto o = owner_.lock()) return o->parent(); return nullptr;
-  }
-  CefSize GetPreferredSize(CefRefPtr<CefView>) override { return CefSize(240, 120); }
-  void OnWindowCreated(CefRefPtr<CefWindow> w) override {
-    w->SetTitle("Sol — Menu"); w->SetBackgroundColor(background_);
-    const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
-    DwmSetWindowAttribute(w->GetWindowHandle(), DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
-    const BOOL dark = TRUE;
-    DwmSetWindowAttribute(w->GetWindowHandle(), DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-    w->SetToFillLayout(); w->AddChildView(view_);
-    if (auto o = owner_.lock()) o->Attach(level_, w);
-  }
-  void OnWindowActivationChanged(CefRefPtr<CefWindow>, bool active) override { if (auto o = owner_.lock()) o->ActivationChanged(level_, active); }
-  bool CanClose(CefRefPtr<CefWindow>) override {
-    if (auto o = owner_.lock(); o && !o->shutting_down()) { o->Close(false); return false; } return true;
-  }
-  void OnWindowDestroyed(CefRefPtr<CefWindow>) override { view_ = nullptr; if (auto o = owner_.lock()) o->Destroyed(level_); }
- private:
-  std::weak_ptr<MenuPopup> owner_; int level_; CefRefPtr<CefBrowserView> view_; cef_color_t background_;
-  IMPLEMENT_REFCOUNTING(MenuWindow);
-};
-CefRefPtr<CefListValue> FindChildren(CefRefPtr<CefListValue> items, const std::string& id) {
-  if (!items) return nullptr;
-  for (size_t i = 0; i < items->GetSize(); ++i) {
-    const auto item = items->GetDictionary(i);
-    if (item && item->GetString("id") == id && item->GetType("children") == VTYPE_LIST && item->GetBool("enabled"))
-      return item->GetList("children")->Copy();
-  }
-  return nullptr;
-}
+int Pixels(int dip, float dpi) { return static_cast<int>(std::lround(dip * dpi / 96)); }
+int Dips(int px, float dpi) { return static_cast<int>(std::lround(px * 96 / dpi)); }
+int Height(const MenuRow& row) { return row.separator ? kSeparator : kRow; }
+// The window is the card plus its shadow on every side (MenuDrawing::kShadowMargin).
+constexpr int kShadow = MenuDrawing::kShadowMargin;
 }  // namespace
 
 MenuPopup::Builder::Builder() : actions_(std::make_shared<std::map<std::string, Action>>()), next_(std::make_shared<int>(0)) {}
 MenuPopup::Builder::Builder(std::shared_ptr<std::map<std::string, Action>> actions, std::shared_ptr<int> next)
     : actions_(std::move(actions)), next_(std::move(next)) {}
+
 void MenuPopup::Builder::Add(const std::string& label, const std::string& icon, std::function<void()> action, const std::string& shortcut,
-                             bool enabled, bool checked, const std::string& image, const std::string& key, Selection selection) {
-  Entry entry; entry.id = "m" + std::to_string((*next_)++);
-  entry.key = key;
-  entry.label = label; entry.icon = icon; entry.shortcut = shortcut; entry.enabled = enabled; entry.checked = checked; entry.image = image;
-  if (enabled && action) actions_->emplace(entry.id, Action{std::move(action), selection});
-  entries_.push_back(std::move(entry));
-}
-void MenuPopup::Builder::Separator() {
-  if (entries_.empty() || entries_.back().separator) return;
-  Entry entry; entry.separator = true; entries_.push_back(std::move(entry));
-}
-MenuPopup::Builder& MenuPopup::Builder::Submenu(const std::string& label, const std::string& icon, bool enabled, const std::string& key) {
-  Entry entry; entry.id = "m" + std::to_string((*next_)++); entry.label = label; entry.icon = icon; entry.enabled = enabled;
-  entry.key = key;
-  entry.submenu.reset(new Builder(actions_, next_));
-  entries_.push_back(std::move(entry));
-  return *entries_.back().submenu;
-}
-CefRefPtr<CefListValue> MenuPopup::Builder::items() const {
-  auto list = CefListValue::Create();
-  size_t end = entries_.size();
-  while (end && entries_[end - 1].separator) --end;  // No trailing separator.
-  for (size_t i = 0; i < end; ++i) {
-    const auto& entry = entries_[i];
-    auto item = CefDictionaryValue::Create();
-    if (entry.separator) item->SetBool("separator", true);
-    else {
-      item->SetString("id", entry.id); item->SetString("label", entry.label); item->SetBool("enabled", entry.enabled);
-      if (!entry.key.empty()) item->SetString("key", entry.key);
-      if (!entry.icon.empty()) item->SetString("icon", entry.icon);
-      if (!entry.image.empty()) item->SetString("image", entry.image);
-      if (!entry.shortcut.empty()) item->SetString("shortcut", entry.shortcut);
-      if (entry.checked) item->SetBool("checked", true);
-      if (entry.submenu) {
-        // SetList takes the list over (the reference is invalid afterwards): count first.
-        const auto children = entry.submenu->items();
-        if (!children->GetSize()) item->SetBool("enabled", false);
-        item->SetList("children", children);
-      }
-    }
-    list->SetDictionary(list->GetSize(), item);
-  }
-  return list;
+                            bool enabled, bool checked, const std::string& image, const std::string& key, Selection selection) {
+  auto& row = entries_.emplace_back().row;
+  row.id = "m" + std::to_string((*next_)++);
+  row.key = key;
+  row.label = CefString(label).ToWString();
+  row.icon = icon;
+  row.image = image;
+  row.shortcut = CefString(shortcut).ToWString();
+  row.enabled = enabled;
+  row.checked = checked;
+  if (enabled && action) actions_->emplace(row.id, Action{std::move(action), selection});
 }
 
-CefRefPtr<CefWindow> MenuPopup::parent() const { const auto s = state_.lock(); return s ? s->window : nullptr; }
+void MenuPopup::Builder::Separator() {
+  if (!entries_.empty() && !entries_.back().row.separator) entries_.emplace_back().row.separator = true;
+}
+
+MenuPopup::Builder& MenuPopup::Builder::Submenu(const std::string& label, const std::string& icon, bool enabled, const std::string& key) {
+  auto& entry = entries_.emplace_back();
+  entry.row.id = "m" + std::to_string((*next_)++);
+  entry.row.key = key;
+  entry.row.label = CefString(label).ToWString();
+  entry.row.icon = icon;
+  entry.row.enabled = enabled;
+  entry.row.submenu = true;
+  entry.submenu.reset(new Builder(actions_, next_));
+  return *entry.submenu;
+}
+
+std::vector<MenuRow> MenuPopup::Builder::Rows() const {
+  std::vector<MenuRow> rows;
+  rows.reserve(entries_.size());
+  for (const auto& entry : entries_) {
+    auto& row = rows.emplace_back(entry.row);
+    if (entry.submenu) {
+      row.children = entry.submenu->Rows();
+      row.enabled = row.enabled && !row.children.empty();
+    }
+  }
+  if (!rows.empty() && rows.back().separator) rows.pop_back();
+  return rows;
+}
+
+MenuPopup::~MenuPopup() { Shutdown(); }
+
+bool MenuPopup::Ensure(Level& level) {
+  if (level.window) return true;
+  const auto s = state_.lock();
+  if (!s || !s->window || !drawing_.Initialize()) return false;
+  const auto instance = GetModuleHandleW(nullptr);
+  static const ATOM registered = [instance] {
+    WNDCLASSW wc{};
+    wc.hInstance = instance;
+    wc.lpszClassName = kWindowClass;
+    wc.lpfnWndProc = WindowProc;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    return RegisterClassW(&wc);
+  }();
+  if (!registered) return false;
+  level.popup = this;
+  level.window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP, kWindowClass, L"", WS_POPUP,
+      0, 0, 1, 1, s->window->GetWindowHandle(), nullptr, instance, &level);
+  if (!level.window) return false;
+  // No Windows frame: its border and shadow are drawn at full size and opacity and would not
+  // follow the menu's opening and closing motion. The card draws its own (MenuDrawing).
+  MenuDrawing::ConfigureWindow(level.window);
+  if (drawing_.Attach(level.scene, level.window)) return true;
+  DestroyWindow(level.window);
+  return false;
+}
 
 void MenuPopup::Open(Builder& builder, const CefPoint& at, const std::string& anchor_key, std::function<void()> dismissed,
-                     CefRefPtr<CefWindow> return_to) {
+                     CefRefPtr<CefWindow> return_to, HWND native_return_to) {
   const auto s = state_.lock();
-  if (!s || !s->window || !s->workspace || s->workspace->WindowClosing() || shutdown_) return;
-  if (open_ && anchor_key == anchor_key_) { Close(true); return; }
-  // The press on the opener that just dismissed this menu (by activating the window) is not a new opening.
-  if (!open_ && anchor_key == closed_key_ && GetTickCount64() - closed_ms_ < 350) { closed_key_.clear(); return; }
-  if (open_) Close(false);  // Another menu replaces this one: it was dismissed.
+  if (!s || !s->window || !s->workspace || s->workspace->WindowClosing() || shutdown_) {
+    if (dismissed) dismissed();
+    return;
+  }
+  if (s->probe && (s->menu_probe || s->tab_actions_probe || s->sidebar_peek_probe || s->organization_probe)) {
+    const HWND target = native_return_to ? native_return_to : return_to ? return_to->GetWindowHandle() : s->window->GetWindowHandle();
+    const HWND foreground = GetForegroundWindow();
+    if (target && GetAncestor(foreground, GA_ROOTOWNER) != GetAncestor(target, GA_ROOTOWNER)) FocusProbeWindow(target);
+  }
+  if (open_ && anchor_key == anchor_key_) {
+    Close();
+    if (dismissed) dismissed();
+    return;
+  }
+  if (!open_ && anchor_key == closed_key_ && GetTickCount64() - closed_ms_ < 350) {
+    closed_key_.clear();
+    if (dismissed) dismissed();
+    return;
+  }
+  if (open_) Close(false);
   CloseFrom(0, false);
-  dismissed_ = std::move(dismissed); return_to_ = return_to;
+  rows_ = builder.Rows();
   actions_ = builder.actions();
-  anchor_key_ = anchor_key; open_ = true;
-  // Kept windows were coloured with the theme of their creation: follow the current one.
-  const auto themed = kPopupSurface;
-  for (auto& level : levels_) if (level.window) level.window->SetBackgroundColor(CefColorSetARGB(255, themed.r, themed.g, themed.b));
-  auto& root = levels_[0];
-  root.items = builder.items(); root.at = at; root.source_left = at.x; root.focus = true;
-  ++root.request; root.open = true; root.prepared = root.presented = false;
-  Ensure(0); Publish(0);
+  dismissed_ = std::move(dismissed);
+  return_to_ = return_to;
+  native_return_to_ = native_return_to;
+  anchor_key_ = anchor_key;
+  open_ = true;
   s->Record("menu_opened");
+  if (!Show(levels_[0], rows_, at, true)) Close(false);
 }
 
-void MenuPopup::Ensure(int level) {
-  auto& l = levels_[level];
+bool MenuPopup::Show(Level& level, std::span<const MenuRow> rows, CefPoint at, bool focus) {
+  if (rows.empty() || !Ensure(level)) return false;
+  const int index = level.index;
+  const auto display = index == 0 ? CefDisplay::GetDisplayNearestPoint(at, false) :
+      CefDisplay::GetDisplayMatchingBounds(levels_[index - 1].bounds, false);
+  const auto work = display ? display->GetWorkArea() : CefRect(at.x, at.y, kMaxWidth, kMaxHeight);
+  const int parent_left = index > 0 ? levels_[index - 1].bounds.x : at.x;
+  level.dpi = display ? 96.f * display->GetDeviceScaleFactor() : 96.f;
+  level.rows = rows;
+  level.states.clear();
+  level.tops.clear();
+  level.content_height = kPadding;
+  level.scroll = 0;
+  level.selected = level.expanded = level.pressed = level.pending = -1;
+  level.keyboard = level.tracking = false;
+  level.icons = std::ranges::any_of(rows, [](const MenuRow& row) { return !row.icon.empty() || !row.image.empty() || row.checked; });
+  const float max_width = static_cast<float>(std::clamp(work.width, 1, kMaxWidth));
+  float width = std::min(180.f, max_width);
+  for (const auto& row : rows) {
+    if (!row.separator) width = std::max(width, drawing_.Widths(row, level.icons, max_width).total);
+    level.tops.push_back(level.content_height);
+    level.content_height += Height(row);
+    level.states.push_back({row.enabled, row.separator});
+  }
+  level.content_height += kPadding;
+  const auto placed = PlaceMenu({work.x, work.y, work.width, work.height}, at.x, at.y, static_cast<int>(std::ceil(width)),
+      std::clamp(level.content_height, 40, kMaxHeight), index > 0, parent_left);
+  level.bounds = CefRect(placed.x, placed.y, placed.width, placed.height);
+  const auto origin = CefDisplay::ConvertScreenPointToPixels(CefPoint(placed.x, placed.y));
+  const int margin = Pixels(kShadow, level.dpi);
+  KillTimer(level.window, kClosing);
+  if (!SetWindowPos(level.window, HWND_TOP, origin.x - margin, origin.y - margin, Pixels(placed.width, level.dpi) + 2 * margin,
+      Pixels(placed.height, level.dpi) + 2 * margin, SWP_NOACTIVATE | SWP_NOOWNERZORDER)) return false;
+  RECT actual{};
+  if (!GetWindowRect(level.window, &actual)) return false;
+  // |bounds| is the card (screen DIP), without the shadow around it.
+  const auto actual_origin = CefDisplay::ConvertScreenPointFromPixels(CefPoint(actual.left + margin, actual.top + margin));
+  level.bounds = CefRect(actual_origin.x, actual_origin.y, Dips(actual.right - actual.left - 2 * margin, level.dpi),
+      Dips(actual.bottom - actual.top - 2 * margin, level.dpi));
+  if (!Paint(level)) return false;
+  const float origin_x = index > 0 ? (placed.x < parent_left ? 1.f : 0.f) :
+      std::clamp(static_cast<float>(at.x - placed.x) / placed.width, 0.f, 1.f);
+  drawing_.Open(level.scene, NativeMotionEnabled(), origin_x, placed.y < at.y ? 1.f : 0.f);
+  ++level.opening;
+  level.open = true;
+  ShowWindow(level.window, SW_SHOWNOACTIVATE);
+  if (focus) {
+    SetActiveWindow(level.window);
+    SetFocus(level.window);
+  }
+  NotifyWinEvent(EVENT_SYSTEM_MENUPOPUPSTART, level.window, OBJID_CLIENT, CHILDID_SELF);
+  if (const auto s = state_.lock()) {
+    if (s->menu_probe) {
+      auto d = CefDictionaryValue::Create();
+      d->SetString("anchor", anchor_key_); d->SetInt("level", index);
+      d->SetInt("atX", at.x); d->SetInt("atY", at.y); d->SetInt("parentLeft", parent_left);
+      d->SetInt("x", level.bounds.x); d->SetInt("y", level.bounds.y);
+      d->SetInt("width", level.bounds.width); d->SetInt("height", level.bounds.height);
+      d->SetInt("workX", work.x); d->SetInt("workY", work.y); d->SetInt("workWidth", work.width); d->SetInt("workHeight", work.height);
+      s->Record("menu_placement", d);
+    }
+    auto details = CefDictionaryValue::Create();
+    details->SetInt("level", index);
+    s->Record("menu_presented", details);
+  }
+  return true;
+}
+
+bool MenuPopup::Paint(Level& level) {
   const auto s = state_.lock();
-  if (l.window || l.creating || !s) return;
-  const auto shell = s->browsers.find(s->shell_id);
-  if (shell == s->browsers.end()) return;
-  l.creating = true;
-  CefBrowserSettings settings;
-  const auto background = kPopupSurface;
-  settings.background_color = CefColorSetARGB(255, background.r, background.g, background.b);
-  auto extra = CefDictionaryValue::Create(); extra->SetBool("trusted_ui", true);
-  auto view = CefBrowserView::CreateBrowserView(new MenuClient(weak_from_this(), level, state_), std::string(kMenuUrl), settings, extra,
-      shell->second->GetHost()->GetRequestContext(), new MenuView());
-  view->SetBackgroundColor(settings.background_color);
-  CefWindow::CreateTopLevelWindow(new MenuWindow(weak_from_this(), level, view, settings.background_color));
+  RECT rect{};
+  const int margin = Pixels(kShadow, level.dpi);
+  return s && GetClientRect(level.window, &rect) && drawing_.Paint(level.scene, {rect.right - 2 * margin, rect.bottom - 2 * margin}, margin, level.dpi,
+      s->theme, level.rows, level.tops, level.scroll, level.selected, level.expanded, level.keyboard, level.icons, s->favicons.get());
 }
 
-void MenuPopup::Attach(int level, CefRefPtr<CefWindow> window) {
-  auto& l = levels_[level];
-  l.window = window; l.presentation.Attach(window, state_);
-}
-void MenuPopup::Created(int level, CefRefPtr<CefBrowser> browser) {
-  auto& l = levels_[level];
-  l.browser = browser; l.creating = false;
-  if (const auto s = state_.lock()) {
-    s->menu_id[level] = browser->GetIdentifier(); RegisterSessionUi(s, browser->GetIdentifier());
-    s->browsers[browser->GetIdentifier()] = browser;
-  }
-}
-void MenuPopup::Closed(int level, int id) {
-  auto& l = levels_[level];
-  l.observer = nullptr; l.browser = nullptr; l.creating = false;
-  if (const auto s = state_.lock()) {
-    UnregisterSessionUi(s, id); s->browsers.erase(id); s->menu_id[level] = -1;
-    if (s->window_close) s->window_close->OnClosed(id);
-    if (!s->window && s->browsers.empty()) QuitIfLastWindow(s);
-  }
-}
-void MenuPopup::Destroyed(int level) {
-  auto& l = levels_[level];
-  l.presentation.Reset(); l.window = nullptr; l.open = l.prepared = l.presented = false;
+void MenuPopup::RefreshTheme() {
+  for (auto& level : levels_) if (level.open) Paint(level);
 }
 
-std::string MenuPopup::Response(int level) const {
-  const auto& l = levels_[level];
-  auto d = CefDictionaryValue::Create();
-  d->SetInt("request", l.request); d->SetInt("level", level); d->SetBool("open", l.open);
-  d->SetList("items", l.open && l.items ? l.items->Copy() : CefListValue::Create());
-  // The current theme: the menu document is kept between openings and only read theme.css once.
-  if (const auto s = state_.lock()) {
-    auto theme = CefDictionaryValue::Create();
-    theme->SetInt("hue", s->theme.hue); theme->SetInt("intensity", s->theme.intensity); theme->SetInt("noise", s->theme.noise);
-    theme->SetString("mode", s->theme.mode == ThemeMode::Dark ? "dark" : s->theme.mode == ThemeMode::System ? "system" : "light");
-    theme->SetBool("dark", s->theme_dark); d->SetDictionary("theme", theme);
-  }
-  auto value = CefValue::Create(); value->SetDictionary(d);
-  return CefWriteJSON(value, JSON_WRITER_DEFAULT);
-}
-void MenuPopup::Publish(int level) { if (auto& l = levels_[level]; l.observer) l.observer->Success(Response(level)); }
-
-void MenuPopup::Place(int level, int width, int height) {
-  auto& l = levels_[level];
-  if (!l.window) return;
-  width = std::clamp(width, kMinWidth, kMaxWidth); height = std::clamp(height, 40, kMaxHeight);
-  // A flyout belongs to its parent's monitor, even when its preferred right
-  // edge crosses into the neighboring display.
-  auto display_point=l.at;
-  if(level>0 && levels_[level-1].window) {
-    const auto parent_bounds=levels_[level-1].window->GetBounds();
-    display_point=CefPoint(parent_bounds.x+parent_bounds.width/2,parent_bounds.y+parent_bounds.height/2);
-  }
-  const auto display = CefDisplay::GetDisplayNearestPoint(display_point, false);
-  const auto work = display ? display->GetWorkArea() : CefRect(l.at.x, l.at.y, width, height);
-  const auto placed=PlaceMenu({work.x,work.y,work.width,work.height},l.at.x,l.at.y,width,height,level>0,l.source_left);
-  const CefRect target(placed.x,placed.y,placed.width,placed.height);
-  l.opens_up=target.y<l.at.y;
-  l.origin_x=level>0 ? (target.x<l.source_left ? 1.f : 0.f) :
-    std::clamp(static_cast<float>(l.at.x-target.x)/target.width,0.f,1.f);
-  if (l.window->GetBounds() != target) { if (l.presented) l.presentation.Settle(); l.window->SetBounds(target); }
-  if(const auto s=state_.lock();s && s->menu_probe) {
-    auto d=CefDictionaryValue::Create();d->SetString("anchor",anchor_key_);d->SetInt("level",level);
-    d->SetInt("atX",l.at.x);d->SetInt("atY",l.at.y);d->SetInt("parentLeft",l.source_left);
-    const auto actual=l.window->GetBounds();
-    d->SetInt("x",actual.x);d->SetInt("y",actual.y);d->SetInt("width",actual.width);d->SetInt("height",actual.height);
-    d->SetInt("workX",work.x);d->SetInt("workY",work.y);d->SetInt("workWidth",work.width);d->SetInt("workHeight",work.height);
-    s->Record("menu_placement",d);
-  }
+void MenuPopup::Hide(Level& level) {
+  if (!level.window) return;
+  KillTimer(level.window, kHover);
+  KillTimer(level.window, kClosing);
+  SetWindowPos(level.window, nullptr, 0, 0, 0, 0,
+      SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER);
 }
 
-void MenuPopup::CloseFrom(int level, bool animate) {
-  for (int i = kLevels - 1; i >= level; --i) {
-    auto& l = levels_[i];
-    if (!l.open && !l.presented) continue;
-    const bool presented = l.presented;
-    l.open = l.prepared = l.presented = false; ++l.request;
-    // Menus fade out quickly by themselves (a popover's 280 ms shrink felt slow for a menu).
-    if (!(animate && presented && l.presentation.Dismiss(false, 0.f, kMenuClosingMs))) l.presentation.Conceal();
-    Publish(i);
+void MenuPopup::CloseFrom(int index, bool animate) {
+  for (int i = kLevels - 1; i >= index; --i) {
+    auto& level = levels_[i];
+    if (!level.window) continue;
+    const bool was_open = level.open;
+    level.open = false;
+    level.rows = {};
+    KillTimer(level.window, kHover);
+    if (was_open) NotifyWinEvent(EVENT_SYSTEM_MENUPOPUPEND, level.window, OBJID_CLIENT, CHILDID_SELF);
+    if (!(animate && was_open && NativeMotionEnabled() && drawing_.Fade(level.scene) && SetTimer(level.window, kClosing, 110, nullptr))) Hide(level);
+  }
+  if (index > 0 && levels_[index - 1].open) {
+    levels_[index - 1].expanded = -1;
+    Paint(levels_[index - 1]);
   }
 }
 
 void MenuPopup::Close(bool animate, bool restore_focus) {
   if (!open_) return;
-  open_ = false; closed_ms_ = GetTickCount64(); closed_key_ = anchor_key_; anchor_key_.clear();
-  // Give activation back to the browser window as a native menu does, so what runs next (an inline
-  // rename, a focused field) starts in an active window; a click elsewhere already moved it.
-  bool focused = false;
-  for (const auto& l : levels_) if (l.open && l.window && l.window->IsActive()) focused = true;
+  open_ = false;
+  closed_ms_ = GetTickCount64();
+  closed_key_ = std::move(anchor_key_);
+  const HWND active = GetActiveWindow();
+  const bool focused = std::ranges::any_of(levels_, [active](const Level& level) { return level.open && active == level.window; });
+  const auto s = state_.lock();
+  auto target = return_to_ && return_to_->IsVisible() ? return_to_ : s ? s->window : nullptr;
   CloseFrom(0, animate);
-  if (const auto s = state_.lock(); restore_focus && focused && s) {
-    const auto target = return_to_ && return_to_->IsVisible() ? return_to_ : s->window;
-    if (target) target->Activate();
+  if (restore_focus && focused) {
+    if (native_return_to_ && IsWindowVisible(native_return_to_)) SetActiveWindow(native_return_to_);
+    else if (target) target->Activate();
   }
   return_to_ = nullptr;
-  if (const auto s = state_.lock()) s->Record("menu_closed");
-  if (auto dismissed = std::move(dismissed_)) { dismissed_ = nullptr; dismissed(); }
+  native_return_to_ = nullptr;
+  rows_.clear();
+  actions_.clear();
+  if (s) s->Record("menu_closed");
+  if (auto dismissed = std::exchange(dismissed_, {})) dismissed();
 }
 
 void MenuPopup::Shutdown() {
-  shutdown_ = true; Close(false);
-  for (auto& l : levels_) { l.observer = nullptr; if (l.window) l.window->Close(); }
+  if (shutdown_) return;
+  shutdown_ = true;
+  Close(false);
+  for (auto& level : levels_) if (level.window) DestroyWindow(level.window);
 }
 
-void MenuPopup::ProbeRun(int level, const std::string& script) {
-  const auto s = state_.lock();
-  if (s && s->probe && level >= 0 && level < kLevels && levels_[level].browser)
-    levels_[level].browser->GetMainFrame()->ExecuteJavaScript(script, std::string(kMenuUrl), 0);
-}
-
-void MenuPopup::Escape(int level) {
-  if (level == 0) {
-    Close(true);
-    if (const auto s = state_.lock(); s && s->window) s->window->Activate();
-    return;
-  }
-  CloseFrom(level, false);
-  auto& parent_level = levels_[level - 1];
-  if (parent_level.window) parent_level.window->Activate();
-  if (parent_level.browser) parent_level.browser->GetHost()->SetFocus(true);
-}
-
-void MenuPopup::ActivationChanged(int, bool active) {
-  if (active || !open_ || checking_) return;
-  // Activation moves between the menu's own windows when a submenu takes focus; decide once it settles.
-  checking_ = true;
-  CefPostTask(TID_UI, base::BindOnce([](std::weak_ptr<MenuPopup> weak) { if (auto self = weak.lock()) self->CheckFocus(); }, weak_from_this()));
-}
 void MenuPopup::CheckFocus() {
   checking_ = false;
   if (!open_) return;
-  for (const auto& l : levels_) if (l.open && l.window && l.window->IsActive()) return;
-  Close(true);
+  const auto active = GetForegroundWindow();
+  for (const auto& level : levels_) if (level.open && level.window == active) return;
+  if (const auto s = state_.lock(); s && s->probe) {
+    // Probe evidence: which window took activation away from the menu.
+    wchar_t name[64]{};
+    GetClassNameW(active, name, 64);
+    DWORD process = 0;
+    GetWindowThreadProcessId(active, &process);
+    auto details = CefDictionaryValue::Create();
+    details->SetString("foreground_class", CefString(name).ToString());
+    details->SetBool("same_process", process == GetCurrentProcessId());
+    details->SetBool("owner", s->window && active == s->window->GetWindowHandle());
+    s->Record("menu_focus_lost", details);
+  }
+  Close(true, false);
 }
 
-bool MenuPopup::Query(int level, CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const CefString& raw, bool persistent,
-                      CefRefPtr<CefMessageRouterBrowserSide::Callback> cb) {
+void MenuPopup::Hover(Level& level, int row) {
+  level.pending = row;
+  if (row >= 0 && !level.states[row].separator && level.states[row].enabled) Select(level, row, false);
+  else Select(level, -1, false);
+  SetTimer(level.window, kHover, 140, nullptr);
+}
+
+void MenuPopup::Choose(Level& level, int index) {
+  if (index < 0 || index >= static_cast<int>(level.rows.size())) return;
+  const auto& row = level.rows[index];
+  if (!row.enabled || row.separator) return;
+  if (row.submenu) { OpenChild(level, index, true); return; }
+  const auto found = actions_.find(row.id);
+  if (found == actions_.end()) return;
+  auto action = found->second;
+  const bool opens_popup = action.selection == Selection::OpenPopup;
+  handing_off_focus_ = opens_popup;
+  dismissed_ = {};
+  Close(!opens_popup, !opens_popup);
+  if (const auto s = state_.lock()) s->Record("menu_chosen");
+  CefPostTask(TID_UI, base::BindOnce([](std::weak_ptr<MenuPopup> weak, std::function<void()> run) {
+    const auto menu = weak.lock();
+    const auto s = menu ? menu->state_.lock() : nullptr;
+    if (s && s->extension_popup_probe) {
+      auto details = CefDictionaryValue::Create();
+      details->SetBool("concealed", std::ranges::none_of(menu->levels_, [](const Level& level) { return IsWindowVisible(level.window); }));
+      s->Record("menu_action_handoff", details);
+    }
+    run();
+    if (menu) menu->handing_off_focus_ = false;
+    if (s) s->Record("menu_action_ran");
+  }, weak_from_this(), std::move(action.run)));
+}
+
+void MenuPopup::OpenChild(Level& level, int row, bool focus) {
+  if (level.index + 1 >= kLevels || row < 0 || row >= static_cast<int>(level.rows.size())) return;
+  const auto& entry = level.rows[row];
+  if (!entry.enabled || entry.children.empty()) return;
+  auto& child = levels_[level.index + 1];
+  if (level.expanded == row && child.open) {
+    if (focus) { SetActiveWindow(child.window); SetFocus(child.window); }
+    return;
+  }
+  CloseFrom(level.index + 1, false);
+  child.index = level.index + 1;
+  const int top = std::clamp(level.tops[row] - level.scroll, kPadding, level.bounds.height - kPadding);
+  if (Show(child, entry.children, CefPoint(level.bounds.x + level.bounds.width + 2, level.bounds.y + top - 6), focus)) {
+    level.expanded = row;
+    Paint(level);
+  }
+}
+
+void MenuPopup::Back(Level& level) {
+  if (level.index == 0) { Close(); return; }
+  auto& parent = levels_[level.index - 1];
+  SetActiveWindow(parent.window);
+  SetFocus(parent.window);
+  CloseFrom(level.index, false);
+}
+
+void MenuPopup::Key(Level& level, int vk) {
+  KillTimer(level.window, kHover);
+  switch (vk) {
+    case VK_DOWN: Select(level, StepMenuRow(level.states, level.selected, 1), true); break;
+    case VK_UP: Select(level, StepMenuRow(level.states, level.selected, -1), true); break;
+    case VK_HOME: Select(level, StepMenuRow(level.states, -1, 1), true); break;
+    case VK_END: Select(level, StepMenuRow(level.states, -1, -1), true); break;
+    case VK_ESCAPE: Back(level); break;
+    case VK_LEFT: if (level.index > 0) Back(level); break;
+    case VK_RIGHT: OpenChild(level, level.selected, true); break;
+    case VK_RETURN: case VK_SPACE: Choose(level, level.selected); break;
+  }
+}
+
+void MenuPopup::Select(Level& level, int row, bool keyboard) {
+  if (level.selected == row && level.keyboard == keyboard) return;
+  level.selected = row;
+  level.keyboard = keyboard;
+  if (keyboard && row >= 0) {
+    const int top = level.tops[row], bottom = top + Height(level.rows[row]);
+    if (top < level.scroll + kPadding) Scroll(level, top - kPadding);
+    if (bottom > level.scroll + level.bounds.height - kPadding) Scroll(level, bottom - level.bounds.height + kPadding);
+    NotifyWinEvent(EVENT_OBJECT_FOCUS, level.window, OBJID_CLIENT, row + 1);
+  }
+  Paint(level);
+}
+
+void MenuPopup::Scroll(Level& level, int offset) {
+  offset = std::clamp(offset, 0, std::max(0, level.content_height - level.bounds.height));
+  if (level.scroll == offset) return;
+  level.scroll = offset;
+  CloseFrom(level.index + 1, false);
+  Paint(level);
+}
+
+int MenuPopup::Hit(const Level& level, int x, int y) const {
+  if (x < kPadding || x >= level.bounds.width - kPadding || y < kPadding || y >= level.bounds.height - kPadding) return -1;
+  const auto row = std::upper_bound(level.tops.begin(), level.tops.end(), y + level.scroll);
+  if (row == level.tops.begin()) return -1;
+  const int index = static_cast<int>(row - level.tops.begin()) - 1;
+  return y + level.scroll < level.tops[index] + Height(level.rows[index]) ? index : -1;
+}
+
+RECT MenuPopup::RowScreenBounds(const Level& level, int row) const {
+  const auto top = level.tops[row] - level.scroll;
+  POINT origin{Pixels(kShadow, level.dpi), Pixels(kShadow, level.dpi)};
+  ClientToScreen(level.window, &origin);
+  return {origin.x + Pixels(kPadding, level.dpi), origin.y + Pixels(top, level.dpi),
+          origin.x + Pixels(level.bounds.width - kPadding, level.dpi), origin.y + Pixels(top + Height(level.rows[row]), level.dpi)};
+}
+
+MenuPopup::Level* MenuPopup::ProbeLevel(int index) {
   const auto s = state_.lock();
-  if (!s || level < 0 || level >= kLevels || !IsMenuUi(browser->GetIdentifier(), s->menu_id[level], frame->IsMain(), frame->GetURL().ToString())) {
-    cb->Failure(403, "Untrusted menu document"); return true;
+  return s && s->probe && index >= 0 && index < kLevels && levels_[index].open ? &levels_[index] : nullptr;
+}
+
+std::vector<MenuPopup::ProbeRow> MenuPopup::ProbeRows(int index) {
+  std::vector<ProbeRow> rows;
+  const auto* level = ProbeLevel(index);
+  if (!level) return rows;
+  for (size_t i = 0; i < level->rows.size(); ++i) {
+    const auto& row = level->rows[i];
+    const auto width = drawing_.Widths(row, level->icons, static_cast<float>(level->bounds.width));
+    rows.push_back({row.key, CefString(row.label).ToString(),
+      CefRect(level->bounds.x + kPadding, level->bounds.y + level->tops[i] - level->scroll, level->bounds.width - 2 * kPadding, Height(row)),
+      row.enabled, row.separator, row.checked, row.submenu, width.ellipsized,
+      width.shortcut + 38 + (level->icons ? 28 : 0) + (row.submenu ? 34 : 0) + (width.shortcut ? 28 : 0) <= level->bounds.width});
   }
-  if (raw.length() > 1024) { cb->Failure(400, "Invalid menu request"); return true; }
-  const auto value = CefParseJSON(raw, JSON_PARSER_RFC);
-  if (!value || value->GetType() != VTYPE_DICTIONARY || value->GetDictionary()->GetType("method") != VTYPE_STRING) { cb->Failure(400, "Invalid menu request"); return true; }
-  const auto d = value->GetDictionary(); const auto method = d->GetString("method").ToString();
-  if (HandleUiFocus(s, browser, method, d->GetSize(), persistent, cb)) return true;
-  if (s->probe) { auto details = CefDictionaryValue::Create(); details->SetInt("level", level); details->SetString("method", method); s->Record("menu_query", details); }
-  auto& l = levels_[level];
-  if (s->probe && method.starts_with("menu.probe:") && l.browser) {
-    // Probe-only input: "menu.probe:<move|click>:<x>:<y>" in this document's CSS pixels.
-    const auto rest = method.substr(11); const auto a = rest.find(':'), b = rest.find(':', a + 1);
-    if (a != std::string::npos && b != std::string::npos) {
-      const auto kind = rest.substr(0, a); const int x = std::atoi(rest.substr(a + 1, b - a - 1).c_str()), y = std::atoi(rest.substr(b + 1).c_str());
-      std::vector<std::string> types{"mouseMoved"};
-      if (kind == "click") { types.push_back("mousePressed"); types.push_back("mouseReleased"); }
-      for (const auto& type : types) {
-        auto input = CefDictionaryValue::Create(); input->SetString("type", type); input->SetDouble("x", x); input->SetDouble("y", y);
-        if (type != "mouseMoved") { input->SetString("button", "left"); input->SetInt("clickCount", 1); }
-        l.browser->GetHost()->ExecuteDevToolsMethod(0, "Input.dispatchMouseEvent", input);
-      }
+  return rows;
+}
+
+void MenuPopup::ProbeHover(int index, int row) {
+  if (auto* level = ProbeLevel(index); level && row >= 0 && row < static_cast<int>(level->rows.size())) Hover(*level, row);
+}
+
+void MenuPopup::ProbeKey(int index, int vk) {
+  if (auto* level = ProbeLevel(index)) Key(*level, vk);
+}
+
+bool MenuPopup::ProbeChoose(int index, std::string_view key) {
+  auto* level = ProbeLevel(index);
+  if (!level || key.empty()) return false;
+  const auto found = std::ranges::find_if(level->rows, [key](const MenuRow& row) {
+    return row.enabled && !row.separator && (row.key == key || CefString(row.label).ToString() == key);
+  });
+  if (found == level->rows.end()) return false;
+  Choose(*level, static_cast<int>(found - level->rows.begin()));
+  return true;
+}
+
+LRESULT CALLBACK MenuPopup::WindowProc(HWND window, UINT message, WPARAM w, LPARAM l) {
+  if (message == WM_NCCREATE) {
+    auto* created = static_cast<Level*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
+    SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(created));
+  }
+  auto* level = reinterpret_cast<Level*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+  if (!level) return DefWindowProcW(window, message, w, l);
+  auto* popup = level->popup;
+  switch (message) {
+    case WM_NCHITTEST: {
+      // Only the card takes the pointer; its shadow lets clicks through to what is below.
+      POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+      ScreenToClient(window, &point);
+      const int x = Dips(point.x, level->dpi) - kShadow, y = Dips(point.y, level->dpi) - kShadow;
+      return level->open && x >= 0 && y >= 0 && x < level->bounds.width && y < level->bounds.height ? HTCLIENT : HTTRANSPARENT;
     }
-    cb->Success("{}"); return true;
-  }
-  if (method == "menu.observe" && persistent && d->GetSize() == 1) {
-    l.observer = cb; Publish(level); return true;
-  }
-  if (persistent) { cb->Failure(400, "Invalid menu request"); return true; }
-  // Everything else belongs to the opening the document is showing.
-  if (d->GetType("request") != VTYPE_INT || d->GetInt("request") != l.request || !l.open || !l.window) { cb->Failure(409, "Menu changed"); return true; }
-  if (method == "menu.resize" && d->GetSize() == 4 && d->GetType("width") == VTYPE_INT && d->GetType("height") == VTYPE_INT) {
-    l.presentation.ResizeAfterOpening(base::BindOnce([](std::weak_ptr<MenuPopup> weak, int level, int width, int height) {
-      if (auto self = weak.lock(); self && self->levels_[level].open) self->Place(level, width, height);
-    }, weak_from_this(), level, d->GetInt("width"), d->GetInt("height")));
-    l.prepared = true; if (!l.presented) l.presentation.Stage();
-    // A submenu's staging shows its window; give activation back to the menu row that opened it.
-    if (level > 0 && !l.focus && levels_[level - 1].window) levels_[level - 1].window->Activate();
-    cb->Success(PopupViewport(l.window, l.request)); return true;
-  }
-  if (method == "menu.present" && d->GetSize() == 3 && d->GetType("reducedMotion") == VTYPE_BOOL && l.prepared) {
-    if (!l.presented) {
-      l.presented = true;
-      l.presentation.Reveal(d->GetBool("reducedMotion"), l.opens_up, l.origin_x, !return_to_);
-      auto details = CefDictionaryValue::Create(); details->SetInt("level", level); s->Record("menu_presented", details);
-      if (level == 0 || l.focus) { l.window->Activate(); if (l.browser) l.browser->GetHost()->SetFocus(true); }
-      else if (levels_[level - 1].window) levels_[level - 1].window->Activate();
-    }
-    cb->Success(PopupViewport(l.window, l.request, l.presentation.composed(), l.origin_x, l.opens_up)); return true;
-  }
-  if (method == "menu.open" && d->GetSize() == 5 && d->GetType("id") == VTYPE_STRING && d->GetType("top") == VTYPE_INT &&
-      d->GetType("focus") == VTYPE_BOOL && level + 1 < kLevels) {
-    const auto children = FindChildren(l.items, d->GetString("id"));
-    if (!children) { cb->Failure(404, "No submenu"); return true; }
-    CloseFrom(level + 1, false);
-    auto& sub = levels_[level + 1];
-    const auto bounds = l.window->GetBounds();
-    const int top = std::clamp(d->GetInt("top"), 0, bounds.height);
-    sub.items = children; sub.at = CefPoint(bounds.x + bounds.width + 2, bounds.y + top - 6); sub.source_left = bounds.x;
-    sub.focus = d->GetBool("focus"); ++sub.request; sub.open = true; sub.prepared = sub.presented = false;
-    Ensure(level + 1); Publish(level + 1);
-    cb->Success("{}"); return true;
-  }
-  if (method == "menu.closeSub" && d->GetSize() == 3 && d->GetType("focus") == VTYPE_BOOL) {
-    CloseFrom(level + 1, false);
-    if (d->GetBool("focus")) { l.window->Activate(); if (l.browser) l.browser->GetHost()->SetFocus(true); }
-    cb->Success("{}"); return true;
-  }
-  if (method == "menu.choose" && d->GetSize() == 3 && d->GetType("id") == VTYPE_STRING) {
-    const auto found = actions_.find(d->GetString("id"));
-    if (found == actions_.end()) { cb->Failure(404, "No such menu item"); return true; }
-    auto action = found->second;
-    cb->Success("{}");
-    dismissed_ = nullptr;  // Chosen, not dismissed.
-    const bool opens_popup = action.selection == Selection::OpenPopup;
-    // Let an extension popup take activation directly. Reactivating the
-    // browser here can compete with the popup while its widget is opening.
-    Close(!opens_popup, !opens_popup);
-    CefPostTask(TID_UI, base::BindOnce([](std::weak_ptr<MenuPopup> weak, std::function<void()> run) {
-      const auto menu = weak.lock();
-      const auto s = menu ? menu->state_.lock() : nullptr;
-      if (s && s->extension_popup_probe) {
-        const bool concealed = std::ranges::none_of(menu->levels_, [](const Level& level) {
-          return level.window && level.window->IsVisible();
-        });
-        auto details = CefDictionaryValue::Create();
-        details->SetBool("concealed", concealed);
-        s->Record("menu_action_handoff", details);
+    case WM_MOUSEACTIVATE: return level->open ? MA_ACTIVATE : MA_NOACTIVATEANDEAT;
+    case WM_ERASEBKGND: return 1;
+    case WM_CLOSE: popup->Close(false); return 0;
+    case WM_NCDESTROY:
+      level->window = nullptr;
+      level->scene = {};
+      SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+      break;
+    case WM_ACTIVATE:
+      if (LOWORD(w) == WA_INACTIVE && popup->open_ && !popup->checking_) {
+        popup->checking_ = true;
+        CefPostTask(TID_UI, base::BindOnce([](std::weak_ptr<MenuPopup> weak) { if (auto menu = weak.lock()) menu->CheckFocus(); },
+            popup->weak_from_this()));
       }
-      run();
-      if (s) s->Record("menu_action_ran");
-    }, weak_from_this(), std::move(action.run)));
-    s->Record("menu_chosen");
-    return true;
+      break;
+    case WM_SYSKEYDOWN:
+      if (w == VK_F4 && (l & (1 << 29))) {
+        if (const auto s = popup->state_.lock(); s && s->window) s->window->Close();
+        return 0;
+      }
+      break;
+    case WM_KEYDOWN:
+      if (level->open) popup->Key(*level, static_cast<int>(w));
+      return 0;
+    case WM_GETOBJECT:
+      if (level->open && static_cast<LONG>(l) == OBJID_CLIENT) return popup->Accessible(*level, w);
+      break;
+    case WM_MOUSEMOVE: {
+      if (!level->open) return 0;
+      const POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+      if (level->tracking && point.x == level->pointer.x && point.y == level->pointer.y) return 0;
+      level->pointer = point;
+      if (!level->tracking) {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+        level->tracking = TrackMouseEvent(&track) != FALSE;
+      }
+      popup->Hover(*level, popup->Hit(*level, Dips(point.x, level->dpi) - kShadow, Dips(point.y, level->dpi) - kShadow));
+      return 0;
+    }
+    case WM_MOUSELEAVE:
+      level->tracking = false;
+      KillTimer(window, kHover);
+      if (level->open && level->expanded < 0 && !level->keyboard) popup->Select(*level, -1, false);
+      return 0;
+    case WM_MOUSEWHEEL: {
+      const auto hit = WindowFromPoint({GET_X_LPARAM(l), GET_Y_LPARAM(l)});
+      for (auto& target : popup->levels_) if (target.open && target.window == hit) {
+        popup->Scroll(target, target.scroll - GET_WHEEL_DELTA_WPARAM(w) * kRow * 3 / WHEEL_DELTA);
+        break;
+      }
+      return 0;
+    }
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
+      if (level->open) level->pressed = popup->Hit(*level, Dips(GET_X_LPARAM(l), level->dpi) - kShadow, Dips(GET_Y_LPARAM(l), level->dpi) - kShadow);
+      return 0;
+    case WM_LBUTTONUP: case WM_RBUTTONUP:
+      if (level->open) {
+        const int row = popup->Hit(*level, Dips(GET_X_LPARAM(l), level->dpi) - kShadow, Dips(GET_Y_LPARAM(l), level->dpi) - kShadow);
+        if (row == std::exchange(level->pressed, -1)) popup->Choose(*level, row);
+      }
+      return 0;
+    case WM_TIMER:
+      if (w == kClosing) { popup->Hide(*level); return 0; }
+      if (w == kHover) {
+        KillTimer(window, kHover);
+        if (level->open) {
+          const int row = level->pending;
+          if (row >= 0 && level->rows[row].enabled && level->rows[row].submenu) popup->OpenChild(*level, row, false);
+          else popup->CloseFrom(level->index + 1, false);
+        }
+        return 0;
+      }
+      break;
   }
-  if (method == "menu.close" && d->GetSize() == 2) { cb->Success("{}"); Escape(level); return true; }
-  cb->Failure(400, "Unsupported menu command"); return true;
+  return DefWindowProcW(window, message, w, l);
 }
 }  // namespace red

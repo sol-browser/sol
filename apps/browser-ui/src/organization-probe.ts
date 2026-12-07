@@ -71,6 +71,24 @@ export async function organizationProbe() {
     await mutate({method:'space.switch',id:originalSpace});await mutate({method:'tree.activate',id:saved.id});
     console.info('RED_ORGANIZATION_CHECKS:pass');return;
   }
+  // Profile deletion through Settings (scripts/profile_delete_smoke.py): a profile
+  // with a live page; Settings deletes it into Default; the page reopens there.
+  if (new URL(base).pathname==='/profiles-delete') {
+    await mutate({method:'space.create',title:'Doomed space',icon:''});
+    const space=snapshot.activeSpace!;
+    await mutate({method:'profile.create',title:'Doomed',spaceIds:[space]});
+    const doomed=snapshot.profiles!.find(profile=>profile.name==='Doomed')!.id;
+    await mutate({method:'tree.createTab',parentId:'',title:'Doomed page',url:base+'?doomed'});
+    snapshot=await waitFor(s=>!s.isLoading && s.activeProfile===doomed && s.nodes!.some(node=>node.title==='Doomed page' && node.live));
+    const page=snapshot.nodes!.find(node=>node.title==='Doomed page')!;
+    console.info('RED_PROFILE_DELETE_OPEN:'+doomed);
+    snapshot=await waitFor(s=>!s.profiles!.some(profile=>profile.id===doomed) && s.spaces!.find(item=>item.id===space)?.profileId==='default' &&
+      s.nodes!.some(node=>node.id===page.id && !node.live && !node.archived));
+    await sleep(500);console.info('RED_PROFILE_SETTINGS_CLOSE');await sleep(200);
+    await mutate({method:'tree.activate',id:page.id});
+    await waitFor(s=>!s.isLoading && s.activeProfile==='default' && s.nodes!.some(node=>node.id===page.id && node.live));
+    console.info('RED_ORGANIZATION_CHECKS:pass');return;
+  }
   if (new URL(base).pathname === '/profiles-product') {
     const originalSpace = snapshot.activeSpace!;
     const already = snapshot.profiles!.some(profile => profile.name === 'Profile A');
@@ -205,7 +223,7 @@ export async function organizationProbe() {
     !!document.querySelector(`${row(saved.id)} .close-page [data-icon="minus"]`));
   await mutate({ method: 'tree.reset', id: saved.id });
   await waitFor(s => s.url === saved.url && !s.isLoading && !document.querySelector(`${row(saved.id)} .pinned-away-prefix`));
-  // Create a Today page using the actual owned React command bar.
+  // Create a Today page using the native command bar.
   (await dom<HTMLButtonElement>('[data-action="new-tab"]')).click();
   await sleep(60);
   await request({ method: 'probe.commandInput', url: base + '?new' });

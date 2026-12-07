@@ -1,103 +1,107 @@
 #pragma once
+#include "app/state.h"
+#include "windows/menu_drawing.h"
+#include "include/views/cef_window.h"
 #include <array>
 #include <functional>
 #include <map>
-#include <string>
-#include "app/state.h"
-#include "include/views/cef_browser_view.h"
-#include "include/wrapper/cef_message_router.h"
-#include "windows/popup_presentation.h"
+
 namespace red {
-// Red's own menus (sol://ui/menu.html): icons, shortcuts, an opening animation and submenus that
-// open beside their row, as in Arc. Each level is an owned frameless Alloy window, kept warm after
-// its first use. Native code owns the items and their actions; a menu document only reports
-// geometry, which row opens a submenu and which row was chosen (by the id native gave it).
+class MenuAccessible;
+
 class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
  public:
   static constexpr int kLevels = 3;
   enum class Selection { RestoreFocus, OpenPopup };
-  struct Action {
-    std::function<void()> run;
-    Selection selection;
-  };
-  // Item: {id, label, icon?, image?, shortcut?, enabled, checked?, children?} or {separator: true}.
+  struct Action { std::function<void()> run; Selection selection; };
+
   class Builder {
    public:
     Builder();
-    // A fresh list each time (a CefListValue added to another value is copied or moved, so the
-    // tree is only made once it is complete).
-    CefRefPtr<CefListValue> items() const;
-    // Adds a row running |action|; returns its id.
     void Add(const std::string& label, const std::string& icon, std::function<void()> action, const std::string& shortcut = "",
              bool enabled = true, bool checked = false, const std::string& image = "", const std::string& key = "",
              Selection selection = Selection::RestoreFocus);
     void Separator();
-    // Rows added to the returned builder form the submenu.
     Builder& Submenu(const std::string& label, const std::string& icon, bool enabled = true, const std::string& key = "");
     std::map<std::string, Action>& actions() { return *actions_; }
+
    private:
+    friend class MenuPopup;
     Builder(std::shared_ptr<std::map<std::string, Action>> actions, std::shared_ptr<int> next);
-    struct Entry {
-      std::string id, key, label, icon, shortcut, image;
-      bool enabled = true, checked = false, separator = false;
-      std::unique_ptr<Builder> submenu;
-    };
-    std::vector<Entry> entries_;
+    struct Entry { MenuRow row; std::unique_ptr<Builder> submenu; };
+    std::vector<MenuRow> Rows() const;
     std::shared_ptr<std::map<std::string, Action>> actions_;
     std::shared_ptr<int> next_;
+    std::vector<Entry> entries_;
   };
 
   explicit MenuPopup(std::weak_ptr<State> state) : state_(std::move(state)) {}
-  // Opens |builder|'s menu at |at| (screen DIP), flipping up/left at work-area edges; an open menu from the same
-  // anchor closes instead (the opener toggles it). |dismissed| runs once if the menu closes without
-  // a choice (including when another menu replaces it). |return_to| gets activation back when the
-  // menu closes while it has it (default: the browser window), e.g. the popover that opened it.
+  ~MenuPopup();
   void Open(Builder& builder, const CefPoint& at, const std::string& anchor_key, std::function<void()> dismissed = nullptr,
-            CefRefPtr<CefWindow> return_to = nullptr);
+            CefRefPtr<CefWindow> return_to = nullptr, HWND native_return_to = nullptr);
   void Close(bool animate = true, bool restore_focus = true);
   void Shutdown();
   bool is_open() const { return open_; }
-  // Window/browser lifetime (from the level's delegates).
-  void Attach(int level, CefRefPtr<CefWindow> window);
-  void Created(int level, CefRefPtr<CefBrowser> browser);
-  void Closed(int level, int id);
-  void Destroyed(int level);
-  void ActivationChanged(int level, bool active);
-  CefRefPtr<CefWindow> parent() const;
-  bool shutting_down() const { return shutdown_; }
-  bool Query(int level, CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const CefString& request, bool persistent,
-             CefRefPtr<CefMessageRouterBrowserSide::Callback> callback);
-  void Escape(int level);
-  // Probe-only: runs |script| in the document of |level|.
-  void ProbeRun(int level, const std::string& script);
- private:
-  struct Level {
-    CefRefPtr<CefWindow> window;
-    CefRefPtr<CefBrowser> browser;
-    CefRefPtr<CefMessageRouterBrowserSide::Callback> observer;
-    CefRefPtr<CefListValue> items;
-    PopupPresentation presentation;
-    CefPoint at;          // Top-left wanted (screen DIP).
-    int request = 0;
-    int source_left = 0;  // Parent's left edge, to flip a submenu that does not fit on the right.
-    bool opens_up = false;
-    float origin_x = 0;
-    bool creating = false, open = false, prepared = false, presented = false, focus = false;
+  bool handing_off_focus() const { return handing_off_focus_; }
+  void RefreshTheme();
+
+  struct ProbeRow {
+    std::string key, label;
+    CefRect bounds;
+    bool enabled, separator, checked, submenu, ellipsized, shortcut_fits;
   };
-  void Ensure(int level);
-  void Publish(int level);
-  void Place(int level, int width, int height);
-  void CloseFrom(int level, bool animate);
+  std::vector<ProbeRow> ProbeRows(int level);
+  void ProbeHover(int level, int row);
+  void ProbeKey(int level, int vk);
+  bool ProbeChoose(int level, std::string_view key);
+
+ private:
+  friend class MenuAccessible;
+  struct Level {
+    MenuPopup* popup = nullptr;
+    int index = 0;
+    HWND window = nullptr;
+    MenuDrawing::Scene scene;
+    std::span<const MenuRow> rows;
+    std::vector<MenuRowState> states;
+    std::vector<int> tops;
+    CefRect bounds;
+    float dpi = 96.f;
+    unsigned long long opening = 0;
+    int content_height = 0, scroll = 0, selected = -1, expanded = -1, pressed = -1, pending = -1;
+    POINT pointer{};
+    bool open = false, icons = false, keyboard = false, tracking = false;
+  };
+
+  static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w, LPARAM l);
+  LRESULT Accessible(Level& level, WPARAM w);
+  bool Ensure(Level& level);
+  bool Show(Level& level, std::span<const MenuRow> rows, CefPoint at, bool focus);
+  void Hide(Level& level);
+  bool Paint(Level& level);
+  void CloseFrom(int index, bool animate);
   void CheckFocus();
-  std::string Response(int level) const;
+  void Hover(Level& level, int row);
+  void Choose(Level& level, int row);
+  void OpenChild(Level& level, int row, bool focus);
+  void Key(Level& level, int vk);
+  void Back(Level& level);
+  void Select(Level& level, int row, bool keyboard);
+  void Scroll(Level& level, int offset);
+  int Hit(const Level& level, int x, int y) const;
+  RECT RowScreenBounds(const Level& level, int row) const;
+  Level* ProbeLevel(int index);
+
   std::weak_ptr<State> state_;
+  MenuDrawing drawing_;
   std::array<Level, kLevels> levels_;
+  std::vector<MenuRow> rows_;
   std::map<std::string, Action> actions_;
   std::function<void()> dismissed_;
   CefRefPtr<CefWindow> return_to_;
-  std::string anchor_key_;
-  unsigned long long closed_ms_ = 0;
-  std::string closed_key_;
-  bool open_ = false, shutdown_ = false, checking_ = false;
+  HWND native_return_to_ = nullptr;
+  std::string anchor_key_, closed_key_;
+  ULONGLONG closed_ms_ = 0;
+  bool open_ = false, shutdown_ = false, checking_ = false, handing_off_focus_ = false;
 };
 }  // namespace red

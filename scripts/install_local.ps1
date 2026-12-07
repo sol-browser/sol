@@ -22,8 +22,19 @@ $running = Get-CimInstance Win32_Process -Filter "Name='sol.exe'" |
 if ($running) { throw "Sol is running from $target (PID $($running[0].ProcessId)); close it first" }
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 # Mirror the build output, skipping debug symbols (and keeping Velopack's sq.version).
-& robocopy $source $target /MIR /XF *.pdb *.ilk sq.version /NFL /NDL /NJH /NJS /NP | Out-Null
+& robocopy $source $target /MIR /XF *.pdb *.ilk sq.version /XD (Join-Path $source 'ui') /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copy failed (robocopy $LASTEXITCODE)" }
+# Build folders keep every old hashed UI bundle (for running development renderers). Copied
+# along, hundreds of them reached the install and sat in the browser process's memory
+# (~435 MB, docs/memory.md 2026-12-05). Install only the current dist, as the installer does.
+$uiDist = Join-Path $repoRoot 'apps/browser-ui/dist'
+$uiEntry = Join-Path $uiDist 'index.html'
+if (!(Test-Path -LiteralPath $uiEntry) -or
+    (Get-FileHash -LiteralPath $uiEntry).Hash -ne (Get-FileHash -LiteralPath (Join-Path $source 'ui/index.html')).Hash) {
+  throw 'Built UI does not match the current dist. Rebuild the UI and sol before installing.'
+}
+& robocopy $uiDist (Join-Path $target 'ui') /MIR /XJ /NFL /NDL /NJH /NJS /NP | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "UI copy failed (robocopy $LASTEXITCODE)" }
 # Same ACL the build applies (cef_macros.cmake SET_LPAC_ACLS): sandboxed LPAC
 # processes must be able to read and execute the browser's own files.
 & icacls $target /grant '*S-1-15-2-2:(OI)(CI)(RX)' | Out-Null

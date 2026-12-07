@@ -8,16 +8,30 @@
 #include "experiments/profile_settings_probe.h"
 #include "windows/settings_window.h"
 namespace red {
+namespace {
+void NavigateOrganizationToday(std::weak_ptr<State> weak, int attempts) {
+  const auto state = weak.lock();
+  if (!state || !state->organization_probe || !state->workspace || state->workspace->WindowClosing()) return;
+  const auto page = state->content;
+  const auto frame = page && !page->IsLoading() ? page->GetMainFrame() : nullptr;
+  if (frame && frame->GetURL().ToString().ends_with("/fixture?new")) {
+    frame->ExecuteJavaScript("document.querySelector('a').click();", frame->GetURL(), 0);
+  } else if (attempts > 0) {
+    CefPostDelayedTask(TID_UI, base::BindOnce(&NavigateOrganizationToday, weak, attempts - 1), 25);
+  }
+}
+}
 void ObserveOrganizationProbe(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> browser, const std::string& message) {
   if (!state->organization_probe) return;
   if (browser->GetIdentifier()==state->shell_id && message=="RED_PROFILE_SETTINGS_OPEN") { StartProfileSettingsProbe(state); return; }
   if (browser->GetIdentifier()==state->shell_id && message=="RED_PROFILE_EDITOR_CAPTURE") { CaptureProfileEditor(state); return; }
+  if (browser->GetIdentifier()==state->shell_id && message.starts_with("RED_PROFILE_DELETE_OPEN:")) { StartProfileDeleteProbe(state); return; }
   if (browser->GetIdentifier()==state->shell_id && message=="RED_PROFILE_SETTINGS_CLOSE") {
     if (state->settings_window) if (const auto settings=state->settings_window->browser()) ObserveProfileSettingsProbe(settings,message);
     return;
   }
-  if (browser->GetIdentifier() == state->shell_id && message == "RED_ORG_NAVIGATE_TODAY" && state->content) {
-    state->content->GetMainFrame()->ExecuteJavaScript("document.querySelector('a').click();", state->content->GetMainFrame()->GetURL(), 0);
+  if (browser->GetIdentifier() == state->shell_id && message == "RED_ORG_NAVIGATE_TODAY") {
+    NavigateOrganizationToday(state, 100);
     return;
   }
   if (browser->GetIdentifier() == state->shell_id && message == "RED_ORG_ARM_UNLOAD" && state->content) {

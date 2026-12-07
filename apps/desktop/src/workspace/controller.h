@@ -6,6 +6,7 @@
 #include "app/state.h"
 #include "trust_policy.h"
 #include "storage/tree_store.h"
+#include "workspace/media_track.h"
 #include "workspace/recent_cycle.h"
 #include "windows/tab_thumbnails.h"
 #include "windows/page_corners.h"
@@ -48,6 +49,9 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   void SetObserver(std::function<void(CefRefPtr<CefDictionaryValue>)> observer);
   void ReceiveSharedTree(const TreeSnapshot& tree);
   std::shared_ptr<BrowsingProfile> ProfileForNode(const std::string& id) const;
+  // The favicons of |id|'s profile without starting that Chromium profile (sidebar rows of
+  // another profile's Favorites or Spaces must not load it, with its extensions).
+  std::shared_ptr<FaviconCache> FaviconsForNode(const std::string& id) const;
   bool MoveToNewWindow(const std::string& id);
   void DetachedReady(const std::string& id);
   std::optional<TreeNode> DetachedSeed(const std::string& id) const;
@@ -131,7 +135,6 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   void OnMediaResult(int browser, int id, const std::string& json);
   // CefDisplayHandler::OnMediaSessionChanged (engine patch 09) for a workspace page.
   void OnMediaSession(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> info);
-  void OnMediaArtwork(int browser, const std::string& url, const std::string& png);
   // The space at |index| in switcher order, if there is one.
   void SwitchSpaceAt(int index);
   // |initiator|: the website page whose link this is (http/https), so the
@@ -181,6 +184,7 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   // |animate| glides the page edge to the new rail width (Library open,
   // close and section changes) instead of moving it at once.
   void SetSidebarVisible(bool visible, bool live = false, bool animate = false);
+  void ResizeWindow(bool size_only);
   bool SetLibraryOpen(bool open);
   bool SetLibrarySection(const std::string& section);
   // The shell's page card started glide |id| |elapsed_ms| ago: the page edge
@@ -193,6 +197,15 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   // Drops an unsaved theme preview: the active space's saved theme shows again.
   void RevertThemePreview();
   static void ApplyTheme(const std::shared_ptr<State>& state);
+  // Address bar placement (Settings > Appearance): whether |state|'s window
+  // uses the sidebar address layout. Little Sol keeps its top bar.
+  static bool WantsSidebarAddress(const std::shared_ptr<State>& state);
+  // Applies a changed placement: page and sidebar move to the new top, the
+  // caption strip arms or disarms, and both sidebar hosts get the snapshot.
+  void ApplyToolbarLayout();
+  // Lays the page out at State::PageTop() (the title bar reveal moved it).
+  // |settled|: the last step, a full snapshot; otherwise a layout-only one.
+  void LayoutPageTop(bool settled);
   // The window view's own background: transparent behind a system backdrop.
   static cef_color_t WindowBackground(const std::shared_ptr<State>& state);
   // {method, hue, intensity, mode: "light"|"dark"|"system", noise, save}.
@@ -407,15 +420,18 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   std::set<std::string> closing_peeks_;  // Parked previews being closed.
   // Sidebar players: tabs shown (newest first), when each tab last played
   // sound, tabs dismissed until they play again, and each one's polled state.
+  // time/duration are the track's (workspace/media_track.h), not the raw element's.
   struct MediaState { bool has=false,paused=true,video=false; double time=0,duration=0; std::string title,artist; unsigned long long polled=0;
-    CefRefPtr<CefRegistration> observer; int browser=-1,query=0; };
+    CefRefPtr<CefRegistration> observer; int browser=-1,query=0; MediaTrack track; SiteTrack site; bool site_player=false,session_only=false; };
   std::vector<std::string> media_nodes_;
   std::map<std::string,unsigned long long> media_heard_,media_started_;
   std::set<std::string> media_dismissed_,media_audible_;
   std::map<std::string,MediaState> media_;
   // The page's Media Session as Chromium sees it (engine patch 09), by browser id: whether it
-  // handles previous/next track, and its artwork (fetched by the page's own browser, as PNG).
-  struct MediaSessionState { bool previous=false,next=false; std::string artwork_url,artwork; };
+  // handles previous/next track.
+  // active/playing/title/artist: the session itself, for pages whose player is not in the
+  // document (SoundCloud's <audio>); the sidebar player then shows from the session alone.
+  struct MediaSessionState { bool previous=false,next=false,active=false,playing=false; std::string title,artist; };
   std::map<int,MediaSessionState> media_sessions_;
   bool media_polling_=false;
   std::function<void(bool)> link_peek_after_;

@@ -25,6 +25,19 @@ void WorkspaceController::ChangeProfile(TreeCommand command, Reply done) {
     if (source->name.empty()) command.title = InterfaceSpaceName(session_->interface_locale, source->name, source->position);
     if (source->profile!=target->profile) spaces.insert(source->id);
   }
+  if (command.action==TreeAction::DeleteProfile) {
+    const auto known=[&](const std::string& id){return std::any_of(tree_.profiles.begin(),tree_.profiles.end(),[&](const auto& p){return p.id==id;});};
+    if (command.id=="default" || command.id==command.profile || !known(command.id) || !known(command.profile)) {
+      done(400,"Choose another profile for this profile's Spaces",nullptr); return;
+    }
+    // Every loaded page of the profile (its Spaces' tabs and its Favorites) closes first,
+    // through its own leave-page dialogs; keeping one cancels the deletion.
+    const auto doomed=command.id;
+    UnloadThenDispatch([doomed](WorkspaceController& workspace,const TreeNode& node) {
+      return BrowsingProfileId(workspace.tree_,node.id)==doomed;
+    },std::move(command),std::move(done),"Close Link Peek before deleting this profile","Profile deletion cancelled; the profile was kept");
+    return;
+  }
   if (spaces.size()!=command.spaces.size() && command.action==TreeAction::CreateProfile) { done(400,"Duplicate Space",nullptr); return; }
   if (command.action==TreeAction::CreateProfile && (tree_.profiles.size()>=24 || command.title.empty() || command.title.size()>40 ||
       command.title.find_first_not_of(" \t\r\n")==std::string::npos)) { done(400,"Invalid profile name or profile limit reached",nullptr); return; }

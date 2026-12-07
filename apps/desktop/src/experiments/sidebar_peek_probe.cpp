@@ -3,6 +3,9 @@
 #include "windows/embedded_content.h"
 #include "windows/panel_popup.h"
 #include "windows/command_actions.h"
+#include "windows/command_bar.h"
+#include "windows/settings_window.h"
+#include "windows/top_bar_reveal.h"
 #include <windows.h>
 #include <dwmapi.h>
 #include <algorithm>
@@ -201,7 +204,37 @@ void CheckSidebarTooltip(const std::shared_ptr<State>& state, bool floating) {
   observer->query = host->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
   CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefRegistration>) {}, registration), 2600);
 }
-void CheckPinEditor(const std::shared_ptr<State>& s, bool floating) {
+// The backdrop check compares one page pixel before and under the editor's shade, so both
+// samples must see the same settled page. The docked X badge check activates the X pin
+// (its fixture takes ~1.5 s to load) and then returns to the previous tab; sampling during
+// that round trip measured X's loading page (intensity 680) instead of the white page that
+// was back under the shade (docs/sidebar-peek.md). Wait for the round trip and any reveal.
+bool PinEditorPageSettled(const std::shared_ptr<State>& s) {
+  if (s->embedded && s->embedded->Presenting()) return false;
+  const auto snapshot = s->workspace->Snapshot();
+  const auto nodes = snapshot ? snapshot->GetList("nodes") : nullptr;
+  for (size_t i = 0; nodes && i < nodes->GetSize(); ++i) {
+    const auto node = nodes->GetDictionary(i);
+    if (node->GetString("title") == "X fixture") return s->workspace->ActiveNode() != node->GetString("id").ToString();
+  }
+  return true;
+}
+void OpenPinEditor(const std::shared_ptr<State>& s, bool floating, bool settled, int waited_ms);
+void CheckPinEditor(const std::shared_ptr<State>& s, bool floating, int waited_ms = 0) {
+  constexpr int kPoll = 50, kLimit = 2500, kSettle = 150;
+  if (!PinEditorPageSettled(s) && waited_ms < kLimit) {
+    CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, bool floating, int waited_ms) {
+      if (const auto state = weak.lock()) CheckPinEditor(state, floating, waited_ms);
+    }, std::weak_ptr<State>(s), floating, waited_ms + kPoll), kPoll);
+    return;
+  }
+  const bool settled = waited_ms < kLimit;
+  // After a tab switch the revealed page needs a frame or two to reach the screen.
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, bool floating, bool settled, int waited_ms) {
+    if (const auto state = weak.lock()) OpenPinEditor(state, floating, settled && PinEditorPageSettled(state), waited_ms);
+  }, std::weak_ptr<State>(s), floating, settled, waited_ms), waited_ms ? kSettle : 0);
+}
+void OpenPinEditor(const std::shared_ptr<State>& s, bool floating, bool settled, int waited_ms) {
   const auto host = s->browsers.find(floating ? s->peek_id : s->shell_id);
   if (host == s->browsers.end()) return;
   ActivateProbeWindow(s);
@@ -219,7 +252,8 @@ void CheckPinEditor(const std::shared_ptr<State>& s, bool floating) {
     row?.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
   })())JS", frame->GetURL(), 0);
   ChoosePinEditor(s, 20);
-  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, bool floating, POINT page_sample, COLORREF undimmed) {
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, bool floating, POINT page_sample, COLORREF undimmed,
+      bool settled, int waited_ms) {
     const auto state = weak.lock();
     if (!state || !state->panel_popup) return;
     const auto panel = state->panel_popup;
@@ -245,7 +279,9 @@ void CheckPinEditor(const std::shared_ptr<State>& s, bool floating) {
     const auto intensity = [](COLORREF c) { return GetRValue(c) + GetGValue(c) + GetBValue(c); };
     data->SetInt("page_before", intensity(undimmed));
     data->SetInt("page_dimmed", intensity(dimmed));
-    data->SetBool("backdrop", state->embedded && state->embedded->modal_shade_visible() &&
+    data->SetBool("page_settled", settled);
+    data->SetInt("page_wait_ms", waited_ms);
+    data->SetBool("backdrop", settled && state->embedded && state->embedded->modal_shade_visible() &&
         undimmed != CLR_INVALID && dimmed != CLR_INVALID && intensity(undimmed) > 100 &&
         std::abs(intensity(dimmed) - .6 * intensity(undimmed)) <= 15);
     data->SetBool("foreground", PopupOwnerIsForeground(state->window));
@@ -307,7 +343,7 @@ void CheckPinEditor(const std::shared_ptr<State>& s, bool floating) {
     CefPostDelayedTask(TID_UI, base::BindOnce(&PinEditorMouse, panel->browser(), "mousePressed",
         viewport.width - (floating ? 46 : 112), viewport.height - 35, true), 30);
     CefPostDelayedTask(TID_UI, base::BindOnce(&PinEditorMouse, panel->browser(), "mouseReleased", 4, 4, false), 165);
-  }, std::weak_ptr<State>(s), floating, page_sample, undimmed), 650);
+  }, std::weak_ptr<State>(s), floating, page_sample, undimmed, settled, waited_ms), 650);
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, bool floating) {
     if (const auto state = weak.lock(); state && state->window && state->panel_popup) {
       auto data = CefDictionaryValue::Create();
@@ -831,7 +867,7 @@ void IntegrationProbe(const std::shared_ptr<State>& s) {
               browser->GetMainFrame()->GetURL(),0);
             }
             CefPostDelayedTask(TID_UI,base::BindOnce(&CheckInactive,weak,invoke,cursor),120);
-          },weak,Hover(invoke),cursor),280);
+          },weak,Hover(invoke),cursor),700);
           },weak,id),600);
         });
       });
@@ -854,7 +890,8 @@ void CheckLibraryHost(const std::shared_ptr<State>& state, bool floating) {
     const auto bounds = snapshot->GetDictionary("contentBounds");
     const auto client = state->window->GetClientAreaBoundsInScreen();
     const auto expected = WorkspaceContentArea(client.width, client.height, state->sidebar_visible,
-                                               state->sidebar_width, state->VisibleLibrarySection(), state->library_spaces);
+                                               state->sidebar_width, state->VisibleLibrarySection(), state->library_spaces,
+                                               state->PageTop());
     const bool opened = state->library_open && bounds && bounds->GetInt("x") == expected.x &&
                         bounds->GetInt("width") == expected.width && expected.width >= 320;
     const bool layout = state->embedded && state->embedded->ActiveMatchesBounds();
@@ -925,6 +962,168 @@ void Record(const std::shared_ptr<State>& s, const char* event) {
   data->SetBool("open", s->sidebar_peek && s->sidebar_peek->is_open());
   data->SetBool("visible", s->sidebar_peek && s->sidebar_peek->window_visible());
   s->Record(event, data);
+}
+// Drive the real Appearance selector, both React hosts and the address editor.
+void ClickAddress(const std::shared_ptr<State>& s, bool floating) {
+  const auto browser = s->browsers.find(floating ? s->peek_id.load() : s->shell_id.load());
+  if (browser == s->browsers.end()) return;
+  const auto frame = browser->second->GetMainFrame();
+  frame->ExecuteJavaScript(R"JS((()=>{
+    const button=document.querySelector('.sidebar .sidebar-address .address-trigger');
+    const box=button?.getBoundingClientRect();
+    const hit=box&&document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+    const row=document.querySelector('.sidebar .sidebar-toolbar-row');
+    const order=[...row?.querySelectorAll('button')??[]].map(b=>b.dataset.action??b.dataset.nav);
+    const actions=[...document.querySelectorAll('.sidebar .sidebar-address-actions button')].map(b=>b.dataset.action);
+    const rowAbove=!!row&&!!box&&row.getBoundingClientRect().bottom<=box.top;
+    console.info('RED_PEEK:'+JSON.stringify({addressHost:document.querySelector('.peek-root')?'floating':'docked',
+      hit:!!hit&&button.contains(hit), label:button?.textContent, top:!!document.querySelector('.topbar'),
+      order,actions,rowAbove,dragEdge:!!document.querySelector('.window-drag-edge')}));
+    if (hit && button.contains(hit)) button.click();
+  })())JS", frame->GetURL(), 0);
+}
+void CheckSidebarNavigation(const std::shared_ptr<State>& s, bool floating) {
+  const auto browser = s->browsers.find(floating ? s->peek_id.load() : s->shell_id.load());
+  if (browser == s->browsers.end()) return;
+  const auto frame = browser->second->GetMainFrame();
+  frame->ExecuteJavaScript(R"JS((async()=>{
+    const row=document.querySelector('.sidebar .sidebar-toolbar-row');
+    const snapshot=()=>new Promise((ok,no)=>cefQuery({request:'{"method":"browser.getSnapshot"}',persistent:false,
+      onSuccess:data=>ok(JSON.parse(data)),onFailure:no}));
+    const wait=async path=>{
+      for(let i=0;i<60;++i){
+        const current=await snapshot();
+        if(new URL(current.url).pathname===path&&!current.isLoading)return true;
+        await new Promise(r=>setTimeout(r,50));
+      }
+      return false;
+    };
+    row?.querySelector('[data-nav=back]')?.click();
+    const back=await wait('/b/edited');
+    row?.querySelector('[data-nav=forward]')?.click();
+    const forward=await wait('/b/edited/edited');
+    row?.querySelector('[data-nav=reload]')?.click();
+    console.info('RED_PEEK:'+JSON.stringify({navigationHost:document.querySelector('.peek-root')?'floating':'docked',back,forward}));
+  })())JS", frame->GetURL(), 0);
+}
+// The title bar of the layout without a top bar (TopBarReveal), opened without a
+// pointer: the page moves down by the bar and the shell shows the window buttons
+// above it; closed, the page is back at the top inset. Then the header's toggle.
+void ToggleSidebarFromHeader(const std::shared_ptr<State>& s, bool floating);
+// Later() for a step about one sidebar host.
+void LaterFor(const std::shared_ptr<State>& s, int ms, bool floating, void (*step)(const std::shared_ptr<State>&, bool)) {
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, bool floating, void (*step)(const std::shared_ptr<State>&, bool)) {
+    if (auto state = weak.lock()) step(state, floating);
+  }, std::weak_ptr<State>(s), floating, step), ms);
+}
+int ProbePageTop(const std::shared_ptr<State>& s) {
+  const auto snapshot = s->workspace->Snapshot();  // Owns contentBounds while it is read.
+  const auto bounds = snapshot->GetDictionary("contentBounds");
+  return bounds ? bounds->GetInt("y") : -1;
+}
+void CheckTopBarAndToggle(const std::shared_ptr<State>& s, bool floating) {
+  auto details = CefDictionaryValue::Create();
+  details->SetBool("floating", floating);
+  details->SetInt("page_top", ProbePageTop(s));
+  details->SetBool("enabled", s->top_reveal_bar && s->top_reveal_bar->enabled());
+  s->Record("top_bar_probe", details);
+  // The docked header next to Favorites, for a look (insets, colour, gaps).
+  if (!floating) if (const auto shell = s->browsers.find(s->shell_id); shell != s->browsers.end())
+    CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefRegistration>) {},
+        CaptureShell(shell->second, s->evidence_directory / "sidebar-address-docked.png")), 1500);
+  if (s->top_reveal_bar) s->top_reveal_bar->ProbeReveal(true);
+  LaterFor(s, 600, floating, [](const std::shared_ptr<State>& s, bool floating) {
+    auto opened = CefDictionaryValue::Create();
+    opened->SetBool("floating", floating);
+    opened->SetInt("page_top", ProbePageTop(s));
+    opened->SetInt("native_top", s->embedded ? s->embedded->Bounds().y : -1);
+    s->Record("top_bar_open", opened);
+    const auto shell = s->browsers.find(s->shell_id);
+    if (shell != s->browsers.end()) {
+      const auto frame = shell->second->GetMainFrame();
+      frame->ExecuteJavaScript(R"JS((()=>{
+        const bar=document.querySelector('.top-reveal');
+        const buttons=[...bar?.querySelectorAll('.caption-button')??[]];
+        const slot=document.querySelector('.web-slot')?.getBoundingClientRect();
+        console.info('RED_PEEK:'+JSON.stringify({topBar:true,buttons:buttons.length,
+          height:Math.round(bar?.getBoundingClientRect().height??0),slotTop:Math.round(slot?.top??-1),
+          rightAligned:!!buttons.length&&Math.round(buttons.at(-1).getBoundingClientRect().right)===innerWidth}));
+      })())JS", frame->GetURL(), 0);
+    }
+    if (s->top_reveal_bar) s->top_reveal_bar->ProbeReveal(false);
+  });
+  LaterFor(s, 1300, floating, [](const std::shared_ptr<State>& s, bool floating) {
+    auto closed = CefDictionaryValue::Create();
+    closed->SetBool("floating", floating);
+    closed->SetInt("page_top", ProbePageTop(s));
+    s->Record("top_bar_closed_probe", closed);
+  });
+  LaterFor(s, 1400, floating, &ToggleSidebarFromHeader);
+}
+void ToggleSidebarFromHeader(const std::shared_ptr<State>& s, bool floating) {
+  ActivateProbeWindow(s);
+  if (floating) s->sidebar_peek->Show();
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, bool floating) {
+    if (auto state = weak.lock()) {
+      const auto browser = state->browsers.find(floating ? state->peek_id.load() : state->shell_id.load());
+      if (browser == state->browsers.end()) return;
+      const auto frame = browser->second->GetMainFrame();
+      frame->ExecuteJavaScript("document.querySelector('[data-action=sidebar-dock]')?.click()", frame->GetURL(), 0);
+    }
+  }, std::weak_ptr<State>(s), floating), 700);
+}
+void SubmitAddress(const std::shared_ptr<State>& s) {
+  if (!s->command_bar || !s->command_bar->is_presented() || !s->window) return;
+  const auto bounds = s->command_bar->bounds(), client = s->window->GetClientAreaBoundsInScreen();
+  auto details = CefDictionaryValue::Create();
+  details->SetInt("x", bounds.x - client.x); details->SetInt("y", bounds.y - client.y);
+  details->SetInt("width", bounds.width); details->SetInt("client_width", client.width);
+  // The floating sidebar must stay while the pointer is over the command bar (user report 2026-12-05).
+  details->SetBool("peek_held", s->sidebar_peek && s->sidebar_peek->HeldByPopup(s));
+  details->SetBool("peek_open", s->sidebar_peek && s->sidebar_peek->is_open());
+  s->Record("command_placement", details);
+  const auto address = s->command_bar->ProbeSelectedAddress();
+  if (!address || !address->starts_with("http://127.0.0.1:")) return;
+  s->command_bar->ProbeType(*address + "/edited");
+  s->command_bar->ProbeSubmit();
+}
+void CheckAddressPlacement(const std::shared_ptr<State>& s) {
+  ActivateProbeWindow(s);
+  s->workspace->SetSidebarVisible(true);
+  ShowSettings(s);
+  Later(s, 1500, [](const std::shared_ptr<State>& s) {
+    if (!s->settings_window->browser()) return;
+    auto frame = s->settings_window->browser()->GetMainFrame();
+    frame->ExecuteJavaScript(R"JS((async()=>{
+      document.querySelector('[data-section=appearance]')?.click();
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      const checked=document.querySelector('input[name=address-bar-layout]:checked');
+      const other=document.querySelector('input[name=address-bar-layout]:not(:checked)');
+      if (!checked || !other || other.disabled) return;
+      console.info('ADDRESS_POSITION '+(checked.value==='top'?'toolbar':'sidebar'));
+      other.click();
+    })())JS", frame->GetURL(), 0);
+  });
+  Later(s, 2700, [](const std::shared_ptr<State>& s) {
+    s->settings_window->Close();
+    ActivateProbeWindow(s);
+  });
+  Later(s, 3500, [](const std::shared_ptr<State>& s) {
+    if (!s->workspace->Snapshot()->GetBool("sidebarAddressBar")) {
+      auto frame = s->browsers.at(s->shell_id)->GetMainFrame();
+      frame->ExecuteJavaScript("console.info('RED_PEEK:'+JSON.stringify({toolbarRestored:!!document.querySelector('.topbar .address-trigger')&&!document.querySelector('.sidebar .sidebar-address')}))", frame->GetURL(), 0);
+      auto details = CefDictionaryValue::Create();
+      const auto snapshot = s->workspace->Snapshot();  // Owns contentBounds while it is read.
+      const auto bounds = snapshot->GetDictionary("contentBounds");
+      details->SetInt("page_top", bounds ? bounds->GetInt("y") : -1);
+      details->SetBool("enabled", s->top_reveal_bar && s->top_reveal_bar->enabled());
+      s->Record("top_bar_restored", details);
+      s->sidebar_peek_done = true;
+      return;
+    }
+    ClickAddress(s, false);
+    Later(s, 1000, &SubmitAddress);
+  });
 }
 }  // namespace
 // Measure the first changed screen pixel 32 DIP inside the window from a real
@@ -1013,6 +1212,13 @@ static void MeasureEdge(const std::shared_ptr<State>& state, int count, int firs
 static void Start(const std::shared_ptr<State>& state);
 void OnSidebarPeekProbeLoad(const std::shared_ptr<State>& state, const std::string& url) {
   if (!state->sidebar_peek_probe || !url.starts_with("http") || !state->workspace) return;
+  const bool address = CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-sidebar-peek") == "address";
+  if (address && state->sidebar_peek_phase == 0 && url.ends_with("/b/edited/edited")) {
+    // The second launch restores the page reached from the floating sidebar.
+    state->sidebar_peek_phase = 2;
+    Start(state);
+    return;
+  }
   if (state->sidebar_peek_phase == 0 && url.ends_with("/a")) {
     state->sidebar_peek_phase = 1;
     const auto next = url.substr(0, url.rfind('/')) + "/b";
@@ -1029,11 +1235,31 @@ void OnSidebarPeekProbeLoad(const std::shared_ptr<State>& state, const std::stri
   } else if (state->sidebar_peek_phase == 1 && url.ends_with("/b")) {
     state->sidebar_peek_phase = 2;
     Start(state);
+  } else if (address && state->sidebar_peek_phase == 2 && url.ends_with("/b/edited")) {
+    state->sidebar_peek_phase = 3;
+    state->workspace->SetSidebarVisible(false);
+    state->sidebar_peek->Show();
+    Later(state, 700, [](const std::shared_ptr<State>& s) { ClickAddress(s, true); });
+    Later(state, 1800, &SubmitAddress);
+  } else if (address && state->sidebar_peek_phase == 3 && url.ends_with("/b/edited/edited")) {
+    state->sidebar_peek_phase = 4;
+    state->sidebar_peek->Show();
+    Later(state, 700, [](const std::shared_ptr<State>& s) { CheckSidebarNavigation(s, true); });
+    Later(state, 7500, [](const std::shared_ptr<State>& s) { CheckTopBarAndToggle(s, true); });
+    Later(state, 10800, [](const std::shared_ptr<State>& s) { CheckSidebarNavigation(s, false); });
+    Later(state, 17600, [](const std::shared_ptr<State>& s) { CheckTopBarAndToggle(s, false); });
+    Later(state, 20800, [](const std::shared_ptr<State>& s) {
+      s->sidebar_peek_done = !s->sidebar_visible;
+    });
   }
 }
 // After the shell's own IPC checks (they need the docked sidebar).
 static void Start(const std::shared_ptr<State>& state) {
   if (!state->ipc_rejections) { Later(state, 100, &Start); return; }
+  if (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-sidebar-peek") == "address") {
+    CheckAddressPlacement(state);
+    return;
+  }
   if (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-sidebar-peek") == "tooltips") {
     ActivateProbeWindow(state);
     state->workspace->SetSidebarVisible(true);
@@ -1166,7 +1392,9 @@ static void Start(const std::shared_ptr<State>& state) {
       data->SetBool("editor_open",s->panel_popup && s->panel_popup->is_open());s->Record("sidebar_request_owner",data);
       if(s->panel_popup)s->panel_popup->Hide(false);
     });
-    Later(state,8000,[](const std::shared_ptr<State>& s){
+    // The X check's tab round trip (~1.5 s fixture load) must end before the pin editor samples
+    // the page; CheckPinEditor also waits for it.
+    Later(state,7500,[](const std::shared_ptr<State>& s){
       const auto shell=s->browsers.find(s->shell_id);
       if(shell!=s->browsers.end())CheckXBadge(shell->second,false);
     });

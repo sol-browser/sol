@@ -7,7 +7,6 @@
 
 namespace red {
 inline constexpr std::string_view kUiUrl = "sol://ui/index.html";
-inline constexpr std::string_view kCommandUrl = "sol://ui/command.html";
 inline constexpr std::string_view kPanelUrl = "sol://ui/panel.html";
 inline constexpr std::string_view kSettingsUrl = "sol://ui/settings.html";
 // The first-run welcome (windows/welcome_window.cpp).
@@ -20,7 +19,6 @@ inline constexpr std::string_view kBoostUrl = "sol://ui/boost.html";
 inline bool IsBoostUi(int browser, int trusted, bool main_frame, std::string_view url) {
   return trusted > 0 && browser == trusted && main_frame && url == kBoostUrl;
 }
-// Red's own menus (windows/menu_popup.cpp), one document per menu level.
 inline constexpr std::string_view kUpdateUrl = "sol://ui/update.html";
 inline bool IsUpdateUi(int browser, int trusted, bool main_frame, std::string_view url) {
   return trusted > 0 && browser == trusted && main_frame && url == kUpdateUrl;
@@ -28,10 +26,6 @@ inline bool IsUpdateUi(int browser, int trusted, bool main_frame, std::string_vi
 inline constexpr std::string_view kCaptureUrl = "sol://ui/capture.html";
 inline bool IsCaptureUi(int browser, int trusted, bool main_frame, std::string_view url) {
   return trusted > 0 && browser == trusted && main_frame && url == kCaptureUrl;
-}
-inline constexpr std::string_view kMenuUrl = "sol://ui/menu.html";
-inline bool IsMenuUi(int browser, int trusted, bool main_frame, std::string_view url) {
-  return trusted > 0 && browser == trusted && main_frame && url == kMenuUrl;
 }
 // Floating sidebar shown from the left edge while the docked one is hidden.
 inline constexpr std::string_view kPeekUrl = "sol://ui/peek.html";
@@ -61,9 +55,6 @@ inline bool IsInternalPageUi(bool registered_page, bool main_frame, std::string_
 }
 inline bool IsPanelUi(int browser, int trusted, bool main_frame, std::string_view url) {
   return trusted > 0 && browser == trusted && main_frame && url == kPanelUrl;
-}
-inline bool IsCommandUi(int browser, int trusted, bool main_frame, std::string_view url) {
-  return trusted > 0 && browser == trusted && main_frame && url == kCommandUrl;
 }
 // chrome-extension://<32 chars a-p>/path. The fixed-length ID followed by '/'
 // leaves no room for credentials or a port.

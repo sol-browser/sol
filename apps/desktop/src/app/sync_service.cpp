@@ -199,8 +199,9 @@ void SyncService::RunPass() {
   if (session->profiles)
     for (const auto& [host, profiles] : job->icon_hosts)
       for (const auto& id : profiles) {
-        const auto profile = session->profiles->Get(MainWindow(), id);
-        if (const auto png = profile && profile->favicons ? profile->favicons->FallbackPng(host) : std::nullopt) { job->icon_pngs.emplace(host, *png); break; }
+        // Favicons only: the profile's Chromium side (and its extensions) stays asleep.
+        const auto data = session->profiles->Data(MainWindow(), id);
+        if (const auto png = data && data->favicons ? data->favicons->FallbackPng(host) : std::nullopt) { job->icon_pngs.emplace(host, *png); break; }
       }
   running_ = true;
   Notify();
@@ -286,6 +287,13 @@ void SyncService::Applied(std::shared_ptr<PassJob> job) {
       }
       auto& [profile_id, items] = (*queue)[index];
       const auto session = self->session_.lock();
+      // A profile deleted on this PC or by this pass: its passwords go with its
+      // folders (docs/profiles.md), so its records are settled, not retried.
+      if (session && std::none_of(session->workspace->tree.profiles.begin(), session->workspace->tree.profiles.end(),
+                                  [&](const auto& p) { return p.id == profile_id; })) {
+        (*next)(index + 1);
+        return;
+      }
       const auto profile = session && session->profiles ? session->profiles->Get(window, profile_id) : nullptr;
       std::vector<std::string> keys;
       std::vector<PasswordOp> ops;
@@ -334,13 +342,14 @@ void SyncService::ApplyIcons(const PassJob& job, const std::shared_ptr<red::Stat
     else for (const auto& id : job.profiles) by_profile[id][host] = png;
   }
   for (auto& [id, icons] : by_profile) {
-    const auto profile = session->profiles->Get(window, id);
+    const auto profile = session->profiles->Data(window, id);  // History and favicons only.
     if (!profile || !profile->history || !profile->favicons) continue;
     profile->history->ImportFavicons(std::move(icons), [cache = profile->favicons, weak = session_](std::optional<std::map<std::string, std::string>> saved) {
       if (!saved || saved->empty()) return;
       for (const auto& [host, icon] : *saved) cache->Seed(host, icon);
       if (const auto live = weak.lock())
-        for (const auto& state : live->Windows()) if (state->workspace && state->favicons == cache) state->workspace->Refresh();
+        // Any sidebar may show this profile's icons (another profile's Favorites and Spaces).
+        for (const auto& state : live->Windows()) if (state->workspace) state->workspace->Refresh();
     });
   }
 }

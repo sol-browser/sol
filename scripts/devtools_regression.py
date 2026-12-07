@@ -80,8 +80,10 @@ def main():
         'device_resize_has_no_icon_requests':marks.get('device',{}).get('iconB')==marks.get('device_resized',{}).get('iconB'),
         'desktop_reset':pages.get('desktop',{}).get('touch')==0 and pages.get('desktop',{}).get('dpr')==1,
         'page_identity_preserved':len({p.get('token') for p in pages.values()})==1 and len(pages)>4,
-        # Divider drag: the live path answers without a workspace snapshot.
-        'live_divider_resize_is_lighter':'ms' in live and 'ms' in full and live['bytes']*4<full['bytes'] and live['ms']<full['ms'],
+        # Divider drag: the live path answers without a workspace snapshot. Its reply waits
+        # for the page's frame at the new size (AfterPageFrame, at most 100 ms), so it is
+        # not faster than the full path; it stays well under one deadline.
+        'live_divider_resize_is_lighter':'ms' in live and 'ms' in full and live['bytes']*4<full['bytes'] and live['ms']<50,
         'frontend_closed':not steps.get('closed',{}).get('frontend'),
         'native_checks':any(r['event']=='probe_result' and r['details'].get('pass') for r in rows),
     }

@@ -42,7 +42,7 @@ void EmbeddedContent::ShowColdCover() {
   // As in Arc: nothing stands in for the page; the parked page alone renders.
   cold_cover_ = true;
   for (const auto& [id, browser] : browsers_)
-    if (!(parked_ && id == presenting_id_)) ShowWindow(browser->GetHost()->GetWindowHandle(), SW_HIDE);
+    if (!(parked_ && id == presenting_id_)) HidePage(id, browser->GetHost()->GetWindowHandle());
   UpdateCorners();
 }
 void EmbeddedContent::BlockPresentationInput(HWND handle) {
@@ -195,6 +195,8 @@ void EmbeddedContent::RevealPresentationAfterFrame() {
   }, state_, presentation_generation_), 16);
 }
 void EmbeddedContent::OnPresentationResult(CefRefPtr<CefBrowser> browser, int message, bool success, const void* data, size_t size) {
+  if (OnPageFrameResult(browser->GetIdentifier(), message,
+      success && data ? std::string_view(static_cast<const char*>(data), size) : std::string_view())) return;
   if (OnLinkPeekCapture(browser,message,success,data,size)) return;
   if (OnLinkPeekReadiness(browser,message,success,data,size)) return;
   const int id = browser->GetIdentifier();
@@ -255,7 +257,7 @@ void EmbeddedContent::FinishPresentation(unsigned long long generation, bool foc
     SetWindowPos(s->content->GetHost()->GetWindowHandle(), sidebar ? sidebar : HWND_TOP, place.x, place.y, place.width, place.height,
         (parked ? 0 : SWP_NOMOVE | SWP_NOSIZE) | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     for (const auto& [id, page] : browsers_)
-      if (id != s->content->GetIdentifier()) ShowWindow(page->GetHost()->GetWindowHandle(), SW_HIDE);
+      if (id != s->content->GetIdentifier()) HidePage(id, page->GetHost()->GetWindowHandle());
     ReleaseShownAnimations(s->content->GetIdentifier());
   }
   for (const HWND handle : presentation_disabled_) if (IsWindow(handle)) EnableWindow(handle, TRUE);

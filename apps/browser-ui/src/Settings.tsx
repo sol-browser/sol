@@ -8,7 +8,6 @@ import { PreferencesSettings } from './PreferencesSettings';
 import { LinkRoutingSettings } from './LinkRoutingSettings';
 import { SettingsToggle } from './SettingsToggle';
 import { Icon } from './Icon';
-import { ThemePanel } from './Theme';
 import { ImportSettings } from './ImportSettings';
 import { applyTheme } from './theme-apply';
 import { PasswordsSettings } from './PasswordsSettings';
@@ -23,8 +22,10 @@ function query(command: object): Promise<SettingsSnapshot> {
   return new Promise((resolve, reject) => {
     if (!window.cefQuery) { reject(new Error('Native bridge unavailable')); return; }
     let id = -1;
-    // A native folder chooser waits for the person, not a five-second RPC.
-    const interactive = 'method' in command && (command.method === 'settings.chooseDownloadFolder' || command.method === 'profile.create');
+    // A native folder chooser waits for the person, not a five-second RPC; so do the
+    // leave-page dialogs of tabs that close before a profile change.
+    const interactive = 'method' in command && (command.method === 'settings.chooseDownloadFolder' || command.method === 'profile.create' ||
+      command.method === 'profile.delete');
     const timeout = interactive ? undefined : setTimeout(() => { if (id >= 0) window.cefQueryCancel?.(id); reject(new Error('Settings request timed out')); }, 5000);
     try {
       id = window.cefQuery({ request: JSON.stringify(command), persistent: false,
@@ -237,13 +238,31 @@ export function Settings() {
         </>;
       case 'appearance':
         return <>
-          {!data?.standalone && <section className="settings-card settings-appearance">
-            <span className="settings-category">{t('settings.appearance.current')}</span>
-            <h2>{data?.spaceName || t('settings.appearance.space')}</h2><p>{t('settings.appearance.detail')}</p>
-            {data && <ThemePanel key={data.spaceId} theme={data.theme} spaceId={data.spaceId} command={async request => {
-              const next = await query(request); if (alive.current) setData(next);
-            }} />}
-          </section>}
+          <section className="settings-card">
+            <span className="settings-category">{t('settings.appearance.layout')}</span><h2>{t('settings.appearance.addressBar')}</h2>
+            <p>{t('settings.appearance.addressBarDetail')}</p>
+            <div className="layout-choices" role="radiogroup" aria-label={t('settings.appearance.addressBar')}>
+              {(['top', 'sidebar'] as const).map(layout => {
+                const checked = (data?.preferences.sidebarAddressBar ? 'sidebar' : 'top') === layout;
+                return <label key={layout} className="layout-choice" data-checked={checked || undefined}>
+                  <input className="sr-only" type="radio" name="address-bar-layout" value={layout} checked={checked} disabled={disabled}
+                    onChange={() => void action({ method: 'settings.set', key: 'sidebarAddressBar', value: layout === 'sidebar' })} />
+                  <span className="layout-preview" data-layout={layout} aria-hidden="true">
+                    {layout === 'top' && <span className="layout-preview-bar"><i /><b /><i /></span>}
+                    <span className="layout-preview-body">
+                      <span className="layout-preview-sidebar">
+                        {layout === 'sidebar' && <><span className="layout-preview-buttons" /><span className="layout-preview-address" /></>}
+                        <i /><i /><i />
+                      </span>
+                      <span className="layout-preview-page" />
+                    </span>
+                  </span>
+                  <strong>{t(layout === 'top' ? 'settings.appearance.layoutTop' : 'settings.appearance.layoutSidebar')}</strong>
+                  <small>{t(layout === 'top' ? 'settings.appearance.layoutTopDetail' : 'settings.appearance.layoutSidebarDetail')}</small>
+                </label>;
+              })}
+            </div>
+          </section>
           <section className="settings-card">
             <span className="settings-category">{t('settings.appearance.windows')}</span><h2>{t('settings.appearance.background')}</h2>
             <p>{t('settings.appearance.backgroundDetail')}</p>

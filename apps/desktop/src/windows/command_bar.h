@@ -1,81 +1,117 @@
 #pragma once
 #include "app/state.h"
-#include "include/views/cef_browser_view.h"
-#include "include/wrapper/cef_message_router.h"
-#include "windows/popup_presentation.h"
+#include "interface_strings.h"
+#include <richedit.h>
+#include "navigation/command_model.h"
+#include "windows/menu_drawing.h"
+
 namespace red {
 class SearchSuggestions;
-// An owned Alloy window: React cannot paint above native Chrome child HWNDs.
-// Only its exact main document gets the small command-bar IPC capability.
+class CommandAccessible;
+
 class CommandBar : public std::enable_shared_from_this<CommandBar> {
  public:
   explicit CommandBar(std::weak_ptr<State> state) : state_(std::move(state)) {}
   ~CommandBar();
-  void Open(bool new_tab);
-  // Little Sol launcher (Ctrl+Alt+N): an unowned bar centred on the display under the cursor. What
-  // it opens goes into its hidden Little Sol, which then shows; dismissing it closes that window.
+  void Open(bool new_tab, std::optional<CefRect> anchor = std::nullopt);
   void OpenDetached();
   void Hide(bool restore_focus);
   void Shutdown();
   void Reposition();
-  void Deactivated();
-  // A text field's context menu takes activation; the bar stays open until it closes.
-  void MenuOpened() { menu_open_ = true; }
-  void MenuClosed();
-  CefRefPtr<CefWindow> window() const { return window_; }
-  void Refresh() { if (open_) Publish(); }
-  void Ready();
-  void Created(CefRefPtr<CefBrowser> browser);
-  void Closed(int id);
-  void Destroyed();
-  bool Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int64_t query,
-      const CefString& request, bool persistent, CefRefPtr<CefMessageRouterBrowserSide::Callback> callback);
-  void Cancel(int64_t query);
-  // Fixed DOM driver, reachable only from the explicit organization/browsing probes.
-  void ProbeInput(const std::string& input, int attempts = 100, bool actions_checked = false);
-  void ProbeCancel();
-  // --probe-little-window=launcher only: submits |url| in the detached bar, or closes it when empty.
-  void ProbeLauncher(const std::shared_ptr<State>& prober, const std::string& url);
+  void Refresh();
+  void Activate();
+  HWND window() const { return window_; }
+  CefRect bounds() const { return bounds_; }
   bool detached() const { return detached_; }
-  bool shutting_down() const { return shutdown_; }
-  // Drops a closed bar page from its window (also for a bar that was already replaced).
-  static void Forget(const std::shared_ptr<State>& state, int id);
   bool is_open() const { return open_; }
   bool is_presented() const { return presented_; }
-  CefRefPtr<CefWindow> parent() const;
-  void Attach(CefRefPtr<CefWindow> window, CefRefPtr<CefBrowserView> view);
+
+  void ProbeInput(const std::string& input, int attempts = 100, bool actions_checked = false);
+  void ProbeCancel();
+  void ProbeLauncher(const std::shared_ptr<State>& prober, const std::string& url);
+  void ProbeType(const std::string& text, bool insertion = false);
+  void ProbeHistory(std::vector<CommandVisit> visits);
+  bool ProbeKey(int key, bool shift = false, bool composing = false);
+  std::span<const CommandRow> ProbeRows() const;
+  void ProbeSubmit();
+  std::optional<std::string> ProbeSelectedAddress() const;
+
  private:
-  std::string Response() const;
-  void Publish();
+  friend class CommandAccessible;
+  enum class Modifier { None, Shift, Control, Alt, Other };
+  struct Draft {
+    std::string text;
+    LONG start = 0, end = 0;
+    std::optional<SiteSearch> site;
+  };
+  bool Ensure(HWND owner);
+  static int AnchorHeight(int parent_height);
+  void Destroy();
+  void Deactivated();
+  void MenuClosed();
   void RestoreAfterMove();
   void BeginOwnerGesture();
   void FinishOwnerGesture();
   void TrackOwnerGesture();
   void FollowOwnerGesture(int request);
-  static LRESULT CALLBACK OwnerMessage(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data);
+  void CloseVisual(bool animate);
+  bool Paint();
+  int MaxScroll() const;
+  RECT RowBounds(int index) const;
+  RECT EditBounds() const;
+  void SetEdit(std::string_view value, LONG start, LONG end, bool reset_undo = false);
+  std::string EditText() const;
+  CHARRANGE EditSelection() const;
+  void SaveDraft();
+  void Edited();
+  void QueryChanged(bool allow_inline);
+  void UpdateRows(bool reset_selection, bool allow_inline = false);
+  void LateRows();
+  void Select(int index, bool preview);
+  void Submit();
+  void Execute(const CommandRow& row);
+  void Error(std::string_view text);
+  bool Key(int key, Modifier modifier, bool composing);
+  bool ChangeMode(bool entering);
+  const SiteSearch* SiteMatch() const;
+  std::string_view Locale() const;
+  std::string Message(InterfaceMessage id) const;
+  void PaintPlaceholder();
+  void ContextMenu(POINT screen);
+  void SetEditCloaked(bool cloaked);
+  LRESULT Accessible(WPARAM w, LPARAM l);
+  static LRESULT CALLBACK WindowMessage(HWND, UINT, WPARAM, LPARAM);
+  static LRESULT CALLBACK EditMessage(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
+  static LRESULT CALLBACK OwnerMessage(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
+
   std::weak_ptr<State> state_;
-  CefRefPtr<CefWindow> window_;
-  CefRefPtr<CefBrowserView> view_;
-  CefRefPtr<CefBrowser> browser_;
-  CefRefPtr<CefMessageRouterBrowserSide::Callback> observer_;
-  int64_t observer_id_ = -1;
-  int request_ = 0;
-  int height_ = 120;
-  unsigned long long opened_ms_ = 0;
-  PopupPresentation presentation_;
-  bool prepared_ = false, presented_ = false;
-  bool menu_open_ = false;
-  bool site_probe_started_ = false;
-  bool new_tab_ = true, open_ = false, ready_ = false, shutdown_ = false, submitting_ = false;
-  std::string source_id_, source_url_;
-  bool detached_ = false, launcher_keep_ = false;
-  CefRect detached_area_;
-  HWND owner_handle_ = nullptr;
-  bool owner_moving_ = false;
-  bool gesture_pending_ = false, gesture_dragged_ = false;
+  HWND window_ = nullptr, edit_ = nullptr, owner_handle_ = nullptr;
+  HMODULE rich_edit_ = nullptr;
+  MenuDrawing drawing_;
+  MenuDrawing::Scene scene_;
+  CefRect bounds_, detached_area_;
+  std::optional<CefRect> anchor_;
+  float dpi_ = 96.f;
+  int margin_ = 0, height_ = 66, request_ = 0, query_ = 0;
+  int scroll_ = 0, pressed_ = -1;
+  bool new_tab_ = true, open_ = false, presented_ = false, shutdown_ = false, submitting_ = false;
+  bool detached_ = false, launcher_keep_ = false, menu_open_ = false, cloaked_ = false;
+  bool edit_writing_ = false, editing_insertion_ = false, composing_ = false, preview_ = false, actions_ = false;
+  bool suppress_space_ = false;
+  // The person picked a row since the last edit; the last edit typed at the end (may complete inline).
+  bool chosen_ = false, inline_allowed_ = false;
+  bool owner_moving_ = false, gesture_pending_ = false, gesture_dragged_ = false;
   RECT gesture_bounds_{};
-  POINT gesture_cursor_{};
+  POINT gesture_cursor_{}, last_pointer_{};
+  std::string source_id_, source_url_, input_, inline_, error_;
+  std::optional<SiteSearch> site_;
+  std::optional<std::string> selected_;
+  Draft draft_;
+  CommandSnapshot snapshot_;
+  std::vector<CommandRow> rows_;
+  std::vector<CommandVisit> history_;
+  std::vector<std::string> completions_;
   std::shared_ptr<SearchSuggestions> suggestions_;
-  int64_t suggestion_query_ = -1;
+  bool site_probe_started_ = false;
 };
 }  // namespace red

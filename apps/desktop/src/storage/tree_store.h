@@ -112,7 +112,8 @@ std::vector<std::string> FolderNodeIds(const TreeSnapshot& tree, const std::stri
 
 enum class TreeAction { CreateFolder, CreateTab, Rename, AutomaticTitle, Move, Place, Pin, Expand, Activate, RemoveLeaf, RemoveFolder, SetUrl, Unload, Archive, Restore,
   CreateSpace, EditSpace, DeleteSpace, SwitchSpace, MoveSpace, MoveToSpace,
-  CreateSplit, RemoveSplit, RenameSplit, LayoutSplit, AddSplitPane, RemoveSplitPane, SwapSplit, AutoArchive, CreateProfile, RenameProfile, SetSpaceProfile, ExportSpace, SetXBadgeHidden, SetFolderIcon };
+  CreateSplit, RemoveSplit, RenameSplit, LayoutSplit, AddSplitPane, RemoveSplitPane, SwapSplit, AutoArchive, CreateProfile, RenameProfile, SetSpaceProfile, ExportSpace, SetXBadgeHidden, SetFolderIcon,
+  DeleteProfile };  // DeleteProfile: |id| goes; its Spaces and Favorites move to |profile|.
 enum class SpaceDropMode { Before, After, Inside };
 struct SpacePlacement {
   std::string target;

@@ -15,6 +15,24 @@ test('settings accept every shortcut Sol has, up to the shared limit', () => {
   assert.throws(() => parseSettingsSnapshot(JSON.stringify(settings(MAX_SHORTCUTS + 1))));
 });
 
+test('address placement is optional for older settings and requires a boolean', () => {
+  const value = settings(0);
+  const read = () => parseSettingsSnapshot(JSON.stringify(value)).preferences.sidebarAddressBar;
+  assert.equal(read(), undefined);
+  for (const flag of [true, false]) { value.preferences.sidebarAddressBar = flag; assert.equal(read(), flag); }
+  value.preferences.sidebarAddressBar = 'false';
+  assert.throws(read, /address bar/);
+});
+
+test('Space shortcuts on Alt are optional for older settings and require a boolean', () => {
+  const value = settings(0);
+  const read = () => parseSettingsSnapshot(JSON.stringify(value)).preferences.spaceShortcutsAlt;
+  assert.equal(read(), undefined);
+  for (const flag of [true, false]) { value.preferences.spaceShortcutsAlt = flag; assert.equal(read(), flag); }
+  value.preferences.spaceShortcutsAlt = 1;
+  assert.throws(read, /Space shortcut/);
+});
+
 test('the Little Sol preferences are booleans', () => {
   for (const key of ['littleSolLinks', 'littleSolClick', 'littleSolHotkey']) {
     const value = settings(1);

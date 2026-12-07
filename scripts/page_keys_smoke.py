@@ -177,9 +177,11 @@ def main():
             if path.startswith('/beacon/'):
                 beacons.append(path[7:]); self.send_response(204); self.end_headers(); return
             handles = path == '/handles'
-            script = ("addEventListener('keydown',e=>{if(e.ctrlKey&&/^[dkt]$/i.test(e.key)){"
-                      "new Image().src='/beacon/key/'+e.key.toLowerCase()+location.pathname;" +
-                      ("if(e.key.toLowerCase()!=='t')e.preventDefault();" if handles else "") + "}});"
+            # The key code, as Sol matches it: with a Cyrillic layout e.key is 'в' for Ctrl+D, and
+            # the injected keys carry no scan code, so e.code is empty.
+            script = ("addEventListener('keydown',e=>{const k={68:'d',75:'k',84:'t'}[e.keyCode];if(e.ctrlKey&&k){"
+                      "new Image().src='/beacon/key/'+k+location.pathname;" +
+                      ("if(k!=='t')e.preventDefault();" if handles else "") + "}});"
                       "new Image().src='/beacon/loaded'+location.pathname;")
             body = f'<!doctype html><title>{path}</title><body style="height:100vh;margin:0">{path}<script>{script}</script>'.encode()
             self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Cache-Control', 'no-store')

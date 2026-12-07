@@ -679,6 +679,12 @@
   "settings.preference.keyboardFixed": {
     "defaultMessage": "Fixed shortcut"
   },
+  "settings.preference.keyboardSpaces": {
+    "defaultMessage": "Switch Spaces"
+  },
+  "settings.preference.keyboardSpacesHint": {
+    "defaultMessage": "Opens the Space at that place in the switcher."
+  },
   "settings.preference.keyboardRecord": {
     "defaultMessage": "Press keys…"
   },
@@ -745,14 +751,11 @@
   "settings.description.appearanceDefault": {
     "defaultMessage": "Make your space your own."
   },
-  "settings.appearance.current": {
-    "defaultMessage": "CURRENT SPACE"
+  "settings.appearance.addressBar": {
+    "defaultMessage": "Address bar"
   },
   "settings.appearance.space": {
     "defaultMessage": "Your space"
-  },
-  "settings.appearance.detail": {
-    "defaultMessage": "Color, appearance and grain are saved for this space."
   },
   "settings.appearance.windows": {
     "defaultMessage": "ALL WINDOWS"
@@ -796,6 +799,8 @@
   "command.resultGone": {
     "defaultMessage": "That result is no longer available. Choose another result."
   },
+  "command.activeChanged": {"defaultMessage": "The active tab changed. Reopen the command bar."},
+  "command.unavailable": {"defaultMessage": "This action is unavailable."},
   "command.exitActions": {
     "defaultMessage": "Exit actions"
   },
@@ -814,6 +819,12 @@
   "command.searchActionsButton": {
     "defaultMessage": "Search Actions"
   },
+  "command.undo": {"defaultMessage": "Undo"},
+  "command.cut": {"defaultMessage": "Cut"},
+  "command.paste": {"defaultMessage": "Paste"},
+  "command.pasteGo": {"defaultMessage": "Paste and Go"},
+  "command.delete": {"defaultMessage": "Delete"},
+  "command.selectAll": {"defaultMessage": "Select All"},
   "command.address": {
     "defaultMessage": "Search or enter URL"
   },
@@ -826,6 +837,7 @@
   "command.suggestions": {
     "defaultMessage": "Suggestions"
   },
+  "command.rowPosition": {"defaultMessage": "{index} of {count}"},
   "command.switchTab": {
     "defaultMessage": "Switch to Tab"
   },
@@ -957,6 +969,9 @@
   },
   "toolbar.showSidebar": {
     "defaultMessage": "Show sidebar"
+  },
+  "sidebar.pinPanel": {
+    "defaultMessage": "Pin sidebar"
   },
   "toolbar.navigation": {
     "defaultMessage": "Page navigation"
@@ -2274,6 +2289,30 @@
   "settings.profile.saveName": {
     "defaultMessage": "Save name"
   },
+  "settings.profile.delete": {
+    "defaultMessage": "Delete"
+  },
+  "settings.profile.deleteNamed": {
+    "defaultMessage": "Delete profile {name}"
+  },
+  "settings.profile.deleteTitle": {
+    "defaultMessage": "Delete {name}?"
+  },
+  "settings.profile.deleteDetail": {
+    "defaultMessage": "Its cookies, sign-ins, saved passwords, history, extensions and site data on this computer are deleted for good the next time Sol starts. With Sync on, the profile is also deleted on your other devices."
+  },
+  "settings.profile.deleteMoveTo": {
+    "defaultMessage": "Move its Spaces and Favorites to"
+  },
+  "settings.profile.deleteNote": {
+    "defaultMessage": "Open tabs of this profile close first. Its tabs stay in your sidebar and load in the chosen profile, where you may need to sign in again."
+  },
+  "settings.profile.deleteConfirm": {
+    "defaultMessage": "Delete profile"
+  },
+  "settings.profile.deleting": {
+    "defaultMessage": "Deleting…"
+  },
   "panel.editPin": {
     "defaultMessage": "Edit Pinned Page"
   },
@@ -2557,6 +2596,9 @@
   "native.shortcut.UsedByLittleSol": {
     "defaultMessage": "This shortcut is already used to open Little Sol from any app."
   },
+  "native.shortcut.SpacesConflict": {
+    "defaultMessage": "Alt + number is already used for {name}. Change that shortcut first."
+  },
   "native.shortcut.Address": {
     "defaultMessage": "Address bar"
   },
@@ -2756,7 +2798,6 @@
     "defaultMessage": ", show pages as they are",
     "description": "Follows the bold \"No\"."
   },
-
   "welcome.default.title": {
     "defaultMessage": "Open links in Sol?",
     "description": "First-run setup (Welcome.tsx)."
@@ -3944,5 +3985,23 @@
   "settings.protected.error.unavailable": {
     "defaultMessage": "Streaming DRM is not available in this window.",
     "description": "Settings → Protected content: the optional helper that plays Widevine-protected services (Netflix, Spotify)."
+  },
+  "settings.appearance.layout": {
+    "defaultMessage": "LAYOUT"
+  },
+  "settings.appearance.addressBarDetail": {
+    "defaultMessage": "Where the address and page buttons live. Applies to every window except Little Sol."
+  },
+  "settings.appearance.layoutTop": {
+    "defaultMessage": "Top bar"
+  },
+  "settings.appearance.layoutTopDetail": {
+    "defaultMessage": "Address in the middle of a bar above the page."
+  },
+  "settings.appearance.layoutSidebar": {
+    "defaultMessage": "Sidebar"
+  },
+  "settings.appearance.layoutSidebarDetail": {
+    "defaultMessage": "Address at the top of the sidebar, no top bar. Window buttons appear when you touch the top edge."
   }
 }

@@ -1,4 +1,5 @@
 #include "windows/page_corners.h"
+#include "windows/graphics_device.h"
 #include <algorithm>
 #include <cmath>
 
@@ -57,17 +58,11 @@ bool PageCorners::Init(HWND parent) {
   if (failed_) return false;
   if (device_ && parent_ == parent) return true;
   failed_ = true;  // Until fully initialized.
-  UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-  if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &d3d_, nullptr, nullptr)) &&
-      FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &d3d_, nullptr, nullptr)))
-    return false;
-  ComPtr<IDXGIDevice> dxgi;
-  if (FAILED(d3d_.As(&dxgi))) return false;
-  if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), nullptr, &d2d_factory_))) return false;
-  ComPtr<ID2D1Device> d2d_device;
-  if (FAILED(d2d_factory_->CreateDevice(dxgi.Get(), &d2d_device)) ||
-      FAILED(d2d_device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &d2d_))) return false;
-  if (FAILED(DCompositionCreateDevice(dxgi.Get(), __uuidof(IDCompositionDevice), &device_))) return false;
+  const auto* graphics = SharedGraphicsDevice();
+  if (!graphics) return false;
+  d2d_factory_ = graphics->d2d_factory;
+  if (FAILED(graphics->d2d->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &d2d_))) return false;
+  if (FAILED(DCompositionCreateDevice(graphics->dxgi.Get(), __uuidof(IDCompositionDevice), &device_))) return false;
   // topmost = TRUE: composed above every child window, including Chromium's.
   if (FAILED(device_->CreateTargetForHwnd(parent, TRUE, &target_)) || FAILED(device_->CreateVisual(&root_)) ||
       FAILED(target_->SetRoot(root_.Get()))) return false;

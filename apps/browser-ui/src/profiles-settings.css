@@ -52,3 +52,12 @@
 .profile-dialog button:disabled { opacity:.45; cursor:default; }
 .profile-dialog button:focus-visible,.profile-text-action:focus-visible { outline:2px solid #bba3cf; outline-offset:3px; }
 @media(max-width:780px) { .profiles-intro { align-items:flex-start; flex-direction:column; gap:16px; } }
+.profile-card-heading>.profile-card-actions { display:flex; align-items:center; gap:14px; flex:none; }
+.profile-delete-action:hover { color:#f0a3b2; }
+.profile-name-label select { width:100%; box-sizing:border-box; padding:11px 12px; border:1px solid #ffffff0c; border-radius:10px; background:#14111866; color:#f3edf7; font:inherit; font-size:13px; outline:0; }
+.profile-name-label select:focus { border-color:#c3a8d771; box-shadow:0 0 0 3px #bea1d20b; }
+.profile-name-label select option { background:#242128; color:#f3edf7; }
+.profile-delete-mark { color:#efa6b4; background:#e98ea214; }
+.profile-delete-spaces { margin:12px 0 0; }
+.profile-delete-button { background:#e9a3b1; color:#3b1a23; }
+.profile-delete-button:hover { background:#f2b4c0; }

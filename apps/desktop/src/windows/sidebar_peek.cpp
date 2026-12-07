@@ -20,6 +20,9 @@
 #include "windows/focus.h"
 #include "windows/embedded_content.h"
 #include "windows/panel_popup.h"
+#include "windows/menu_popup.h"
+#include "windows/command_bar.h"
+#include "windows/extension_popup.h"
 #include "windows/sidebar_menu.h"
 #include "windows/window_close.h"
 #include "windows/workspace_layout.h"
@@ -290,11 +293,11 @@ void Mark(const std::shared_ptr<State>& state, const char* event, double ms, int
 }
 }  // namespace
 
-// F11 has no toolbar: use the same small inset at the top and bottom.
+// F11 and the sidebar address layout have no toolbar: the same small inset at the top and bottom.
 CefRect SidebarPeek::Target() const {
   auto s = state_.lock(); if (!s || !s->window) return {};
   const auto client = s->window->GetClientAreaBoundsInScreen();
-  const int top = SidebarPeekTop(s->embedded && s->embedded->IsBrowserFullscreen());
+  const int top = SidebarPeekTop(s->embedded && s->embedded->IsBrowserFullscreen(), s->sidebar_address);
   return CefRect(kSidebarPeekInset, top, SidebarWidth(s->sidebar_width, client.width),
                  std::max(120, client.height - top - kContentInset));
 }
@@ -346,7 +349,7 @@ void SidebarPeek::Watch(unsigned generation) {
   RECT client; GetClientRect(root, &client);
   POINT origin{0, 0}; ClientToScreen(root, &origin); OffsetRect(&client, origin.x, origin.y);
   const float scale = s->window->GetDisplay()->GetDeviceScaleFactor();
-  const int trigger_top = client.top + (s->embedded && s->embedded->IsBrowserFullscreen() ? 0 : std::lround(kToolbarHeight * scale));
+  const int trigger_top = client.top + (s->embedded && s->embedded->IsBrowserFullscreen() ? 0 : std::lround(WorkspaceTop(s->sidebar_address) * scale));
   // An inactive Red may still be visible. Hit-test the actual window under
   // the pointer so hovering another app that covers our edge cannot open us.
   const HWND hovered = GetAncestor(WindowFromPoint(cursor), GA_ROOT);
@@ -418,7 +421,7 @@ void SidebarPeek::Watch(unsigned generation) {
   // not cover the drop targets. Back at the left edge it opens again.
   RECT reach = peek; reach.right += std::lround(56 * scale);
   const bool carrying = s->tab_dragging && PrimaryButtonDown() && PtInRect(&reach, cursor);
-  const bool busy = editing || resizing_ || carrying || (s->sidebar_menu && s->sidebar_menu->is_open()) || (s->panel_popup && s->panel_popup->is_open());
+  const bool busy = editing || resizing_ || carrying || HeldByPopup(s);
   const bool inside = edge || keep_outside || ((over_root || over_peek) && PtInRect(&peek, cursor));
   // Probe runs keep it open: the pointer is the person's, not the test's.
   away_ = inside || busy || Now() < opening_hold_until_ || s->sidebar_peek_probe ? 0 : away_ + 1;
@@ -504,6 +507,14 @@ void SidebarPeek::EndResize(bool cancel) {
     s->workspace->SetSidebarWidth(width, true, [](int, const std::string&, CefRefPtr<CefDictionaryValue>) {});
     Publish(); PlaceHost();
   }
+}
+bool SidebarPeek::HeldByPopup(const std::shared_ptr<State>& s) const {
+  // Its menus and popovers keep it open, including the page controls' (browser
+  // menu, copy menu, extension popups) and the command bar opened over its
+  // address field in the sidebar address layout.
+  return (s->sidebar_menu && s->sidebar_menu->is_open()) || (s->panel_popup && s->panel_popup->is_open()) ||
+      (s->sidebar_address && ((s->menu_popup && s->menu_popup->is_open()) || (s->extension_popup && s->extension_popup->is_open()) ||
+          (s->command_bar && s->command_bar->is_open() && !s->command_bar->detached())));
 }
 void SidebarPeek::Hide() {
   EndResize(true);

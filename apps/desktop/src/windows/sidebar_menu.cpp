@@ -21,7 +21,7 @@ std::string Label(const std::string& raw) {
   }
   return CefString(wide).ToString();
 }
-// Row icons by action (Menu.tsx draws them).
+// Row icons by action.
 std::string IconFor(const std::string& action) {
   static const std::map<std::string, std::string> icons = {
     {"activate", "arrowRight"}, {"rename", "pencil"}, {"renamePane", "pencil"}, {"duplicate", "copy"}, {"detach", "window"}, {"mute", "volumeX"},
@@ -40,10 +40,15 @@ void SidebarMenu::Fill(MenuPopup::Builder& menu, const std::vector<SidebarMenuIt
     if (item.label.empty()) { menu.Separator(); continue; }
     const int command = 27000 + static_cast<int>(actions_.size());
     actions_[command] = {item.action, item.target};
-    if (!item.children.empty()) { Fill(menu.Submenu(Label(item.label), IconFor(item.action), item.enabled), item.children); continue; }
+    if (!item.children.empty()) {
+      const bool edit = std::ranges::any_of(item.children, [](const SidebarMenuItem& child) { return child.action == "editPinned"; });
+      const auto key = edit ? "editPinnedGroup" : item.move_group ? "move" : item.action;
+      Fill(menu.Submenu(Label(item.label), IconFor(item.action), item.enabled, key), item.children);
+      continue;
+    }
     menu.Add(Label(item.label), item.checked ? "" : IconFor(item.action), [weak = weak_from_this(), generation = generation_ + 1, command] {
       if (auto self = weak.lock()) self->Choose(generation, command);
-    }, "", item.enabled, item.checked);
+    }, "", item.enabled, item.checked, "", item.action);
   }
 }
 void SidebarMenu::Open(const std::string& id, int x, int y, int64_t query, CefRefPtr<CefMessageRouterBrowserSide::Callback> callback,
@@ -58,7 +63,7 @@ void SidebarMenu::Open(const std::string& id, int x, int y, int64_t query, CefRe
   const auto bounds = state->window->GetClientAreaBoundsInScreen();
   const int surface = library ? WorkspaceRailWidth(bounds.width, state->sidebar_visible, state->sidebar_width, state->VisibleLibrarySection(), state->library_spaces)
                               : SidebarWidth(state->sidebar_width, bounds.width);
-  if (x < 0 || x >= surface || y < kToolbarHeight || y >= bounds.height) { callback->Failure(400, "Invalid menu position"); return; }
+  if (x < 0 || x >= surface || y < WorkspaceTop(state->sidebar_address) || y >= bounds.height) { callback->Failure(400, "Invalid menu position"); return; }
   const auto snapshot = state->workspace->Snapshot();
   if (!snapshot->GetBool("ready")) { callback->Failure(409, "Workspace is loading"); return; }
   std::vector<MenuNode> nodes; const auto rows = snapshot->GetList("nodes");
@@ -185,7 +190,7 @@ void SidebarMenu::Closed(unsigned generation) {
   selected_action_.clear(); selected_target_.clear(); source_ = nullptr;
   shown_ = false; menu_open_ = false; actions_.clear();
   if (auto state = state_.lock()) state->Record("sidebar_menu_closed");
-  // The Views menu restores native focus as it closes. Start inline editing
+  // The menu restores native focus as it closes. Start inline editing
   // after that restoration, in the same trusted document which opened it.
   CefPostTask(TID_UI, base::BindOnce([](std::weak_ptr<SidebarMenu> weak, unsigned generation,
       std::string action, std::string target, CefRefPtr<CefBrowser> source) {
@@ -200,9 +205,9 @@ bool SidebarMenu::ProbeSelect(const std::string& wanted) {
   if (!state || !state->probe || !shown_ ||
       (!state->organization_probe && !(state->sidebar_peek_probe && wanted == "editPinned") &&
        !(state->menu_probe && state->library_open && wanted == "rename"))) return false;
-  for (const auto& [command, action] : actions_) if (action.first == wanted) {
-    Choose(generation_, command); if (state->menu_popup) state->menu_popup->Close(false); return true;
-  }
-  return false;
+  if (!state->menu_popup) return false;
+  if (wanted == "editPinned")
+    return state->menu_popup->ProbeChoose(0, "editPinnedGroup") && state->menu_popup->ProbeChoose(1, wanted);
+  return state->menu_popup->ProbeChoose(0, wanted);
 }
 }  // namespace red

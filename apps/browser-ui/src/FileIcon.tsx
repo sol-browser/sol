@@ -1,5 +1,5 @@
-import { useEffect, useState, type CSSProperties } from 'react';
-import { downloadIconUrl, extensionHue, extensionLabel } from './downloads-model';
+import { useState, type CSSProperties } from 'react';
+import { downloadIconUrl, extensionHue, extensionLabel, filePictureKey, firstPictureStage, nextPictureStage } from './downloads-model';
 
 type Props = {
   /** "s": a download of this session (snapshot id); "r": a saved download (downloads page id); "w": a Windows screenshot. */
@@ -13,24 +13,30 @@ type Props = {
   cover?: boolean;
   className?: string;
 };
-type Stage = 'preview' | 'icon' | 'badge';
 
 /** A download's picture as File Explorer shows it (native, by id: the UI never
  * sees paths). The extension badge stays underneath until the picture loads,
  * and stays alone when Windows has none. */
-export function FileIcon({ source, id, name, size, ready, cover, className }: Props) {
+export function FileIcon(props: Props) {
+  // Another picture is another element, so its state starts fresh when it
+  // mounts. Resetting it in an effect ran after paint: a picture the native
+  // cache answered before that lost its load, and the row kept only the badge.
+  const { source, id, size, ready, cover } = props;
+  return <FilePicture key={filePictureKey(source, id, size, ready, cover)} {...props} />;
+}
+
+function FilePicture({ source, id, name, size, ready, cover, className }: Props) {
   const label = extensionLabel(name);
-  const first: Stage = cover && ready ? 'preview' : 'icon';
-  const [stage, setStage] = useState<Stage>(first);
-  const [loaded, setLoaded] = useState(false);
-  const key = `${source}${id}:${size}:${ready}:${first}`;
-  useEffect(() => { setStage(first); setLoaded(false); }, [key]);
+  const [stage, setStage] = useState(() => firstPictureStage(ready, cover));
+  // The address that loaded, not a flag: a new address (another stage or
+  // display scale) is not loaded until its own image says so.
+  const [loadedSrc, setLoadedSrc] = useState('');
   const src = stage === 'badge' ? '' : downloadIconUrl(source, id, size, window.devicePixelRatio, stage === 'preview' ? 'pv' : ready ? 'done' : 'part');
-  const shown = stage === 'badge' ? 'failed' : loaded ? 'loaded' : 'loading';
+  const shown = stage === 'badge' ? 'failed' : src === loadedSrc ? 'loaded' : 'loading';
   return <span className={`file-icon${className ? ` ${className}` : ''}`} data-cover={stage === 'preview'} data-shown={shown}
     style={{ '--file-icon-size': `${size}px`, '--file-hue': extensionHue(label) } as CSSProperties} aria-hidden="true">
     {shown !== 'loaded' && <span className="file-badge">{label}</span>}
     {src && <img key={src} src={src} alt="" draggable={false} decoding="async"
-      onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); setStage(stage === 'preview' ? 'icon' : 'badge'); }} />}
+      onLoad={() => setLoadedSrc(src)} onError={() => setStage(nextPictureStage(stage))} />}
   </span>;
 }

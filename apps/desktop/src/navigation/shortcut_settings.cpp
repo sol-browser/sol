@@ -30,15 +30,21 @@ const Preferences& Current(const std::shared_ptr<State>& state) {
   static const Preferences defaults;
   return state && state->session && state->session->preferences ? state->session->preferences->Get() : defaults;
 }
+bool IsSpace(Shortcut action) { return action >= Shortcut::Space1 && action <= Shortcut::Space9; }
+// Spaces 1-9: Ctrl+number (Arc), or Alt+number when the user chose it.
+KeyBinding SpaceKey(const Preferences& prefs, Shortcut action) {
+  const int key = '1' + static_cast<int>(action) - static_cast<int>(Shortcut::Space1);
+  return prefs.space_shortcuts_alt ? KeyBinding{key,false,false,true} : KeyBinding{key,true};
+}
 std::vector<Entry> Effective(const Preferences& prefs) {
   std::vector<Entry> entries;
-  for (const auto& entry : Defaults()) if (!prefs.shortcuts.contains(std::string(kShortcutNames[static_cast<int>(entry.action)]))) entries.push_back(entry);
+  for (const auto& entry : Defaults()) if (!prefs.shortcuts.contains(std::string(kShortcutNames[static_cast<int>(entry.action)])))
+    entries.push_back(IsSpace(entry.action) ? Entry{entry.action, SpaceKey(prefs, entry.action)} : entry);
   for (const auto& [name,key] : prefs.shortcuts) if (const auto action = ShortcutNamed(name)) entries.push_back({*action,key});
   return entries;
 }
 bool Editable(Shortcut action) {
-  return action != Shortcut::Stop && action != Shortcut::CloseWindow && action != Shortcut::FocusPage &&
-      (action < Shortcut::Space1 || action > Shortcut::Space9);
+  return action != Shortcut::Stop && action != Shortcut::CloseWindow && action != Shortcut::FocusPage && !IsSpace(action);
 }
 std::string Title(Shortcut action, std::string_view locale = "en") {
   switch(action) {
@@ -128,6 +134,19 @@ bool ConfigureShortcut(Preferences& prefs, const std::string& name, const KeyBin
   }
   prefs.shortcuts[name] = key; return true;
 }
+bool SetSpaceShortcutsAlt(Preferences& prefs, bool alt, std::string& error, std::string_view locale) {
+  auto candidate = prefs; candidate.space_shortcuts_alt = alt;
+  const auto effective = Effective(candidate);
+  for (const auto& space : effective) {
+    if (!IsSpace(space.action)) continue;
+    if (space.key == candidate.little_sol_binding) { error = InterfaceText(locale, InterfaceMessage::ShortcutUsedByLittleSol); return false; }
+    for (const auto& other : effective) if (!IsSpace(other.action) && other.key == space.key) {
+      error = InterfaceTextWithName(locale, InterfaceMessage::ShortcutSpacesConflict, Title(other.action, locale));
+      return false;
+    }
+  }
+  prefs = std::move(candidate); return true;
+}
 // Settings rejects a longer list (MAX_SHORTCUTS in browser-contracts, the binding limit in preferences.cpp):
 // with 41 shortcuts its window never came up. Raise all three together.
 static_assert(std::size(kShortcutNames) <= 64, "more shortcuts than Settings accepts");
@@ -157,6 +176,8 @@ std::optional<Shortcut> ShortcutKeyFor(const std::shared_ptr<State>& state, int 
   for (const auto& entry : Effective(prefs)) if (entry.key == chord) return entry.action;
   const auto original = ShortcutKey(key,ctrl,shift,alt);
   if (original && prefs.shortcuts.contains(std::string(kShortcutNames[static_cast<int>(*original)]))) return Shortcut::Suppressed;
+  // Ctrl+number belongs to the page while Spaces use Alt+number.
+  if (original && IsSpace(*original) && prefs.space_shortcuts_alt) return std::nullopt;
   return original;
 }
 void RefreshShortcuts(const std::shared_ptr<State>& state) {

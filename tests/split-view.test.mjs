@@ -56,7 +56,7 @@ test('every Split View method the shell sends is on the trusted native allowlist
   const allowed = new Set([...policy.matchAll(/method == "(split\.[A-Za-z]+)"/gu)].map(match => match[1]));
   for (const method of ['split.add', 'split.menu', 'split.nudge', 'split.beginResize', 'split.beginMove', 'split.remove', 'split.swap']) assert.ok(sent.has(method), `${method} is used`);
   // The divider hover probe is a read-only query answered by the shell's own route.
-  assert.match(source('apps/desktop/src/main_win.cpp'), /method == "split\.resizeHovered"/u);
+  assert.match(source('apps/desktop/src/app/shell_queries.cpp'), /method == "split\.resizeHovered"/u);
   allowed.add('split.resizeHovered');
   for (const method of sent) assert.ok(allowed.has(method), `${method} must be allowed natively`);
   assert.ok(!allowed.has('split.layout') && !allowed.has('split.preview'), 'retired two-pane methods stay refused');

@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cstddef>
+#include <initializer_list>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace red {
 
@@ -24,6 +26,23 @@ inline std::string InterfaceTextWithName(std::string_view locale, InterfaceMessa
   for (auto at = text.find(argument); at != std::string::npos; at = text.find(argument, at + name.size()))
     text.replace(at, argument.size(), name);
   return text;
+}
+
+inline std::string FormatInterfaceText(std::string_view format,
+    std::initializer_list<std::pair<std::string_view, std::string_view>> arguments) {
+  std::string result;
+  for (std::size_t start = 0; start < format.size();) {
+    const auto open = format.find('{', start);
+    const auto close = open == format.npos ? format.npos : format.find('}', open + 1);
+    if (close == format.npos) { result += format.substr(start); break; }
+    result += format.substr(start, open - start);
+    const auto key = format.substr(open + 1, close - open - 1);
+    auto value = format.substr(open, close - open + 1);
+    for (const auto& [name, replacement] : arguments) if (name == key) { value = replacement; break; }
+    result += value;
+    start = close + 1;
+  }
+  return result;
 }
 
 inline std::string InterfaceSpaceName(std::string_view locale, std::string_view name, int position) {

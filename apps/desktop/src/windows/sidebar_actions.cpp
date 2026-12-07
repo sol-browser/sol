@@ -4,6 +4,17 @@
 #include "app/session.h"
 #include "navigation/shortcuts.h"
 #include "windows/settings_window.h"
+#include "windows/tab_history_menu.h"
+#include "windows/main_menu.h"
+#include "windows/command_bar.h"
+#include "windows/extension_popup.h"
+#include "windows/clipboard.h"
+#include "windows/embedded_content.h"
+#include "extensions/extension_catalog.h"
+#include "interface_strings.h"
+#include "windows/page_zoom.h"
+#include "extensions/pinned_extensions.h"
+#include "trust_policy.h"
 #include "windows/sidebar_peek.h"
 #include "windows/panel_popup.h"
 #include "windows/focus.h"
@@ -31,7 +42,7 @@ bool PointerOverSidebar(const State& state, CefRefPtr<CefBrowser> source) {
   if (!ScreenToClient(root, &cursor) || !GetClientRect(root, &client) || !PtInRect(&client, cursor)) return false;
   const double scale = GetDpiForWindow(root) / 96.0;
   const int width = SidebarWidth(state.sidebar_width, state.window->GetClientAreaBoundsInScreen().width);
-  return cursor.x < std::lround(width * scale) && cursor.y >= std::lround(kToolbarHeight * scale);
+  return cursor.x < std::lround(width * scale) && cursor.y >= std::lround(WorkspaceTop(state.sidebar_address) * scale);
 }
 // x/y/width/height (DIP in |source|, the docked or floating sidebar) as root client DIP.
 // False when they are not numbers inside that sidebar document.
@@ -46,6 +57,58 @@ bool SidebarAnchor(const State& s, CefRefPtr<CefBrowser> source, CefRefPtr<CefDi
   out = CefRect(x + static_cast<int>((origin.x - parent.x) / scale), y + static_cast<int>((origin.y - parent.y) / scale), w, h);
   return true;
 }
+// The floating sidebar's page controls (validated like the shell's own, main_win.cpp).
+bool HandlePeekPageAction(const std::shared_ptr<State>& s, CefRefPtr<CefBrowser> source, const std::string& method,
+                          CefRefPtr<CefDictionaryValue> d, CefRefPtr<CefMessageRouterBrowserSide::Callback> cb) {
+  const auto respond = [s, cb] { Reply(cb, s->workspace->Snapshot()); };
+  const auto locale = [&]() -> std::string_view { return s->session ? std::string_view(s->session->interface_locale) : "en"; };
+  if (method == "navigation.copyLink" || method == "navigation.resetZoom") {
+    if (d->GetSize() != 1) { cb->Failure(400, "Invalid page command"); return true; }
+    if (method == "navigation.resetZoom") {
+      const auto page = s->content;
+      if (!page || s->internal_pages.contains(page->GetIdentifier())) { cb->Failure(409, "No page"); return true; }
+      ResetPageZoom(s, page);
+      respond(); return true;
+    }
+    const auto snapshot = s->workspace->Snapshot();
+    if (!snapshot->GetBool("ready") || snapshot->GetString("activeId").empty() || snapshot->GetString("url").empty()) {
+      cb->Failure(409, "No page address to copy"); return true;
+    }
+    const int code = CopyLinkText(s->window ? s->window->GetWindowHandle() : nullptr,
+        CefString(std::string(ShownAddress(snapshot->GetString("url").ToString()))).ToWString());
+    if (code) {
+      cb->Failure(code, InterfaceText(locale(), code == 409 ? InterfaceMessage::WindowClipboardBusy : InterfaceMessage::WindowCopyFailed));
+      return true;
+    }
+    if (s->embedded) s->embedded->Notify("copy", CefString(InterfaceText(locale(), InterfaceMessage::WindowCopied)).ToWString());
+    s->Record("page_link_copied");
+    Reply(cb, snapshot); return true;
+  }
+  const bool extension = method == "extension.open" || method == "extension.menu";
+  const bool panel = method == "panel.open";
+  if (d->GetSize() != (extension || panel ? 6 : 5)) { cb->Failure(400, "Invalid page command"); return true; }
+  CefRect anchor;
+  if (!SidebarAnchor(*s, source, d, 480, 120, anchor)) { cb->Failure(400, "Invalid page control anchor"); return true; }
+  if (panel) {
+    if (!s->panel_popup) { cb->Failure(409, "Panels are unavailable"); return true; }
+    s->panel_popup->Toggle(d->GetString("kind").ToString(), anchor);
+  } else if (extension) {
+    const auto id = d->GetType("id") == VTYPE_STRING ? d->GetString("id").ToString() : "";
+    if (!ValidExtensionId(id) || s->private_window || !s->extensions || !s->extensions->Find(id)) {
+      cb->Failure(400, "Invalid extension command"); return true;
+    }
+    const auto client = s->window->GetClientAreaBoundsInScreen();
+    const CefPoint below(client.x + anchor.x, client.y + anchor.y + anchor.height + 6);
+    const CefPoint popup(client.x + anchor.x + anchor.width, below.y);
+    if (method == "extension.open") RunExtension(s, id, popup);
+    else ShowExtensionMenu(s, id, below, popup);
+  } else if (method == "menu.main") {
+    ShowMainMenu(s, anchor);
+  } else {
+    ShowCopyMenu(s, anchor);
+  }
+  respond(); return true;
+}
 }
 bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> source,const std::string& method,
     CefRefPtr<CefDictionaryValue> d,bool persistent,CefRefPtr<CefMessageRouterBrowserSide::Callback> cb) {
@@ -55,6 +118,22 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
     return true;
   }
   const bool new_tab=method=="browser.shortcut" && d->GetType("action")==VTYPE_STRING && d->GetString("action")=="newTab";
+  const bool address = method == "browser.shortcut" && d->GetType("action") == VTYPE_STRING && d->GetString("action") == "address";
+  const bool navigation = method == "navigation.back" || method == "navigation.forward" ||
+                          method == "navigation.reload" || method == "navigation.stop";
+  const bool history = method == "navigation.historyMenu" || method == "navigation.openEntry";
+  const bool visibility = method == "workspace.setSidebarVisible";
+  // A click on the sidebar header's address (either host): the command bar opens over it.
+  const bool open_address = method == "address.open";
+  if (s && !s->workspace && navigation) return false;  // Legacy native toolbar.
+  // The floating sidebar's copy of the top bar's page controls (sidebar address
+  // layout): its anchors are in its own document. The docked sidebar is the
+  // shell itself, whose own handlers (main_win.cpp) serve the same methods.
+  const bool from_peek = s && source && source->GetIdentifier() == s->peek_id;
+  const bool page_chrome = from_peek && (method == "menu.main" || method == "menu.copy" || method == "navigation.copyLink" ||
+      method == "navigation.resetZoom" || method == "extension.open" || method == "extension.menu" ||
+      (method == "panel.open" && d->GetType("kind") == VTYPE_STRING &&
+       (d->GetString("kind") == "downloads" || d->GetString("kind") == "site" || d->GetString("kind") == "translation")));
   const bool drag=method=="tab.detach" || method=="tab.dragStarted" || method=="tab.dragCancel" || method=="tab.dragEnded";
   const bool home=method=="tab.setHome";
   const bool edit_pinned=method=="tab.editPinned";
@@ -70,15 +149,72 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
   const bool confirm_delete=method=="space.confirmDelete";
   const bool folder_icon=method=="folder.chooseIcon";
   const bool folder_delete=method=="folder.confirmDelete";
-  if(!library && !creating && !confirm_delete && !folder_icon && !folder_delete && !new_tab && !drag && !batch && !edit_pinned && !confirm_move && !mute && !duplicate && !integration && !x_badge && !toggle_integration && !preload && method!="browser.restartToUpdate" && method!="settings.openProfiles")return false;
+  if (!navigation && !history && !visibility && !page_chrome && !open_address &&
+      !library && !creating && !confirm_delete && !folder_icon && !folder_delete && !new_tab && !address && !drag && !batch && !edit_pinned && !confirm_move && !mute && !duplicate && !integration && !x_badge && !toggle_integration && !preload && method!="browser.restartToUpdate" && method!="settings.openProfiles")return false;
   if(!s || !s->workspace || persistent){cb->Failure(400,"Invalid sidebar action");return true;}
   if(s->workspace->WindowClosing()){cb->Failure(409,"Window is closing");return true;}
-  if(s->probe) {
+  if (from_peek && (navigation || history || visibility || page_chrome || open_address) &&
+      (!s->sidebar_peek || !s->sidebar_peek->is_open() || s->sidebar_visible || s->library_open)) {
+    cb->Failure(409, "Sidebar is inactive"); return true;
+  }
+  if (s->probe) {
     auto event=CefDictionaryValue::Create();event->SetString("method",method);
-    event->SetString("surface",source && source->GetIdentifier()==s->peek_id ? "floating":"docked");
+    event->SetString("surface", from_peek ? "floating" : "docked");
     s->Record("shared_sidebar_action",event);
   }
   const auto respond=[s,cb]{Reply(cb,s->workspace->Snapshot());};
+  if (page_chrome) return HandlePeekPageAction(s, source, method, d, cb);
+  if (open_address) {
+    CefRect anchor;
+    if (d->GetSize() != 5 || !s->sidebar_address || !SidebarAnchor(*s, source, d, 600, 80, anchor)) {
+      cb->Failure(400, "Invalid address command"); return true;
+    }
+    // From the floating sidebar the bar opens over its address field and the sidebar stays
+    // (Zen); SidebarPeek::HeldByPopup keeps it while the bar is open.
+    if (s->command_bar) s->command_bar->Open(false, anchor);
+    respond();
+    return true;
+  }
+  if (visibility) {
+    if (d->GetSize() != 2 || d->GetType("visible") != VTYPE_BOOL) {
+      cb->Failure(400, "Invalid sidebar visibility command"); return true;
+    }
+    s->workspace->SetSidebarVisible(d->GetBool("visible"));
+    FocusBrowser(s->content);
+    respond();
+    return true;
+  }
+  if (navigation) {
+    if (d->GetSize() != 1) { cb->Failure(400, "Unexpected navigation fields"); return true; }
+    if (const auto page = s->content) {
+      if (method == "navigation.back") s->workspace->NavigateHistory(false);
+      else if (method == "navigation.forward") s->workspace->NavigateHistory(true);
+      else if (method == "navigation.reload") s->workspace->Reload();
+      else if (!s->workspace->ControlProtectedMedia("stop")) page->StopLoad();
+      ++s->revision;
+      s->navigation_command = true;
+    }
+    respond();
+    return true;
+  }
+  if (history) {
+    const auto page = s->content;
+    if (!page || s->internal_pages.contains(page->GetIdentifier())) { cb->Failure(409, "No page"); return true; }
+    if (method == "navigation.openEntry" && d->GetSize() == 2 && d->GetType("offset") == VTYPE_INT &&
+        (d->GetInt("offset") == -1 || d->GetInt("offset") == 1)) {
+      OpenHistoryEntryInNewTab(s, page, d->GetInt("offset"));
+    } else if (method == "navigation.historyMenu" && d->GetSize() == 5) {
+      CefRect anchor;
+      if (!SidebarAnchor(*s, source, d, 480, 120, anchor)) {
+        cb->Failure(400, "Invalid history menu anchor"); return true;
+      }
+      ShowTabHistoryMenu(s, page, anchor);
+    } else {
+      cb->Failure(400, "Invalid history command"); return true;
+    }
+    respond();
+    return true;
+  }
   if (library) {
     const bool opening = method == "library.setOpen";
     if (d->GetSize() != 2 || (opening ? d->GetType("open") != VTYPE_BOOL : d->GetType("section") != VTYPE_STRING))
@@ -215,9 +351,9 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
     if(d->GetSize()!=1){cb->Failure(400,"Invalid profile settings command");return true;}
     ShowProfileSettings(s,true);respond();return true;
   }
-  if(new_tab) {
+  if(new_tab || address) {
     if(d->GetSize()!=2){cb->Failure(400,"Invalid shortcut command");return true;}
-    ExecuteShortcut(s,Shortcut::NewTab);respond();
+    ExecuteShortcut(s, address ? Shortcut::Address : Shortcut::NewTab);respond();
     if(source && source->GetIdentifier()==s->peek_id && s->sidebar_peek)s->sidebar_peek->Hide();
     return true;
   }

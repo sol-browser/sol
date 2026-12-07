@@ -2,11 +2,12 @@ import type { Command, Snapshot, TreeMutation } from '../../../packages/browser-
 import { StableSidebar, type SidebarProps } from './Sidebar';
 import { sidebarPresentation, type SidebarSurface } from './sidebar-presentation';
 import { request } from './bridge';
+import type { ToolbarPanel } from './SidebarToolbar';
 type Props = {
   snapshot: Snapshot; surface: SidebarSurface;
   command: (command: Command) => void;
   mutate: (command: TreeMutation) => Promise<boolean>;
-  panel: (kind: 'archive' | 'space' | 'spaceTheme', anchor: HTMLElement) => void;
+  panel: (kind: 'archive' | 'space' | 'spaceTheme' | ToolbarPanel, anchor: HTMLElement) => void;
 };
 /** Shared connection to state/actions: neither host binds Sidebar props itself. */
 export function WorkspaceSidebar({ snapshot, surface, command, mutate, panel }: Props) {
@@ -16,6 +17,8 @@ export function WorkspaceSidebar({ snapshot, surface, command, mutate, panel }: 
     xUnread: snapshot.xUnread,
     whatsappUnread: snapshot.whatsappUnread,
     redditUnread: snapshot.redditUnread,
+    toolbarCommand: command,
+    toolbarPanel: (kind: ToolbarPanel, anchor: HTMLElement) => panel(kind, anchor),
     openNewTab: () => command({ method: 'browser.shortcut', action: 'newTab' }),
     previewIntegration: (id: string, anchor: HTMLElement) => {
       if (snapshot.privateWindow) return;

@@ -99,6 +99,7 @@ def main():
     parser.add_argument('--repeat', type=int, default=5, help='Processes for --cold')
     parser.add_argument('--tabs', type=int, default=0, help='Extra saved tabs in the --cold profile')
     parser.add_argument('--space-creator', action='store_true', help='Check Create Space with six Favorites and playing media in both sidebars')
+    parser.add_argument('--address-bar', action='store_true', help='Switch address placement in Settings, edit from both hosts, restart and switch back')
     parser.add_argument('--tooltips', action='store_true', help='Move the real cursor from the sidebar tooltip into the native page in both hosts')
     args = parser.parse_args()
     host = args.host
@@ -130,6 +131,58 @@ def main():
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f'http://127.0.0.1:{server.server_port}/a'
+    if args.address_bar:
+        profile = ROOT / 'artifacts' / ('sidebar-address-' + uuid4().hex[:8]) / 'profile'
+        try:
+            for initial in ('toolbar', 'sidebar'):
+                directory, rows = run(url, ['--probe-sidebar-peek=address'], profile=profile, timeout=60)
+                docs = [json.loads(r['details']['result']) for r in rows if r['event'] == 'peek_document']
+                assert any(r['event'] == 'settings_console' and r['details']['message'] == f'ADDRESS_POSITION {initial}' for r in rows), directory
+                if initial == 'sidebar':
+                    assert any(d.get('toolbarRestored') for d in docs), directory
+                    restored = [r['details'] for r in rows if r['event'] == 'top_bar_restored']
+                    assert restored and restored[-1]['page_top'] == 31 and not restored[-1]['enabled'], restored
+                    continue
+                hosts = {d['addressHost']: d for d in docs if 'addressHost' in d}
+                # Zen-style header: browser menu, sidebar toggle, then page navigation; no top bar at all.
+                expected_order = ['menu', 'sidebar-dock', 'back', 'forward', 'reload']
+                assert set(hosts) == {'docked', 'floating'} and all(
+                    d['hit'] and not d['top'] and d['label'] == '127.0.0.1' and d['rowAbove'] and
+                    d['order'] == expected_order and d['actions'][-2:] == ['copy-link', 'site'] for d in hosts.values()), hosts
+                assert hosts['docked']['dragEdge'], hosts
+                navigation = {d['navigationHost']: d for d in docs if 'navigationHost' in d}
+                assert set(navigation) == set(hosts) and all(d['back'] and d['forward'] for d in navigation.values()), navigation
+                routes = [(r['details']['surface'], r['details']['method']) for r in rows if r['event'] == 'shared_sidebar_action']
+                for host_name in hosts:
+                    for method in ('workspace.setSidebarVisible', 'navigation.back', 'navigation.forward', 'navigation.reload'):
+                        assert (host_name, method) in routes, (host_name, method)
+                # Zen's title bar reveal: the page moves down by the bar and the shell shows
+                # the window buttons above it; closed, the page is back at the top inset.
+                before = [r['details'] for r in rows if r['event'] == 'top_bar_probe']
+                opened = [r['details'] for r in rows if r['event'] == 'top_bar_open']
+                closed = [r['details'] for r in rows if r['event'] == 'top_bar_closed_probe']
+                assert len(before) == 2 and all(d['enabled'] and d['page_top'] == 8 for d in before), before
+                assert len(opened) == 2 and all(d['page_top'] == 31 and d['native_top'] == 31 for d in opened), opened
+                assert len(closed) == 2 and all(d['page_top'] == 8 for d in closed), closed
+                bars = [d for d in docs if d.get('topBar')]
+                assert len(bars) == 2 and all(d['buttons'] == 3 and d['height'] == 31 and d['slotTop'] == 31 and d['rightAligned']
+                                              for d in bars), bars
+                # Both clicks open the command bar over the sidebar's address field (Zen), not centred.
+                placements = [r['details'] for r in rows if r['event'] == 'command_placement']
+                assert len(placements) == 2 and all(d['x'] <= 24 and 30 <= d['y'] <= 80 for d in placements), placements
+                # An open command bar holds the floating sidebar, which otherwise hides once the pointer leaves it.
+                assert all(d['peek_held'] for d in placements), placements
+                # Docked route first, then the floating one: there the sidebar is still open under the bar.
+                assert [d['peek_open'] for d in placements] == [False, True], placements
+                opens = [r['details']['mode'] for r in rows if r['event'] == 'command_open']
+                assert opens == ['navigate', 'navigate'], opens
+                destinations = [r['details'] for r in rows if r['event'] == 'address_change' and r['details']['url'].endswith('/edited')]
+                assert [d['url'] for d in destinations[:2]] == [url[:-1]+'b/edited', url[:-1]+'b/edited/edited'], destinations
+                continue
+            print('Address placement, both editor routes and restart passed.', flush=True)
+        finally:
+            server.shutdown(); server.server_close()
+        return
     if args.tooltips:
         try:
             directory, rows = run(url, ['--probe-sidebar-peek=tooltips'], allow_failure=True)

@@ -11,6 +11,7 @@
 #include <windows.h>
 #include <dwmapi.h>
 #include <cmath>
+#include <cstdlib>
 #include "include/cef_client.h"
 #include "include/cef_parser.h"
 #include "include/views/cef_display.h"
@@ -275,6 +276,83 @@ void EmbeddedContent::Resize(const CefRect& bounds) {
   if (cold_cover_) ShowColdCover();
   const auto area = NotificationArea();
   corners_.PositionNotification(RECT{area.x, area.y, area.x + area.width, area.y + area.height});
+}
+void EmbeddedContent::AfterPageFrame(std::function<void()> done, int timeout_ms) {
+  static const bool pace = [] {
+    char value[8]{}; size_t length = 0;
+    return !(getenv_s(&length, value, sizeof(value), "SOL_LIVE_RESIZE_PACE") == 0 && length > 1 && value[0] == '0');
+  }();
+  const auto state = state_.lock();
+  const auto page = state ? state->content : nullptr;
+  if (!pace || !page || !page->IsValid() || !browsers_.contains(page->GetIdentifier()) ||
+      !IsWindowVisible(page->GetHost()->GetWindowHandle())) { done(); return; }
+  // Resolves after the page's next animation frame has run (its main-thread
+  // part of the frame at the new size is done; the compositor draws next).
+  // Nothing is read from the page.
+  auto params = CefDictionaryValue::Create();
+  params->SetString("expression", "new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)))");
+  params->SetBool("awaitPromise", true);
+  const int id = page->GetIdentifier();
+  const int message = page->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
+  if (message <= 0) { done(); return; }
+  frame_waits_[{id, message}] = [done = std::move(done)](std::string_view) { done(); };
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, int browser, int message) {
+    if (const auto s = weak.lock(); s && s->embedded) s->embedded->OnPageFrameResult(browser, message);
+  }, state_, id, message), timeout_ms);
+}
+void EmbeddedContent::EvaluateThen(CefRefPtr<CefBrowser> page, const std::string& expression, bool gesture, int timeout_ms,
+                                   std::function<void(std::string_view)> done) {
+  if (!page || !page->IsValid() || !browsers_.contains(page->GetIdentifier())) { done({}); return; }
+  auto params = CefDictionaryValue::Create();
+  params->SetString("expression", expression);
+  params->SetBool("awaitPromise", true);
+  params->SetBool("userGesture", gesture);
+  const int id = page->GetIdentifier();
+  const int message = page->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
+  if (message <= 0) { done({}); return; }
+  frame_waits_[{id, message}] = std::move(done);
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, int browser, int message) {
+    if (const auto s = weak.lock(); s && s->embedded) s->embedded->OnPageFrameResult(browser, message);
+  }, state_, id, message), timeout_ms);
+}
+// Chromium pauses a hidden page's muted video at once (WebMediaPlayerImpl::
+// ShouldPausePlaybackWhenHidden; only a video already in PiP is exempt), and Twitch tears
+// its stream down on that pause. A page leaving with automatic PiP pending therefore stays
+// shown, parked outside the window like a cold page, until its video is in PiP
+// (docs/auto-pip.md, 2026-12-07).
+void EmbeddedContent::HidePage(int id, HWND handle) {
+  if (!IsWindowVisible(handle)) return;
+  if (!pip_holds_.contains(id)) {
+    // The page that was on screen (still the content, or the one Activate just left).
+    const auto state = state_.lock();
+    const auto found = browsers_.find(id);
+    const bool leaving = state && ((state->content && state->content->GetIdentifier() == id) || id == leaving_id_);
+    if (!leaving || found == browsers_.end() || !BeginAutoPip(state, found->second)) { ShowWindow(handle, SW_HIDE); return; }
+  }
+  RECT rect{};
+  if (!GetWindowRect(handle, &rect)) return;
+  SetWindowPos(handle, HWND_BOTTOM, -(rect.right - rect.left) - 32, -(rect.bottom - rect.top) - 32, 0, 0,
+      SWP_NOSIZE | SWP_NOACTIVATE);
+}
+void EmbeddedContent::ReleasePipHold(int id) {
+  if (!pip_holds_.erase(id)) return;
+  const auto state = state_.lock();
+  const auto found = browsers_.find(id);
+  if (!state || found == browsers_.end()) return;
+  const int active = state->content ? state->content->GetIdentifier() : -1;
+  // Shown again meanwhile, still the transition's backdrop, or a pane of the shown split:
+  // the regular layout owns it.
+  if (id == active || id == presentation_backdrop_id_ || split_leaving_.contains(id) ||
+      (IsSplitPage(id) && IsSplitPage(active)) || HasLinkPeek()) return;
+  ShowWindow(found->second->GetHost()->GetWindowHandle(), SW_HIDE);
+}
+bool EmbeddedContent::OnPageFrameResult(int browser, int message, std::string_view reply) {
+  const auto found = frame_waits_.find({browser, message});
+  if (found == frame_waits_.end()) return false;
+  auto done = std::move(found->second);
+  frame_waits_.erase(found);
+  done(reply);
+  return true;
 }
 void EmbeddedContent::NotifyWindowMoved() {
   for (const auto& [id, browser] : browsers_)
@@ -627,7 +705,10 @@ void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
   if (!state || !browsers_.contains(browser->GetIdentifier())) return;
   if (state->content != browser) HideLinkStatus();
   if (HasLinkPeek()) { LayoutLinkPeek(); return; }
-  if (state->content != browser) OnPageSwitched(state, state->content, browser);
+  if (state->content != browser) {
+    leaving_id_ = state->content ? state->content->GetIdentifier() : -1;
+    OnPageShown(state, browser);
+  }
   const auto handle = browser->GetHost()->GetWindowHandle();
   const int id = browser->GetIdentifier();
   if (IsSplitPage(id)) {
@@ -663,7 +744,7 @@ void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
     Shape(handle);
     parked_ = true;
     for (const auto& [other_id, item] : browsers_)
-      if (other_id != id && !split_leaving_.contains(other_id)) ShowWindow(item->GetHost()->GetWindowHandle(), SW_HIDE);
+      if (other_id != id && !split_leaving_.contains(other_id)) HidePage(other_id, item->GetHost()->GetWindowHandle());
     UpdateCorners();
     for (const int pane : split_leaving_) {
       if (const auto found = browsers_.find(pane); found != browsers_.end())
@@ -708,7 +789,7 @@ void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
   parked_ = park;
   Shape(handle);
   for (const auto& [other_id, item] : browsers_)
-    if (other_id != id && other_id != presentation_backdrop_id_) ShowWindow(item->GetHost()->GetWindowHandle(), SW_HIDE);
+    if (other_id != id && other_id != presentation_backdrop_id_) HidePage(other_id, item->GetHost()->GetWindowHandle());
   if (presentation_backdrop_id_ != -1) {
     BlockPresentationInput(backdrop);
     SetWindowPos(backdrop, sidebar ? sidebar : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -810,7 +891,7 @@ void EmbeddedContent::RaiseActive() {
   for (const auto& [id, browser] : browsers_) {
     const auto other = browser->GetHost()->GetWindowHandle();
     if (id != state->content->GetIdentifier() && id != presentation_backdrop_id_ && !split_leaving_.contains(id) &&
-        IsWindowVisible(other)) ShowWindow(other, SW_HIDE);
+        IsWindowVisible(other)) HidePage(id, other);
   }
   const auto retained = browsers_.find(presentation_backdrop_id_);
   if (retained != browsers_.end()) {

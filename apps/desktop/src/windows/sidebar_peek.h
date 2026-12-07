@@ -32,6 +32,8 @@ class SidebarPeek : public std::enable_shared_from_this<SidebarPeek> {
   void Shutdown();
   bool is_open() const { return open_; }
   bool is_resizing() const { return resizing_; }
+  // A popup of the sidebar (menu, popover, command bar) is open: the pointer may leave it.
+  bool HeldByPopup(const std::shared_ptr<State>& s) const;
   bool shutting_down() const { return shutdown_; }
   bool window_visible() const { return host_ && !parked_ && IsWindowVisible(host_); }
   HWND host() const { return host_; }

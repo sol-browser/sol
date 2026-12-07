@@ -31,6 +31,9 @@ struct Preferences {
   std::filesystem::path download_directory;
   bool ask_download = false;
   bool search_suggestions = true;
+  bool sidebar_address_bar = false;
+  // Spaces 1-9 by Alt+number instead of Ctrl+number (Settings > Keyboard).
+  bool space_shortcuts_alt = false;
   std::vector<SiteSearch> site_searches = DefaultSiteSearches();
   std::string site_search_activation = "spaceOrTab";
   int auto_archive_hours = 12;  // 0 disables it; shared by all Spaces/windows.
@@ -81,7 +84,6 @@ class BrowserPreferences : public std::enable_shared_from_this<BrowserPreference
 bool ValidSearchEngine(const std::string& engine);
 std::optional<KeyBinding> ReadKeyBinding(CefRefPtr<CefDictionaryValue> binding);
 CefRefPtr<CefDictionaryValue> IntegrationSettingsDictionary(const IntegrationSettings& settings);
-bool ReadSiteSearches(CefRefPtr<CefListValue> list, std::vector<SiteSearch>& sites);
 bool ReadTranslationKnownLanguages(CefRefPtr<CefListValue> list, std::set<std::string>& languages);
 CefRefPtr<CefListValue> SiteSearchList(const std::vector<SiteSearch>& sites);
 bool ValidAutoArchiveHours(int hours);

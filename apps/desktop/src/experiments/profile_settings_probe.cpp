@@ -47,6 +47,40 @@ void Drive(std::weak_ptr<State> weak,int attempts) {
     } catch(error){console.info('RED_PROFILE_SETTINGS:'+JSON.stringify({phase:'error',passed:false,error:String(error)}));}
   })())JS",std::string(kSettingsUrl),0);
 }
+// Deletes the "Doomed" profile through its card's Delete button and dialog.
+void DriveDelete(std::weak_ptr<State> weak,int attempts) {
+  const auto state=weak.lock(); if (!state || !state->probe || !state->organization_probe) return;
+  const auto browser=state->settings_window?state->settings_window->browser():nullptr;
+  if (!browser || browser->IsLoading()) {
+    if (attempts>0) CefPostDelayedTask(TID_UI,base::BindOnce(&DriveDelete,weak,attempts-1),30); return;
+  }
+  browser->GetMainFrame()->ExecuteJavaScript(R"JS((async()=>{
+    const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    const until=async(fn,tries=120)=>{for(let i=0;i<tries;i++){const value=fn();if(value)return value;await pause(30);}throw Error('Profile delete timeout');};
+    const report=data=>console.info('RED_PROFILE_SETTINGS:'+JSON.stringify(data));
+    try {
+      const card=await until(()=>[...document.querySelectorAll('.profile-card')].find(card=>card.querySelector('h3')?.textContent.includes('Doomed')));
+      const cards=document.querySelectorAll('.profile-card').length, offered=document.querySelectorAll('[data-action="delete-profile"]').length;
+      card.querySelector('[data-action="delete-profile"]').click();
+      const dialog=await until(()=>document.querySelector('.profile-delete-dialog[open]'));
+      await pause(120);
+      const select=dialog.querySelector('#profile-delete-target');
+      const spaces=[...dialog.querySelectorAll('.profile-delete-spaces span')].map(span=>span.textContent);
+      const cancelFocused=document.activeElement===dialog.querySelector('footer button[type=button]');
+      const passed=offered===cards-1 && select.value==='default' && spaces.includes('Doomed space') && cancelFocused;
+      report({phase:'delete-preview',passed,cards,offered,target:select.value,spaces,cancelFocused,
+        dialog:dialog.getBoundingClientRect().toJSON(),viewport:{width:innerWidth,height:innerHeight}});
+      await pause(400);dialog.querySelector('button[type=submit]').click();
+      await until(()=>!document.querySelector('.profile-delete-dialog'),600);
+      const gone=![...document.querySelectorAll('.profile-card h3')].some(node=>node.textContent.includes('Doomed'));
+      report({phase:'deleted',passed:gone,cards:document.querySelectorAll('.profile-card').length});
+    } catch(error){report({phase:'error',passed:false,error:String(error)});}
+  })())JS",std::string(kSettingsUrl),0);
+}
+}
+void StartProfileDeleteProbe(const std::shared_ptr<State>& state) {
+  if (!state->probe || !state->organization_probe) return;
+  capture=nullptr; probing=state; ShowProfileSettings(state,false); DriveDelete(state,100);
 }
 void CloseProfileSettingsProbe(int browser) {
   const auto state=probing.lock();
@@ -88,5 +122,7 @@ void ObserveProfileSettingsProbe(CefRefPtr<CefBrowser> browser,const std::string
   state->Record("profile_settings_ui",data);
   if (phase=="preview") capture=CaptureShell(browser,state->evidence_directory/"profile-dialog.png");
   if (phase=="saved") capture=CaptureShell(browser,state->evidence_directory/"profile-settings.png");
+  if (phase=="delete-preview") capture=CaptureShell(browser,state->evidence_directory/"profile-delete-dialog.png");
+  if (phase=="deleted") capture=CaptureShell(browser,state->evidence_directory/"profile-deleted.png");
 }
 }

@@ -5,6 +5,7 @@
 #include "windows/settings_window.h"
 #include "app/content_blocker_settings.h"
 #include "translation/page_translator.h"
+#include "navigation/command_navigation.h"
 #include "translation/model_catalog.h"
 #include "app/windows_locale.h"
 #include "interface_strings.h"
@@ -255,6 +256,7 @@ void SettingsWindow::SavePreferences(Preferences next, CefRefPtr<CefMessageRoute
         RefreshShortcuts(window);
         if (window->workspace) {
           CheckPageTranslationOffer(window, window->content);
+          window->workspace->ApplyToolbarLayout();
           window->workspace->Refresh();
         }
         if (window->command_bar) window->command_bar->Refresh();
@@ -477,6 +479,12 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
       next.unload_minutes = data->GetInt("value"); valid = true;
     } else if (key == "pipButton" && data->GetType("value") == VTYPE_BOOL) {
       next.pip_button = data->GetBool("value"); valid = true;
+    } else if (key == "spaceShortcutsAlt" && data->GetType("value") == VTYPE_BOOL) {
+      std::string error;
+      if (!SetSpaceShortcutsAlt(next, data->GetBool("value"), error, state->session->interface_locale)) { callback->Failure(409, error); return true; }
+      valid = true;
+    } else if (key == "sidebarAddressBar" && data->GetType("value") == VTYPE_BOOL) {
+      next.sidebar_address_bar = data->GetBool("value"); valid = true;
     } else if (key == "preloadOnHover" && data->GetType("value") == VTYPE_BOOL) {
       next.preload_on_hover = data->GetBool("value"); valid = true;
     } else if (key == "contentBlocker" && data->GetType("value") == VTYPE_BOOL) {
@@ -560,7 +568,8 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
     else { callback->Success(Response(true)); state->Record("settings_default_apps_opened"); }
     return true;
   }
-  if (method == "profile.create" || method == "profile.rename") {
+  // profile.delete is Settings-only: the sidebar's tree methods (trust_policy.h) leave it out.
+  if (method == "profile.create" || method == "profile.rename" || method == "profile.delete") {
     auto command = data->Copy(false);
     command->SetDouble("expectedRevision",state->workspace->Snapshot()->GetDouble("treeRevision"));
     state->workspace->Handle(command,[weak=weak_from_this(),callback](int code,const std::string& error,CefRefPtr<CefDictionaryValue>) {
@@ -568,15 +577,6 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
       if (const auto owner=weak.lock()) callback->Success(owner->Response());
       else callback->Failure(410,"Settings closed");
     });
-    return true;
-  }
-  if (method == "workspace.setTheme") {
-    Theme theme; bool save = false;
-    if (!WorkspaceController::ParseThemeCommand(data, theme, save)) { callback->Failure(400, "Invalid theme"); return true; }
-    state->workspace->SetTheme(theme, save, [weak = weak_from_this(), callback](int code, const std::string& error, CefRefPtr<CefDictionaryValue>) {
-      const auto owner = weak.lock(); if (!owner) { callback->Failure(410, "Settings closed"); return; }
-      if (code) callback->Failure(code, error); else callback->Success(owner->Response());
-    },data->GetString("spaceId").ToString());
     return true;
   }
   // What's new: the website's notes for this version, in a new tab of this window.

@@ -125,7 +125,6 @@ class PageCorners {
   float switcher_scale_ = 1;
   int switcher_selected_ = 0;
   bool switcher_visible_ = false;
-  Microsoft::WRL::ComPtr<ID3D11Device> d3d_;
   Microsoft::WRL::ComPtr<ID2D1Factory1> d2d_factory_;
   Microsoft::WRL::ComPtr<ID2D1DeviceContext> d2d_;
   Microsoft::WRL::ComPtr<IDCompositionDevice> device_;

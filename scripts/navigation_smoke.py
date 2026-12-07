@@ -115,14 +115,15 @@ def main():
                 return
             passed=passed and counts['/fixture?saved']==1 and counts['/typed']==1 and counts['/reload']==3 and counts['/slow']==1
             command_inputs=[r['details'] for r in rows if r['event']=='command_input_probe']
-            passed=passed and len(command_inputs)==1 and command_inputs[0]['focused'] and command_inputs[0]['selected'] and command_inputs[0]['nativeRejected']==8
+            passed=passed and len(command_inputs)==1 and command_inputs[0]['focused'] and command_inputs[0]['selected'] and command_inputs[0]['nativeRejected']==3
             passed=passed and command_inputs[0]['predictionChecks']==4
             passed=passed and command_inputs[0]['inputChecks']==5
-            passed=passed and [r['details'] for r in rows if r['event']=='command_actions_probe']==[{'pass':True,'nativeRejected':4}]
+            passed=passed and [r['details'] for r in rows if r['event']=='command_actions_probe']==[{'pass':True}]
             settings=[r['details'] for r in rows if r['event']=='site_search_settings_probe']
             passed=passed and len(settings)==1 and settings[0].get('passed') and settings[0].get('persisted') and settings[0].get('nativeRejected')==8 and settings[0].get('dialog') and settings[0].get('activation')
             passed=passed and any(r['event']=='site_search_command_route' for r in rows)
             passed=passed and [r['details'] for r in rows if r['event']=='site_search_input_probe']==[{'passed':True,'checks':10}]
+            passed=passed and [r['details'] for r in rows if r['event']=='command_late_history_probe']==[{'passed':True,'checks':3}]
             scoped_begin=next((i for i,r in enumerate(rows) if r['event']=='site_search_scoped_begin'),-1)
             scoped_end=next((i for i,r in enumerate(rows) if r['event']=='site_search_scoped_end'),-1)
             passed=passed and 0<=scoped_begin<scoped_end and not any(r['event'] in ('command_history_query','command_suggestion_query') for r in rows[scoped_begin:scoped_end])
@@ -136,7 +137,7 @@ def main():
                 t['painted'] and t['focus_preserved'] and t['geometry_ok'] and
                 t['animated']==toasts[0]['animated'] and
                 abs(t['top_inset_dip']-12)<=1 and abs(t['right_inset_dip']-12)<=1 for t in toasts)
-            passed=passed and any(r['event']=='renderer_token' and r['details'].get('role')=='command' and r['details'].get('restricted') and r['details'].get('integrity_rid')==0 for r in rows)
+            passed=passed and not any(r['event']=='renderer_token' and r['details'].get('role')=='command' for r in rows)
             result={'passed':passed,'requests':dict(counts),'run':directory.name,'checks':required}
             (directory/'navigation.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2),flush=True)
             if not passed:raise RuntimeError('Navigation lifecycle, document counts or popup communication failed')

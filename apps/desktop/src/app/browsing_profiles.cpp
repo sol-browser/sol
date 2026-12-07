@@ -52,7 +52,7 @@ void BrowsingProfiles::AdoptDefault(const std::shared_ptr<State>& state) {
 std::shared_ptr<BrowsingProfile> BrowsingProfiles::Get(const std::shared_ptr<State>& state, const std::string& id) {
   std::lock_guard lock(mutex_);
   if (const auto found = profiles_.find(id); found != profiles_.end()) return found->second;
-  if (!ValidBrowsingProfileId(id) || id == "default") return nullptr;
+  if (!ValidBrowsingProfileId(id) || id == "default" || deleted_.contains(id)) return nullptr;
   auto profile = std::make_shared<BrowsingProfile>();
   profile->id = id;
   // Chrome Runtime requires a direct child of root_cache_path.
@@ -64,20 +64,46 @@ std::shared_ptr<BrowsingProfile> BrowsingProfiles::Get(const std::shared_ptr<Sta
   profile->context = CefRequestContext::CreateContext(settings, new ProfileReady(profile));
   if (!profile->context) return nullptr;
   const auto data = state->profile / "BrowserData" / ("Profile-" + id);
-  profile->history = std::make_shared<HistoryService>(state);
-  profile->history->Start(data / "history.sqlite3", [](std::vector<DownloadRecord>) {});
-  profile->favicons = std::make_shared<FaviconCache>();
-  profile->history->LoadFavicons([icons = profile->favicons, session=std::weak_ptr<AppSession>(state->session)](std::vector<std::pair<std::string,std::string>> saved) {
-    for (const auto& [host,png] : saved) icons->Seed(host,png);
-    if (const auto owner=session.lock()) for (const auto& window : owner->Windows())
-      if (window->workspace && window->favicons==icons) window->workspace->Refresh();
-  });
+  // The history and favicons opened earlier for the sidebar or Sync, if any.
+  auto opened = data_.extract(id);
+  const auto store = opened ? std::move(opened.mapped()) : OpenData(state, id);
+  profile->history = store.history;
+  profile->favicons = store.favicons;
   profile->extensions = std::make_shared<ExtensionCatalog>(profile->path);
   profile->downloads = std::make_shared<DownloadManager>(state, state->downloads_directory.empty() ? DownloadManager::DefaultDirectory() : state->downloads_directory);
   profile->downloads->SetHistory(profile->history);
   profile->pins = std::make_shared<PinnedExtensions>(); profile->pins->Load(data / "pinned_extensions.json");
   profiles_.emplace(id, profile);
   return profile;
+}
+BrowsingProfileData BrowsingProfiles::OpenData(const std::shared_ptr<State>& state, const std::string& id) {
+  BrowsingProfileData store;
+  const auto data = state->profile / "BrowserData" / ("Profile-" + id);
+  store.history = std::make_shared<HistoryService>(state);
+  store.history->Start(data / "history.sqlite3", [](std::vector<DownloadRecord>) {});
+  store.favicons = std::make_shared<FaviconCache>();
+  store.history->LoadFavicons([icons = store.favicons, session=std::weak_ptr<AppSession>(state->session)](std::vector<std::pair<std::string,std::string>> saved) {
+    for (const auto& [host,png] : saved) icons->Seed(host,png);
+    // The sidebar asks for these icons (Data) and shows them once they are here.
+    if (const auto owner=session.lock()) for (const auto& window : owner->Windows())
+      if (window->workspace) window->workspace->Refresh();
+  });
+  return store;
+}
+std::optional<BrowsingProfileData> BrowsingProfiles::Data(const std::shared_ptr<State>& state, const std::string& id) {
+  std::lock_guard lock(mutex_);
+  if (const auto found = profiles_.find(id); found != profiles_.end()) return BrowsingProfileData{found->second->history, found->second->favicons};
+  if (const auto found = data_.find(id); found != data_.end()) return found->second;
+  if (!ValidBrowsingProfileId(id) || id == "default" || deleted_.contains(id)) return std::nullopt;
+  return data_.emplace(id, OpenData(state, id)).first->second;
+}
+void BrowsingProfiles::Forget(const std::string& id) {
+  std::lock_guard lock(mutex_);
+  if (id != "default") deleted_.insert(id);
+}
+void BrowsingProfiles::Readmit(const std::string& id) {
+  std::lock_guard lock(mutex_);
+  deleted_.erase(id);
 }
 std::shared_ptr<BrowsingProfile> BrowsingProfiles::ForContext(CefRefPtr<CefRequestContext> context) const {
   std::lock_guard lock(mutex_);
@@ -99,11 +125,14 @@ void BrowsingProfiles::Stop() {
     if (profile->blocker) { profile->blocker->Stop(); profile->blocker = nullptr; }
     profile->history->Stop();
   }
+  for (const auto& [id, store] : data_) store.history->Stop();
+  data_.clear();
   profiles_.clear();
 }
 std::optional<std::string> BrowsingProfiles::FaviconPng(std::string_view path) const {
   std::lock_guard lock(mutex_);
   for (const auto& [id,profile] : profiles_) if (auto png = profile->favicons->PngForPath(path)) return png;
+  for (const auto& [id,store] : data_) if (auto png = store.favicons->PngForPath(path)) return png;
   return std::nullopt;
 }
 std::shared_ptr<BrowsingProfile> ProfileForBrowser(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> browser) {

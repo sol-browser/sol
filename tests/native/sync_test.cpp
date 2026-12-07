@@ -516,6 +516,22 @@ void TestTree() {
   auto with_profile = ApplyTreeValues(tree, profiled);
   Check(with_profile.ok && with_profile.tree.profiles.size() == 2 && with_profile.tree.spaces.size() == 3 &&
         with_profile.tree.spaces[2].profile == profile, "profile created with its space");
+  // A profile deleted on another PC: gone here too. A Space or Favorite that
+  // still names it (the other PC moved it there meanwhile) goes to the default profile.
+  profiled["node/" + Id(40)] = "{\"parent\":\"\",\"section\":\"favorite\",\"space\":\"\",\"profile\":\"" + profile +
+      "\",\"folder\":false,\"title\":\"Mail\",\"custom_title\":false,\"url\":\"https://mail.test/\",\"order\":0}";
+  const auto local_with_profile = ApplyTreeValues(tree, profiled);
+  auto without_profile = profiled;
+  without_profile.erase("profile/" + profile);
+  const auto deleted = ApplyTreeValues(local_with_profile.tree, without_profile);
+  const auto* mail = FindIn(deleted.tree, 40);
+  Check(local_with_profile.ok && deleted.ok && deleted.tree.profiles.size() == 1 && deleted.tree.spaces.size() == 3 &&
+        deleted.tree.spaces[2].profile == "default" && mail && mail->favorite && mail->profile == "default",
+        "a profile deleted elsewhere is removed; its Space and Favorite move to the default profile");
+  auto no_profiles = without_profile;
+  std::erase_if(no_profiles, [](const auto& item) { return item.first.starts_with("profile/"); });
+  const auto legacy = ApplyTreeValues(local_with_profile.tree, no_profiles);
+  Check(legacy.ok && legacy.tree.profiles.size() == 2, "a state that lists no profiles removes none");
 
   // The store persists a synced tree and refuses a stale one.
   const auto db = TempDir(L"store") / L"workspace.sqlite3";

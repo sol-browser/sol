@@ -2,6 +2,7 @@
 #include "experiments/link_headers_probe.h"
 #include "experiments/platform_codecs_probe.h"
 #include "experiments/devtools_probe.h"
+#include "experiments/focus_probe.h"
 #include "experiments/profiles_probe.h"
 #include "experiments/passwords_probe.h"
 #include "experiments/page_background_probe.h"
@@ -12,6 +13,9 @@
 #include "include/wrapper/cef_closure_task.h"
 #include "workspace/controller.h"
 #include "windows/devtools.h"
+#include "windows/command_bar.h"
+#include "windows/menu_popup.h"
+#include "app/preferences.h"
 #include "app/session.h"
 #include "app/auto_archive.h"
 namespace red {
@@ -343,13 +347,83 @@ void PreloadStep(std::weak_ptr<State> weak, const char* name) {
   data->SetBool("active", !id.empty() && snapshot->GetString("activeId") == id);
   state->Record("preload_probe_step", data);
 }
+void RequestFavoriteDuringSearch(std::weak_ptr<State> weak, CefRefPtr<CefBrowser> favorite, int attempts) {
+  const auto state = weak.lock();
+  if (!state || !favorite || !favorite->IsValid()) return;
+  if (state->content && state->content != favorite && state->content->IsLoading()) {
+    // Chrome's native Activate() on the outgoing child while the search is loading.
+    if (SetWindowPos(favorite->GetHost()->GetWindowHandle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE))
+      state->Record("favorite_activation_during_search");
+  } else if (attempts > 0) {
+    CefPostDelayedTask(TID_UI, base::BindOnce(RequestFavoriteDuringSearch, weak, favorite, attempts - 1), 25);
+  }
+}
+void SearchFromFavorite(const std::shared_ptr<State>& state, const std::string& other) {
+  const auto favorite = state->workspace->ActiveNode();
+  const auto snapshot = state->workspace->Snapshot();
+  const auto nodes = snapshot->GetList("nodes");
+  bool favorite_selected = false;
+  for (size_t i = 0; nodes && i < nodes->GetSize(); ++i) {
+    const auto node = nodes->GetDictionary(i);
+    if (node && node->GetString("id") == favorite)
+      favorite_selected = node->GetBool("favorite") && node->GetBool("live") && favorite == g_preload_source_id;
+  }
+  auto preferences = state->session->preferences->Get();
+  const auto search = other.substr(0, other.rfind('/')) + "/favorite-search?q=";
+  preferences.site_searches.push_back({"Fixture Search", "@fixture", search + "%s"});
+  state->session->preferences->Save(std::move(preferences),
+      [weak = std::weak_ptr<State>(state), favorite, favorite_selected, search](const auto& error) {
+    const auto s = weak.lock();
+    if (!s || !error.empty() || !s->command_bar) return;
+    FocusProbeWindow(s->window->GetWindowHandle());
+    s->workspace->OpenNewTab();
+    s->command_bar->ProbeType("@fixture");
+    const bool scoped = s->command_bar->ProbeKey(VK_TAB);
+    s->command_bar->ProbeType("favorite regression");
+    s->command_bar->ProbeSubmit();
+    RequestFavoriteDuringSearch(weak, s->workspace->LiveBrowser(favorite), 60);
+    CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, std::string favorite,
+        bool favorite_selected, bool scoped, std::string expected) {
+      const auto result = weak.lock();
+      if (!result) return;
+      const auto id = result->workspace->ActiveNode();
+      const auto window = result->content ? result->content->GetHost()->GetWindowHandle() : nullptr;
+      const bool switched = id != favorite && !id.empty() && window && result->workspace->LiveBrowser(id) == result->content &&
+          result->content->GetMainFrame()->GetURL() == expected && IsWindowVisible(window) && IsWindowEnabled(window);
+      auto details = CefDictionaryValue::Create();
+      details->SetBool("favorite_selected", favorite_selected);
+      details->SetBool("scoped", scoped);
+      details->SetBool("switched", switched);
+      result->Record("favorite_new_tab_search", details);
+      // The same native request can still return to a background tab after the transition.
+      const auto previous = result->workspace->LiveBrowser(favorite);
+      if (!switched || !previous || !SetWindowPos(previous->GetHost()->GetWindowHandle(), HWND_TOP,
+          0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE)) return;
+      CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, std::string favorite) {
+        if (const auto result = weak.lock()) {
+          auto details = CefDictionaryValue::Create();
+          details->SetBool("returned", result->workspace->ActiveNode() == favorite &&
+              result->workspace->LiveBrowser(favorite) == result->content);
+          result->Record("favorite_activation_after_search", details);
+        }
+      }, weak, favorite), 350);
+    }, weak, favorite, favorite_selected, scoped, search + "favorite%20regression"), 1700);
+  });
+}
 void Preload(std::weak_ptr<State> weak, std::string other) {
   const auto at = [&](int ms, auto task) { CefPostDelayedTask(TID_UI, base::BindOnce(task, weak, other), ms); };
+  const bool favorite_search = CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-link-headers") == "preload-favorite-search";
   at(1100, [](std::weak_ptr<State> weak, std::string other) { if (auto s = weak.lock(); s && s->workspace) s->workspace->OpenLink(other, true); });
   at(2500, [](std::weak_ptr<State> weak, std::string) {
     auto s = weak.lock(); if (!s || !s->workspace) return;
-    auto request = CefDictionaryValue::Create(); request->SetString("method", "tree.pin"); request->SetString("id", SourceId(s));
-    request->SetBool("value", true); request->SetDouble("expectedRevision", s->workspace->Snapshot()->GetDouble("treeRevision"));
+    auto request = CefDictionaryValue::Create(); request->SetString("id", SourceId(s));
+    if (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-link-headers") == "preload-favorite-search") {
+      request->SetString("method", "tree.place"); request->SetString("section", "favorites");
+      request->SetString("parentId", ""); request->SetInt("position", 0);
+    } else {
+      request->SetString("method", "tree.pin"); request->SetBool("value", true);
+    }
+    request->SetDouble("expectedRevision", s->workspace->Snapshot()->GetDouble("treeRevision"));
     s->workspace->Handle(request, [](int, const std::string&, CefRefPtr<CefDictionaryValue>) {});
   });
   at(4000, [](std::weak_ptr<State> weak, std::string) {
@@ -362,7 +436,11 @@ void Preload(std::weak_ptr<State> weak, std::string other) {
   at(6000, [](std::weak_ptr<State> weak, std::string) {
     if (auto s = weak.lock(); s && s->workspace) g_preload_source_id = SourceId(s);
     PreloadStep(weak, "unloaded");
-    if (auto s = weak.lock(); s && s->workspace) s->workspace->PreloadSaved(SourceId(s));
+    if (auto s = weak.lock(); s && s->workspace) {
+      if (s->link_headers_preload_shown || CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-link-headers") == "preload-favorite-search")
+        FocusProbeWindow(s->window->GetWindowHandle());
+      s->workspace->PreloadSaved(SourceId(s));
+    }
   });
   at(7000, [](std::weak_ptr<State> weak, std::string) {
     // Plain preload mode: close the page on screen; the preloaded tab must not be shown instead.
@@ -407,12 +485,24 @@ void Preload(std::weak_ptr<State> weak, std::string other) {
     s->workspace->Handle(request, [](int, const std::string&, CefRefPtr<CefDictionaryValue>) {});
   };
   if (const auto s = weak.lock(); s && s->link_headers_preload_fast) at(6300, open);
-  // preload-open-shown: keep the preloading window shown off screen (it renders) until opened.
+  // preload-open-shown: simulate Chrome showing the preloading child inside its parent.
   for (int ms = 6400; ms < 9900; ms += 400)
     at(ms, [](std::weak_ptr<State> weak, std::string) {
       auto s = weak.lock(); if (!s || !s->workspace || !s->link_headers_preload_shown) return;
-      if (const auto browser = s->workspace->LiveBrowser(SourceId(s)); browser && !IsWindowVisible(browser->GetHost()->GetWindowHandle()))
-        SetWindowPos(browser->GetHost()->GetWindowHandle(), nullptr, -4000, -4000, 800, 600, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+      const auto browser = s->workspace->LiveBrowser(SourceId(s));
+      if (!browser) return;
+      const auto window = browser->GetHost()->GetWindowHandle();
+      if (IsWindowVisible(window)) return;
+      const auto parent = GetParent(window);
+      RECT page{}, clip{}, overlap{};
+      bool clipped = parent && SetWindowPos(window, nullptr, 24, 64, 800, 600,
+          SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW) && GetWindowRect(window, &page) && GetClientRect(parent, &clip);
+      if (clipped) {
+        MapWindowPoints(parent, nullptr, reinterpret_cast<POINT*>(&clip), 2);
+        clipped = !IntersectRect(&overlap, &page, &clip);
+      }
+      auto details = CefDictionaryValue::Create(); details->SetBool("clipped", clipped);
+      s->Record("preload_show_clipped", details);
     });
   at(10000, [](std::weak_ptr<State> weak, std::string) {
     auto s = weak.lock(); if (!s || !s->workspace || !s->link_headers_preload_open || s->link_headers_preload_fast) return;
@@ -425,7 +515,12 @@ void Preload(std::weak_ptr<State> weak, std::string other) {
       if (auto s = weak.lock(); s && s->link_headers_preload_open) AskAnimations(s, when);
     }, weak, when), ms);
   at(11500, [](std::weak_ptr<State> weak, std::string) { PreloadStep(weak, "expired"); });
-  at(12500, [](std::weak_ptr<State> weak, std::string) { if (auto s = weak.lock()) s->link_headers_done = true; });
+  if (favorite_search) at(11200, [](std::weak_ptr<State> weak, std::string other) {
+    if (auto s = weak.lock(); s && s->workspace && s->session && s->session->preferences) SearchFromFavorite(s, other);
+  });
+  at(favorite_search ? 13600 : 12500, [](std::weak_ptr<State> weak, std::string) {
+    if (auto s = weak.lock()) s->link_headers_done = true;
+  });
 }
 // Print mode: window.print() with a user gesture, then the native windows
 // under the root (class, size) to see what print preview shows.
@@ -509,12 +604,28 @@ std::string NodeWithUrl(const std::shared_ptr<State>& s, const std::string& part
       !n->GetBool("archived") && n->GetString("currentUrl").ToString().find(part) != std::string::npos) return n->GetString("id");
   return "";
 }
+void OpenTabMenu(const std::shared_ptr<State>& s, const std::string& url) {
+  const auto id = NodeWithUrl(s, url);
+  const auto shell = s->browsers.find(s->shell_id);
+  if (id.empty() || shell == s->browsers.end()) return;
+  const auto quoted = CefValue::Create();
+  quoted->SetString(id);
+  const auto frame = shell->second->GetMainFrame();
+  frame->ExecuteJavaScript("(id=>{const row=document.querySelector('[data-node-id=\"'+CSS.escape(id)+'\"] .tree-row');"
+      "if(!row)return;const r=row.getBoundingClientRect();row.dispatchEvent(new MouseEvent('contextmenu',"
+      "{bubbles:true,cancelable:true,button:2,clientX:r.x+12,clientY:r.y+r.height/2}));})(" +
+      CefWriteJSON(quoted, JSON_WRITER_DEFAULT).ToString() + ")", frame->GetURL(), 0);
+}
 void TabMenu(std::weak_ptr<State> weak, std::string base) {
   const auto at = [&](int ms, auto task) { CefPostDelayedTask(TID_UI, base::BindOnce(task, weak, base), ms); };
   at(800, [](std::weak_ptr<State> weak, std::string base) { if (auto s = weak.lock()) for (const char* t : {"/t1", "/t2", "/t3"}) s->workspace->OpenLink(base + t, false); });
   at(4000, [](std::weak_ptr<State> weak, std::string) { TabMenuStep(weak, "opened"); });
-  at(4200, [](std::weak_ptr<State> weak, std::string) { auto s = weak.lock(); std::string e; TabMenuStep(weak, "below_call", s->workspace->ArchiveTodayTabs(NodeWithUrl(s, "/t1"), true, e)); });
-  at(9000, [](std::weak_ptr<State> weak, std::string) { TabMenuStep(weak, "below"); auto s = weak.lock(); std::string e; s->workspace->ArchiveTodayTabs(NodeWithUrl(s, "/t1"), false, e); });
+  at(4100, [](std::weak_ptr<State> weak, std::string) { if (auto s = weak.lock()) OpenTabMenu(s, "/t1"); });
+  at(4600, [](std::weak_ptr<State> weak, std::string) {
+    if (auto s = weak.lock()) TabMenuStep(weak, "below_call", s->menu_popup && s->menu_popup->ProbeChoose(0, "archiveBelow") ? 0 : 409); });
+  at(9000, [](std::weak_ptr<State> weak, std::string) { TabMenuStep(weak, "below"); if (auto s = weak.lock()) OpenTabMenu(s, "/t1"); });
+  at(9500, [](std::weak_ptr<State> weak, std::string) {
+    if (auto s = weak.lock(); s && s->menu_popup) s->menu_popup->ProbeChoose(0, "archiveOthers"); });
   at(11000, [](std::weak_ptr<State> weak, std::string) { TabMenuStep(weak, "others"); auto s = weak.lock(); std::string e;
     TabMenuStep(weak, "copy", s->workspace->CopyTabLink(NodeWithUrl(s, "/t1"), e)); s->workspace->TogglePin(); });
   at(12000, [](std::weak_ptr<State> weak, std::string base) { auto s = weak.lock(); std::string e;
@@ -526,6 +637,10 @@ void TabMenu(std::weak_ptr<State> weak, std::string base) {
   at(15500, [](std::weak_ptr<State> weak, std::string) { auto s = weak.lock(); std::string e; TabMenuStep(weak, "edit");
     TabMenuStep(weak, "space_call", s->workspace->MoveToNewSpace(NodeWithUrl(s, "/source"), e)); });
   at(17000, [](std::weak_ptr<State> weak, std::string) { TabMenuStep(weak, "space"); });
+  at(17200, [](std::weak_ptr<State> weak, std::string base) {
+    // The pinned tab moved to another Space. Leave a page in the current viewport for FinishProbe.
+    if (auto s = weak.lock()) s->workspace->OpenLink(base + "/finish", true);
+  });
   at(17500, [](std::weak_ptr<State> weak, std::string) { if (auto s = weak.lock()) s->link_headers_done = true; });
 }
 // Inspect mode: docked DevTools whose frontend goes away on its own (its

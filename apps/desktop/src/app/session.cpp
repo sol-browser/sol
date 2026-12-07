@@ -6,6 +6,8 @@
 #include "workspace/controller.h"
 #include "windows/command_bar.h"
 #include "windows/auto_pip.h"
+#include "storage/profile_deletion.h"
+#include "include/base/cef_logging.h"
 #include "include/cef_app.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
@@ -62,6 +64,20 @@ std::shared_ptr<State> AppSession::UiOwner(int browser) const {
 }
 void AppSession::PublishTree(const std::shared_ptr<WorkspaceData>& data, const TreeSnapshot& incoming, WorkspaceController* origin) {
   if (data->ready && incoming.revision < data->tree.revision) return;
+  // A deleted profile (here or by Sync) is never loaded again; its folders go
+  // at the next start (storage/profile_deletion.h). Sync may bring one back.
+  if (data == workspace && data->ready && profiles && data->tree.profiles != incoming.profiles) {
+    const auto listed = [](const TreeSnapshot& tree, const std::string& id) {
+      return std::any_of(tree.profiles.begin(), tree.profiles.end(), [&](const auto& p) { return p.id == id; });
+    };
+    std::vector<std::string> removed;
+    for (const auto& p : data->tree.profiles) if (!listed(incoming, p.id)) { profiles->Forget(p.id); removed.push_back(p.id); }
+    for (const auto& p : incoming.profiles) if (!listed(data->tree, p.id)) profiles->Readmit(p.id);
+    if (!removed.empty())
+      CefPostTask(TID_FILE_USER_BLOCKING, base::BindOnce([](std::filesystem::path root, std::vector<std::string> ids) {
+        for (const auto& id : ids) if (!QueueProfileDataRemoval(root, id)) LOG(ERROR) << "Could not record deleted profile " << id;
+      }, data->path.parent_path().parent_path(), std::move(removed)));
+  }
   data->tree = incoming; data->ready = true;
   for (const auto& state : Windows())
     if (state->workspace_data == data && state->workspace && state->workspace.get() != origin) state->workspace->ReceiveSharedTree(data->tree);

@@ -64,25 +64,25 @@ constexpr char kPageScript[] = R"JS((async () => {
   setTimeout(() => say('locked:' + location.href), 700);
 })())JS";
 
-void ProbeAddressHistory(const std::shared_ptr<State>& state, int attempts) {
-  const auto command = state->browsers.find(state->command_id.load());
-  if (state->command_bar && state->command_bar->is_presented() && command != state->browsers.end() && command->second->IsValid()) {
-    const auto frame = command->second->GetMainFrame();
-    if (frame && frame->IsMain() && frame->GetURL().ToString() == kCommandUrl) {
-      frame->ExecuteJavaScript(R"JS((async () => {
-        const input = document.querySelector('[role="combobox"]');
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '100%_done');
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        const rows = () => [...document.querySelectorAll('[data-kind="history"]')];
-        for (let i = 0; i < 80 && !rows().length; ++i) await new Promise(r => setTimeout(r, 50));
-        console.info('RED_COMMAND_INPUT:' + JSON.stringify({ indexedHistory:
-          rows().length === 1 && rows()[0].textContent.includes('100%_done fixture') }));
-        window.cefQuery({ request: JSON.stringify({ method: 'command.close' }), onSuccess: () => {}, onFailure: () => {} });
-      })())JS", frame->GetURL(), 0);
+void ProbeAddressHistory(const std::shared_ptr<State>& state, int attempts, bool typed = false) {
+  const auto bar = state->command_bar;
+  if (bar && bar->is_presented()) {
+    if (!typed) { bar->ProbeType("100%_done"); typed = true; }
+    int matches = 0;
+    bool fixture = false;
+    for (const auto& row : bar->ProbeRows()) if (row.kind == CommandKind::History) {
+      ++matches;
+      fixture |= row.title.find("100%_done fixture") != std::string::npos;
+    }
+    if (matches || attempts == 0) {
+      auto details = CefDictionaryValue::Create();
+      details->SetBool("indexedHistory", matches == 1 && fixture);
+      state->Record("command_input_probe", details);
+      bar->ProbeCancel();
       return;
     }
   }
-  if (attempts > 0) Later(state, 50, [attempts](const std::shared_ptr<State>& s) { ProbeAddressHistory(s, attempts - 1); });
+  if (attempts > 0) Later(state, 50, [attempts, typed](const std::shared_ptr<State>& s) { ProbeAddressHistory(s, attempts - 1, typed); });
   else Fail(state, "address_history_not_presented");
 }
 }  // namespace

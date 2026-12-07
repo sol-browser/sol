@@ -11,14 +11,13 @@ function query(request: object) {
 /** Each opening is revealed once, after its measured content and native viewport
  * agree. ResizeObserver measures layout pixels, never the animated rectangle. */
 export function usePopupPresentation(root: RefObject<HTMLElement | null>, request: number | undefined,
-  ready: boolean, kind: 'panel' | 'command' | 'menu', rows = 0, error = false, bottom = false) {
+  ready: boolean, kind: 'panel' | 'command', rows = 0, error = false, bottom = false) {
   const entry = useRef<{ request?: number; presented: boolean; revealing?: boolean; animation?: Animation }>({ presented: false });
   useLayoutEffect(() => {
     const element = root.current;
     if (!element || request === undefined || !ready) return;
     if (entry.current.request !== request) {
       entry.current.animation?.cancel(); entry.current = { request, presented: false };
-      if (kind === 'menu') element.style.removeProperty('--menu-window-width');
     }
     let disposed = false, sequence = 0, lastGeometry = '';
     let frame = 0, timer = 0;
@@ -30,13 +29,10 @@ export function usePopupPresentation(root: RefObject<HTMLElement | null>, reques
       cancelAnimationFrame(frame); clearTimeout(timer);
       try {
         const raw = await query(kind === 'panel' ? { method: 'panel.resize', request, height } :
-          kind === 'menu' ? { method: 'menu.resize', request, width: element.offsetWidth, height } :
           { method: 'command.resize', request, rows, error });
         if (disposed || mine !== sequence || entry.current.presented) return;
         const viewport = JSON.parse(raw) as { request: number; width: number; height: number };
         if (viewport.request !== request || !Number.isSafeInteger(viewport.width) || !Number.isSafeInteger(viewport.height)) return;
-        if (kind === 'menu' && viewport.width > 0 && viewport.width < element.offsetWidth)
-          element.style.setProperty('--menu-window-width', `${viewport.width}px`);
         // Warm openings already have the correct viewport and reveal directly.
         // Only an actual size change needs the next renderer layout frame.
         const fits = () => Math.abs(innerWidth - viewport.width) <= 1 && Math.abs(innerHeight - viewport.height) <= 1;

@@ -17,6 +17,33 @@ One short line that sums up the release. Optional; the website shows it as the h
 New things first, smaller fixes under "### Fixes". Describe the result for the user, not the code.
 -->
 
+## 0.14.0 — 2026-12-07
+
+The address bar in the sidebar, lighter menus and an engine security update.
+
+- **Address bar in the sidebar:** Settings → Appearance → Address bar now offers
+  a second layout without a top bar.
+- **Lighter menus and command bar:** menus and the command bar work as before,
+  but Sol now draws them itself instead of running each one as a separate web
+  page. Opening a menu takes about 30% less memory.
+- **Less memory in the background:** sites that look for cameras, such as
+  WhatsApp, Discord and Meet, no longer keep Chrome's camera service running
+  for the rest of the session (about 60 MB).
+- **Deleting profiles:** Settings → Profiles now has Delete. You choose where
+  the profile's Spaces and Favorites go; its data is removed the next time Sol
+  starts.
+- **Space shortcuts:** Settings → Keyboard lets you switch Spaces with
+  Alt + 1…9 instead of Ctrl + 1…9.
+- **Engine:** Chromium 158.0.8127.108 with its security fixes.
+
+### Fixes
+
+- The mini player shows the real length of the current track in YouTube
+  Music and seeks within it, appears for SoundCloud too, and shows the site's
+  icon instead of a tiny cover.
+- Automatic picture-in-picture now opens for muted streams too, such as on
+  Twitch.
+
 ## 0.13.0 — 2026-12-01
 
 Downloads in the Library and an engine update.

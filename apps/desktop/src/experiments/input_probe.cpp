@@ -1,10 +1,12 @@
 #include "experiments/input_probe.h"
 #include <windows.h>
 #include "include/base/cef_callback.h"
+#include "include/cef_command_line.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/views/cef_browser_view.h"
 #include "windows/embedded_content.h"
 namespace red {
+void RunNativePopupProbe(const std::shared_ptr<State>& state);
 namespace {
 CefRefPtr<CefDictionaryValue> Describe(HWND handle) {
   auto info = CefDictionaryValue::Create();
@@ -22,7 +24,15 @@ CefRefPtr<CefDictionaryValue> Describe(HWND handle) {
 void ObserveNativeInput(std::shared_ptr<State> state) {
   if (!state->input_probe || !state->window) return;
   auto data = CefDictionaryValue::Create();
-  if (state->embedded) data->SetBool("native_input_area", state->embedded->ActiveOwnsInputArea());
+  const bool native_input_area = state->embedded && state->embedded->ActiveOwnsInputArea();
+  data->SetBool("native_input_area", native_input_area);
+  static bool popup_probe_started = false;
+  if (state->probe && native_input_area && !popup_probe_started &&
+      CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-input") == "native-popup" &&
+      GetForegroundWindow() == state->window->GetWindowHandle()) {
+    popup_probe_started = true;
+    RunNativePopupProbe(state);
+  }
   POINT pointer{}; GetCursorPos(&pointer);
   HWND hit = WindowFromPoint(pointer); DWORD process = 0; GetWindowThreadProcessId(hit, &process);
   // Never inspect other apps: only record handles belonging to this process.

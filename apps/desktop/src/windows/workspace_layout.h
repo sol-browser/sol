@@ -11,13 +11,17 @@ inline int SidebarWidth(int preferred, int window_width) {
       std::clamp(window_width - 400, kSidebarMinWidth, kSidebarMaxWidth));
 }
 // The top bar is our title bar (frameless window): navigation, centered
-// address, window controls. The page always starts below it.
+// address, window controls. The page starts below it, except in the sidebar
+// address layout (Settings > Appearance, docs/address-bar-layout.md): there the
+// sidebar holds navigation and the address, there is no top bar, and the page
+// and sidebar start at the same small inset as the other window edges.
 inline constexpr int kToolbarHeight = 31;
 inline constexpr int kContentInset = 8;
+inline constexpr int WorkspaceTop(bool sidebar_address) { return sidebar_address ? kContentInset : kToolbarHeight; }
 struct WorkspaceArea { int x, y, width, height; };
 inline constexpr int kSidebarPeekInset = 6;
-inline int SidebarPeekTop(bool browser_fullscreen) {
-  return browser_fullscreen ? kSidebarPeekInset : kToolbarHeight;
+inline int SidebarPeekTop(bool browser_fullscreen, bool sidebar_address = false) {
+  return browser_fullscreen || sidebar_address ? kSidebarPeekInset : kToolbarHeight;
 }
 // The Spaces board is as wide as its columns need (library.css: an 84 DIP
 // rail, 24 of row padding, 268-wide columns 16 apart and a 56-wide new-Space
@@ -43,11 +47,11 @@ inline constexpr int kLibraryGlideHandshakeMs = 300;
 // only shifted right, cut off by the window edge (as in Arc): opening Library,
 // changing its section and switching tabs from it never resize a page.
 inline WorkspaceArea WorkspaceContentArea(int width, int height, bool sidebar_visible, int sidebar_width = kSidebarWidth,
-                                          std::string_view library_section = {}, int library_spaces = 0) {
+                                          std::string_view library_section = {}, int library_spaces = 0,
+                                          int top = kToolbarHeight) {
   const int x = WorkspaceRailWidth(width, sidebar_visible, sidebar_width, library_section, library_spaces) + kContentInset;
   const int beside = WorkspaceRailWidth(width, sidebar_visible, sidebar_width, {}) + kContentInset;
-  return {x, kToolbarHeight, std::max(1, width - beside - kContentInset),
-          std::max(1, height - kToolbarHeight - kContentInset)};
+  return {x, top, std::max(1, width - beside - kContentInset), std::max(1, height - top - kContentInset)};
 }
 // The part of the page area inside the window (DIP width).
 inline int VisibleContentWidth(const WorkspaceArea& area, int window_width) {

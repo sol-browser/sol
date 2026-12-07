@@ -40,7 +40,8 @@ def processes():
     data = powershell(
         "Get-CimInstance Win32_Process -Filter \"name='sol.exe'\" | ForEach-Object { $g = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; "
         "if ($g) { [pscustomobject]@{ pid=[int]$_.ProcessId; parent=[int]$_.ParentProcessId; cmd=[string]$_.CommandLine; "
-        "private=[int64]$g.PrivateMemorySize64; ws=[int64]$g.WorkingSet64 } } } | ConvertTo-Json -Depth 2")
+        "private=[int64]$g.PrivateMemorySize64; ws=[int64]$g.WorkingSet64; "
+        "started=$g.StartTime.ToUniversalTime().ToString('o') } } } | ConvertTo-Json -Depth 2")
     rows = json.loads(data or '[]')
     return rows if isinstance(rows, list) else [rows]
 

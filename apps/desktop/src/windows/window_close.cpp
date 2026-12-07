@@ -10,6 +10,7 @@
 #include "windows/extensions_window.h"
 #include "windows/passwords_window.h"
 #include "windows/sidebar_peek.h"
+#include "windows/top_bar_reveal.h"
 #include "windows/sidebar_menu.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
@@ -52,8 +53,8 @@ void WindowClose::Begin() {
   for (const auto& [id, manager] : state->password_windows) manager->Close();
   if (state->sidebar_peek) state->sidebar_peek->SetEnabled(false);
   for (const auto& [id, browser] : state->browsers)
-    if (id != state->shell_id && id != state->command_id && id != state->panel_id && id != state->integration_panel_id && id != state->peek_id &&
-        id != state->menu_id[0] && id != state->menu_id[1] && id != state->menu_id[2] && !state->devtools_targets.contains(id)) pages.push_back(id);
+    if (id != state->shell_id && id != state->panel_id && id != state->integration_panel_id && id != state->peek_id &&
+        !state->devtools_targets.contains(id)) pages.push_back(id);
   if (!sequence_.Begin(std::move(pages), state->shell_id)) return;
   if (!state->workspace->PrepareShutdown([weak = weak_from_this()](bool ok) {
     if (auto self = weak.lock()) self->Prepared(ok);
@@ -86,6 +87,7 @@ void WindowClose::Advance() {
     if (state->panel_popup) state->panel_popup->Shutdown();
     if (state->menu_popup) state->menu_popup->Shutdown();
     if (state->sidebar_peek) state->sidebar_peek->Shutdown();
+    if (state->top_reveal_bar) state->top_reveal_bar->Shutdown();
     state->window->Close();
   }
   else CloseBrowserWithDialogs(state_, browser->second, false);

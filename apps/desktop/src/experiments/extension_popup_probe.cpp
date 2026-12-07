@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "experiments/extension_popup_probe.h"
 #include "include/base/cef_callback.h"
 #include "include/cef_command_line.h"
@@ -23,22 +24,15 @@ void ClickExtension(const std::shared_ptr<State>& state, const char* name) {
   ShowMainMenu(state, kMainMenuAnchor);
   if (!state->menu_popup) return;
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) {
-    if (const auto s = weak.lock(); s && s->menu_popup)
-      s->menu_popup->ProbeRun(0, R"JS(window.cefQuery({request: '{"method":"menu.probe:move:1:1"}', persistent: false, onSuccess() {}, onFailure() {}}))JS");
-  }, std::weak_ptr<State>(state)), 320);
-  const auto mouse = [weak = std::weak_ptr<State>(state)](int level, std::string row, const char* action, int delay) {
-    const auto script = "(() => { const row = " + row + R"JS(;
-      if (!row) return;
-      const bounds = row.getBoundingClientRect();
-      const x = Math.round(bounds.left + bounds.width / 2), y = Math.round(bounds.top + bounds.height / 2);
-      window.cefQuery({ request: JSON.stringify({ method: 'menu.probe:)JS" + action + R"JS(:' + x + ':' + y }),
-        persistent: false, onSuccess() {}, onFailure() {} }); })())JS";
-    CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, int level, std::string script) {
-      if (const auto s = weak.lock(); s && s->menu_popup) s->menu_popup->ProbeRun(level, script);
-    }, weak, level, script), delay);
-  };
-  mouse(0, "document.querySelector('[data-menu-key=extensions]')", "move", 450);
-  mouse(1, "[...document.querySelectorAll('.menu-row')].find(row => row.textContent === '" + std::string(name) + "')", "click", 1150);
+    if (const auto s = weak.lock(); s && s->menu_popup) {
+      const auto rows = s->menu_popup->ProbeRows(0);
+      const auto row = std::ranges::find(rows, std::string_view("extensions"), &MenuPopup::ProbeRow::key);
+      if (row != rows.end()) s->menu_popup->ProbeHover(0, static_cast<int>(row - rows.begin()));
+    }
+  }, std::weak_ptr<State>(state)), 450);
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, std::string name) {
+    if (const auto s = weak.lock(); s && s->menu_popup) s->menu_popup->ProbeChoose(1, name);
+  }, std::weak_ptr<State>(state), std::string(name)), 1150);
 }
 
 void Activate(std::weak_ptr<State> weak, std::string url) {

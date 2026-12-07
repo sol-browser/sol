@@ -279,17 +279,16 @@ html:has(.devtools-window-header), html:has(.devtools-window-header) body { back
   border-radius: 9px; background: oklch(calc(0.935 - var(--theme-dark, 0) * 0.693) calc(0.025 * var(--theme-chroma, 1)) var(--theme-hue, 307));
 }
 .favorites .tree-row { justify-content: center; min-height: 50px; margin: 0; background: oklch(calc(1.0000 + var(--theme-dark, 0) * 0.0000) 0.0000 89.9 / calc(0.220 + var(--theme-dark, 0) * -0.180)); border-color: transparent;
-  box-shadow: inset 0 1px 0 oklch(calc(1.0000 + var(--theme-dark, 0) * 0.0000) 0.0000 89.9 / calc(0.349 + var(--theme-dark, 0) * -0.286)); transform-origin: center; }
+  transform-origin: center; }
 .favorites .tree-row:hover { background: oklch(calc(1.0000 + var(--theme-dark, 0) * 0.0000) 0.0000 89.9 / calc(0.459 + var(--theme-dark, 0) * -0.376)); }
 /* The active outline sits on the tile's own edge (over its 1px border). */
 .favorites .tree-row::before { inset: -1px; border-radius: 8px;
-  background: linear-gradient(145deg, oklch(calc(1.0000 + var(--theme-dark, 0) * 0.0000) 0.0000 89.9 / calc(0.808 + var(--theme-dark, 0) * -0.663)), oklch(calc(1.0000 + var(--theme-dark, 0) * 0.0000) 0.0000 89.9 / calc(0.439 + var(--theme-dark, 0) * -0.360))); box-shadow: inset 0 0 0 1.5px oklch(calc(0.5726 + var(--theme-dark, 0) * 0.0638) min(calc(0.0873 * var(--theme-chroma, 1)), 0.24) calc(var(--theme-hue, 307) + 4.4) / 0.388), inset 0 2px 0 oklch(calc(1.0000 + var(--theme-dark, 0) * 0.0000) 0.0000 89.9 / calc(0.549 + var(--theme-dark, 0) * -0.450)); }
+  background: linear-gradient(145deg, oklch(calc(1.0000 + var(--theme-dark, 0) * 0.0000) 0.0000 89.9 / calc(0.808 + var(--theme-dark, 0) * -0.663)), oklch(calc(1.0000 + var(--theme-dark, 0) * 0.0000) 0.0000 89.9 / calc(0.439 + var(--theme-dark, 0) * -0.360))); box-shadow: inset 0 0 0 1.5px oklch(calc(0.5726 + var(--theme-dark, 0) * 0.0638) min(calc(0.0873 * var(--theme-chroma, 1)), 0.24) calc(var(--theme-hue, 307) + 4.4) / 0.388); }
 /* Active Favorite: the outline takes the icon's color and a soft gradient in
    that color drifts across the tile. The drift moves an oversized layer with a
    transform (compositor only, no repaint); reduced motion keeps it still. */
 .favorites .tree-row[data-tinted="true"]::before {
-  box-shadow: inset 0 0 0 2.5px color-mix(in oklch, var(--favorite-tint) calc(78% - var(--theme-dark, 0) * 8%), transparent),
-    inset 0 2px 0 oklch(1 0 0 / calc(0.549 + var(--theme-dark, 0) * -0.450)); }
+  box-shadow: inset 0 0 0 2.5px color-mix(in oklch, var(--favorite-tint) calc(78% - var(--theme-dark, 0) * 8%), transparent); }
 .favorites .tree-row[data-tinted="true"] { overflow: hidden; isolation: isolate; }
 .favorites .tree-row[data-tinted="true"]::after { content: ''; position: absolute; inset: -60%; z-index: -1; pointer-events: none;
   background: radial-gradient(38% 38% at 32% 34%, color-mix(in oklch, var(--favorite-tint) calc(16% + var(--theme-dark, 0) * 5%), transparent), transparent 70%),
@@ -467,8 +466,27 @@ kbd { margin-left: auto; font-family: inherit; font-size: 10px; color: oklch(cal
 .workspace .chrome-controls { grid-template-columns: auto minmax(0, 1fr) auto; }
 .workspace { --nav-width: 78px; }
 .workspace .toolbar-rail { min-width: calc(var(--sidebar-width) + 2px + var(--nav-width)); }
+/* Sidebar address layout (Zen's single toolbar): no top bar. The page and the
+   sidebar start at the same 8 px inset as the other edges; that inset is the
+   title bar (drag, double-click maximizes), and touching it slides the native
+   window buttons in (CaptionStrip). */
+.workspace[data-sidebar-address="true"] { --toolbar-height: 8px; --sidebar-top: 8px; --page-top: 8px; }
+.window-drag-edge { position: absolute; inset: 0 0 auto 0; height: var(--toolbar-height); -webkit-app-region: drag; }
+/* The sidebar address layout's loading strip: the top bar's line alone (no halo), centred on
+   the window in the gap above the page. */
+.window-loading { position: absolute; left: calc(50% - 60px); width: 120px; height: 2px; pointer-events: none; z-index: 2; }
+.window-loading .address-loading-halo { display: none; }
+.top-reveal { position: absolute; top: 0; right: 0; z-index: 4; display: flex; justify-content: flex-end; align-items: flex-end;
+  overflow: hidden; pointer-events: none; -webkit-app-region: drag; }
+.top-reveal[data-open] { pointer-events: auto; }
+/* The buttons sit at the bar's bottom, so they come down with the page's edge. */
+.top-reveal .window-controls { align-self: flex-end; height: 31px; opacity: var(--reveal, 0); }
+.top-reveal .caption-button { -webkit-app-region: no-drag; height: 31px; }
+.workspace-error { position: absolute; left: 12px; bottom: 12px; z-index: 6; max-width: calc(var(--sidebar-width) - 24px); margin: 0;
+  padding: 6px 9px; border-radius: 8px; font-size: 11.5px; color: oklch(calc(0.5044 + var(--theme-dark, 0) * 0.1879) 0.1337 8.5);
+  background: oklch(calc(0.97 - var(--theme-dark, 0) * 0.72) 0.02 15 / .92); box-shadow: 0 2px 8px #0002; }
 .workspace .toolbar-spacer { flex: 1 1 0; }
-.workspace .toolbar-navigation { flex: 0 0 auto; height: 24px; }
+.workspace .topbar .toolbar-navigation { flex: 0 0 auto; height: 24px; }
 .little-space-actions {
   display: flex; flex: 0 0 auto; align-items: center; border-radius: 6px;
   background: oklch(calc(.989 - var(--theme-dark, 0) * .69) calc(.008 * var(--theme-chroma, 1)) var(--theme-hue, 307));
@@ -537,6 +555,47 @@ kbd { margin-left: auto; font-family: inherit; font-size: 10px; color: oklch(cal
 .address-loading-line { position: absolute; bottom: 0; left: calc(50% - min(48px, 40%)); width: min(96px, 80%); height: 2px;
   border-radius: 3px; background: var(--load-light); transform: scaleX(.48); transform-origin: center; opacity: .4; }
 .address-text { position: relative; z-index: 1; }
+/* The sidebar header of the address layout (SidebarToolbar.tsx): the top
+   bar's buttons in one row, then the address as a field. */
+.sidebar-toolbar { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; margin: -6px 0 4px; padding: 0 2px; }
+/* Docked: the header row sits where the top bar's buttons would be (centred in the
+   first 31 px of the window), and the header uses the page gutter on the right as
+   Favorites do (.sidebar-fixed), so their edges line up. */
+.workspace .sidebar-toolbar { margin-top: -16px; margin-right: -8px; }
+.sidebar-toolbar-row { display: flex; align-items: center; gap: 2px; height: 30px; min-width: 0; }
+/* Empty header space is the window's title bar (docked host; the floating one ignores it). */
+.workspace .sidebar-toolbar-row { -webkit-app-region: drag; }
+.workspace .sidebar-toolbar-row button { -webkit-app-region: no-drag; }
+.sidebar-toolbar-row .brand-mark { margin-right: 2px; }
+.sidebar-toolbar-space { flex: 1 1 0; min-width: 4px; }
+.sidebar-private { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--muted); }
+.sidebar-extensions { display: flex; align-items: center; gap: 1px; min-width: 0; overflow: hidden; margin-right: 2px; }
+.sidebar-toolbar .toolbar-navigation { flex: 0 0 auto; }
+/* The address is a Favorite-like tile: the same side insets (.favorites margin), colour
+   and radius, flat like them (no top highlight, user 2026-12-05). Its gap to the Favorites below is their own 7 px gap
+   (4 px here plus the zone's 3 px padding). */
+.sidebar-address { position: relative; display: flex; align-items: center; height: 34px; min-width: 0; margin: 0 4px; border-radius: 8px;
+  background: oklch(1 0 0 / calc(0.220 + var(--theme-dark, 0) * -0.180));
+  transition: background .14s; }
+.sidebar-address:hover { background: oklch(1 0 0 / calc(0.459 + var(--theme-dark, 0) * -0.376)); }
+.sidebar-address .address-trigger { flex: 1 1 auto; width: auto; max-width: none; height: 100%; min-width: 0; padding: 0 6px 0 11px;
+  border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 12.5px; }
+.sidebar-address .address-trigger:hover { background: transparent; }
+.sidebar-address .address-trigger:focus-visible { outline-offset: -2px; box-shadow: none; }
+.sidebar-address .address-text { text-align: start; }
+.sidebar-address .address-loading-line { left: 11px; width: 72px; }
+.sidebar-address-actions { display: flex; align-items: center; gap: 1px; flex: 0 0 auto; padding-right: 5px; }
+.sidebar-address-actions .icon-button { width: 24px; height: 24px; }
+.sidebar-address-actions .icon { width: 16px; height: 16px; }
+.sidebar-address .address-zoom { position: static; transform: none; margin-right: 2px; }
+/* Translate, Copy Link and site controls stay visible (user review 2026-12-04), with their
+   own hover on the address tile's colour. */
+.sidebar-address-actions .icon-button:hover:enabled { background: color-mix(in oklch, currentColor 12%, transparent); }
+.sidebar-address-actions .icon-button:active:enabled { background: color-mix(in oklch, currentColor 18%, transparent); }
+@container sidebar (max-width: 190px) {
+  .sidebar-extensions { display: none; }
+  .sidebar-toolbar-row .downloads-button, .sidebar-private { display: none; }
+}
 .window-controls { display: flex; align-self: stretch; gap: 0; flex: 0 0 auto; }
 .caption-button { display: inline-flex; justify-content: center; align-items: center; flex: 0 0 46px; width: 46px;
   height: var(--toolbar-height); padding: 0; margin: 0; border-radius: 0; color: oklch(calc(0.3278 + var(--theme-dark, 0) * 0.5586) calc(0.0267 * var(--theme-text-chroma, 0)) calc(var(--theme-hue, 307) + 2.1)); cursor: default; }

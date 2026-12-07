@@ -2,6 +2,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
+#include <string_view>
 #include "app/state.h"
 #include "windows/page_corners.h"
 #include "windows/popup_animation_host.h"
@@ -32,6 +34,8 @@ class EmbeddedContent {
   void ShowPendingColdTab();
   void CancelPendingColdTab();
   bool HasPendingColdTab() const { return presenting_id_ == -1 && cold_cover_; }
+  // A native activation from the departing page must not interrupt a cold switch.
+  bool BlocksPageActivation(int id) const { return cold_cover_ && (presenting_id_ == -1 || id == leaving_id_); }
   // A page is being revealed (input to it is held until its first frame).
   bool Presenting() const { return presenting_id_ != -1 || cold_cover_; }
   void Activate(CefRefPtr<CefBrowser> browser, bool cold = false);
@@ -45,6 +49,23 @@ class EmbeddedContent {
   // window only moves and is clipped to its card; its renderer keeps its size
   // (no relayout per frame) until live resizing ends and the next layout.
   void SetSplitLiveResize(bool live) { split_live_ = live; }
+  // Live divider drags (sidebar, docked DevTools): |done| runs once the active
+  // page has produced a frame at its current size, or after |timeout_ms|. The
+  // drag's next step waits for it, so the divider and the website move
+  // together at the rate the site can render, as Chrome's own resize waits for
+  // the renderer's frame (docs/sidebar-resize-and-titles.md).
+  // SOL_LIVE_RESIZE_PACE=0 runs |done| at once (comparison runs).
+  void AfterPageFrame(std::function<void()> done, int timeout_ms = 100);
+  // Evaluates |expression| in |page| (awaiting a returned promise) and runs |done| once on its
+  // reply or after |timeout_ms|, whichever comes first.
+  // |done| gets the DevTools reply (JSON), empty on timeout or failure.
+  void EvaluateThen(CefRefPtr<CefBrowser> page, const std::string& expression, bool gesture, int timeout_ms,
+                    std::function<void(std::string_view)> done);
+  // Automatic PiP (auto_pip.cpp): while held, a page that would be hidden is parked off
+  // screen instead, so Chromium does not pause its muted video before it enters PiP.
+  void HoldForPip(int id) { pip_holds_.insert(id); }
+  bool HasPipHold(int id) const { return pip_holds_.contains(id); }
+  void ReleasePipHold(int id);
   bool SplitLiveResize() const { return split_live_; }
   bool IsSplitPage(int id) const { return split_enabled_ && id != -1 && SplitSlot(id) != -1; }
   int SplitSlot(int id) const;
@@ -140,6 +161,9 @@ class EmbeddedContent {
   // The F11 sidebar while it is a child of the root (pages stack below it), else null.
   HWND InlineSidebar() const;
   void ObservePresentation(CefRefPtr<CefBrowser> browser);
+  // A reply for AfterPageFrame's query (or its timeout): runs its callback once.
+  bool OnPageFrameResult(int browser, int message, std::string_view reply = {});
+  std::map<std::pair<int, int>, std::function<void(std::string_view)>> frame_waits_;  // (browser, DevTools message) -> done
   // Cold page: the outgoing page goes at once and the page area shows what an
   // empty space shows (the UI's .web-slot on the window material) until the new
   // page has painted parked outside the window.
@@ -248,6 +272,9 @@ class EmbeddedContent {
   int notification_page_ = -1;
   // Panes of a split being left: kept in place until the next page has painted.
   std::set<int> split_leaving_;
+  std::set<int> pip_holds_;
+  int leaving_id_ = -1;  // The page Activate switched away from (automatic PiP).
+  void HidePage(int id, HWND handle);
   std::set<int> held_animations_;  // ReleaseAnimationsWhenShown: released when the page is placed.
   void ReleaseShownAnimations(int id);
   bool parked_ = false;  // The page being shown paints outside the window first.

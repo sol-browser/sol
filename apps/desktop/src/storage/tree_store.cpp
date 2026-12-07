@@ -665,6 +665,38 @@ TreeResult TreeStore::Apply(const TreeCommand& command, const TreeSnapshot* wind
     const auto profile = std::find_if(tree.profiles.begin(),tree.profiles.end(),[&](const auto& p) { return p.id == command.id; });
     if (profile == tree.profiles.end() || !SafeText(command.title,40)) return rollback(400,"Invalid profile");
     profile->name = command.title;
+  } else if (command.action == TreeAction::DeleteProfile) {
+    // Its Spaces and Favorites move to |command.profile|. Favorites beyond that
+    // profile's 12 become Pinned tabs of its first Space (any first Space when it
+    // has none), and leave their split views.
+    const auto known = [&](const std::string& id) { return std::any_of(tree.profiles.begin(),tree.profiles.end(),[&](const auto& p) { return p.id == id; }); };
+    if (command.id == "default" || command.id == command.profile || !known(command.id) || !known(command.profile))
+      return rollback(400,"Choose another profile for this profile's Spaces");
+    std::set<std::string> moved;
+    // As SetSpaceProfile: a reassigned Space opens without a remembered page.
+    for (auto& space : tree.spaces) if (space.profile == command.id) {
+      space.profile = command.profile; space.active_id.clear();
+      if (tree.active_space == space.id) tree.active_id.clear();
+    }
+    int favorites = static_cast<int>(std::count_if(tree.nodes.begin(),tree.nodes.end(),[&](const auto& n) { return n.favorite && n.profile == command.profile; }));
+    std::vector<TreeNode*> leaving;
+    for (auto& n : tree.nodes) if (n.profile == command.id) leaving.push_back(&n);
+    std::sort(leaving.begin(),leaving.end(),[](auto a, auto b) { return a->position < b->position; });
+    const auto destination = std::find_if(tree.spaces.begin(),tree.spaces.end(),[&](const auto& s) { return s.profile == command.profile; });
+    const auto& overflow_space = destination != tree.spaces.end() ? destination->id : tree.spaces.front().id;
+    std::set<std::string> demoted;
+    for (auto* n : leaving) {
+      n->profile = command.profile; moved.insert(n->id);
+      if (!n->favorite) continue;
+      if (favorites < 12) { ++favorites; continue; }
+      n->favorite = false; n->space = overflow_space; demoted.insert(n->id);
+    }
+    std::erase_if(tree.splits,[&](const auto& split) {
+      return std::any_of(split.pages.begin(),split.pages.end(),[&](const auto& page) { return demoted.contains(page); }); });
+    for (auto& space : tree.spaces) if (moved.contains(space.active_id)) space.active_id.clear();
+    if (moved.contains(tree.active_id)) tree.active_id.clear();
+    std::erase_if(tree.profiles,[&](const auto& p) { return p.id == command.id; });
+    Normalize(tree,"");
   } else if (command.action == TreeAction::SetSpaceProfile) {
     auto* space = FindSpace(tree,command.id);
     if (!space || std::none_of(tree.profiles.begin(),tree.profiles.end(),[&](const auto& p) { return p.id == command.profile; })) return rollback(400,"Unknown profile or space");
@@ -1141,6 +1173,16 @@ TreeResult TreeStore::Save(TreeResult result, const TreeSnapshot& before, TreeAp
       put.Text(10,EncodePalette(s.theme_palette)); put.Text(11,s.profile);
       if (sqlite3_step(put.value) != SQLITE_DONE) return rollback(500, "Space write failed");
       sqlite3_reset(put.value);
+    }
+  }
+  // Deleted profiles (DeleteProfile, or a deletion received by Sync): Valid()
+  // already proved that no Space or entry still names them.
+  if (tree.profiles != before.profiles) {
+    Statement drop(db_, "DELETE FROM browsing_profiles WHERE id=?");
+    if (!drop.value) return rollback(500, "Cannot prepare profile removal");
+    for (const auto& old : before.profiles) {
+      if (old.id == "default" || std::any_of(tree.profiles.begin(), tree.profiles.end(), [&](const auto& p) { return p.id == old.id; })) continue;
+      drop.Text(1, old.id); if (sqlite3_step(drop.value) != SQLITE_DONE) return rollback(500, "Profile delete failed"); sqlite3_reset(drop.value);
     }
   }
   Statement state(db_, "UPDATE state SET revision=revision+?,active_id=NULLIF(?,''),active_space=? WHERE singleton=1");

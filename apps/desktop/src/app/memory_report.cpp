@@ -27,11 +27,9 @@ std::string SiteOf(const std::string& url) {
 
 std::string RoleOf(const std::shared_ptr<State>& s, int id, const std::map<int, CefRefPtr<CefDictionaryValue>>& tabs) {
   if (id == s->shell_id) return "sol:sidebar-and-shell";
-  if (id == s->command_id) return "sol:command-bar";
   if (id == s->panel_id) return "sol:panel";
   if (id == s->integration_panel_id) return "sol:integration-card";
   if (id == s->peek_id) return "sol:floating-sidebar";
-  for (int level = 0; level < 3; ++level) if (id == s->menu_id[level]) return "sol:menu-" + std::to_string(level + 1);
   if (id == s->settings_id) return "sol:settings";
   if (id == s->welcome_id) return "sol:welcome";
   if (id == s->boost_id) return "sol:boost-editor";

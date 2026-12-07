@@ -19,25 +19,47 @@
 #include "navigation/shortcuts.h"
 #include "translation/page_translator.h"
 #include <windows.h>
+#include <oleacc.h>
 #include "app/session.h"
+#include "interface_strings.h"
 #include "workspace/controller.h"
 #include "include/views/cef_display.h"
 namespace red {
 namespace {
-// Finds the row and reports its centre; native input then moves to it (and clicks), as a person would.
-std::string Row(const std::string& key, const char* action) {
-  return std::string("(() => { const row = document.querySelector('[data-menu-key=\"") + key + "\"]');"
-         " const r = row ? row.getBoundingClientRect() : { left: -1, top: -1, width: 0, height: 0 };"
-         " window.cefQuery({ request: JSON.stringify({ method: 'menu.probe:" + action + ":' + Math.round(r.left + r.width / 2) + ':' + Math.round(r.top + r.height / 2) }),"
-         " persistent: false, onSuccess() {}, onFailure() {} }); })()";
+void HoverKey(MenuPopup& menu, int level, std::string_view key) {
+  const auto rows = menu.ProbeRows(level);
+  const auto row = std::ranges::find(rows, key, &MenuPopup::ProbeRow::key);
+  if (row != rows.end()) menu.ProbeHover(level, static_cast<int>(row - rows.begin()));
 }
-// Geometry acceptance uses the real frontend's click handler for warm
-// levels, independent of CDP's cached hover state in a moved native widget.
-std::string ActivateRow(const char* label) {
-  return std::string("[...document.querySelectorAll('.menu-row')].find(e=>e.textContent.startsWith('")+label+"'))?.click()";
-}
-std::string ActivateKey(const std::string& key) {
-  return "document.querySelector('[data-menu-key=\"" + key + "\"]')?.click()";
+void CheckMenuKeyboard(const std::shared_ptr<State>& state) {
+  auto& menu = *state->menu_popup;
+  const auto rows = menu.ProbeRows(0);
+  Microsoft::WRL::ComPtr<IAccessible> accessible;
+  LONG count = 0;
+  const bool exposed = SUCCEEDED(AccessibleObjectFromWindow(GetForegroundWindow(), static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&accessible))) &&
+      accessible && SUCCEEDED(accessible->get_accChildCount(&count)) && count == static_cast<LONG>(rows.size()) && count > 0;
+  const auto checks = [&](int key, int direction) {
+    menu.ProbeKey(0, key);
+    if (!exposed) return false;
+    int expected = direction > 0 ? 0 : count - 1;
+    while (expected >= 0 && expected < count && (!rows[expected].enabled || rows[expected].separator)) expected += direction;
+    VARIANT focused{};
+    if (expected < 0 || expected >= count || FAILED(accessible->get_accFocus(&focused)) ||
+        focused.vt != VT_I4 || focused.lVal != expected + 1) return false;
+    VARIANT role{};
+    BSTR name = nullptr;
+    const bool matched = SUCCEEDED(accessible->get_accRole(focused, &role)) && role.vt == VT_I4 && role.lVal == ROLE_SYSTEM_MENUITEM &&
+        SUCCEEDED(accessible->get_accName(focused, &name)) && name && CefString(name, SysStringLen(name)).ToString() == rows[expected].label;
+    SysFreeString(name);
+    return matched;
+  };
+  auto result = CefDictionaryValue::Create();
+  result->SetBool("exposed", exposed);
+  result->SetBool("home", checks(VK_HOME, 1));
+  result->SetBool("up_wrap", checks(VK_UP, -1));
+  result->SetBool("down_wrap", checks(VK_DOWN, 1));
+  result->SetBool("end", checks(VK_END, -1));
+  state->Record("menu_probe_keyboard", result);
 }
 void Later(const std::shared_ptr<State>& state, int delay_ms, void (*step)(const std::shared_ptr<State>&)) {
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, void (*step)(const std::shared_ptr<State>&)) {
@@ -171,11 +193,17 @@ void WatchUpdate(const std::shared_ptr<State>& state, int polls, int phase, int 
   }, std::weak_ptr<State>(state), polls + 1, now, status.percent, restarted), 250);
 }
 }  // namespace
+void RunMenuMotionProbe(const std::shared_ptr<State>& state);
 void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url) {
   if (!state->menu_probe || state->menu_probe_started || !url.starts_with("http")) return;
   state->menu_probe_started = true;
   const auto mode = CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-menu").ToString();
   if (mode == "translate-offer") return;  // The trusted shell drives the offer scenario.
+  if (mode == "motion" || mode == "command-motion") {
+    if (!state->menu_popup) state->menu_popup = std::make_shared<MenuPopup>(state);
+    RunMenuMotionProbe(state);
+    return;
+  }
   if (mode == "library") {
     state->menu_popup = std::make_shared<MenuPopup>(state);  // Later() requires the probe owner.
     Later(state, 1200, [](const std::shared_ptr<State>& s) {
@@ -408,8 +436,8 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
     CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) {
       if (const auto owner = weak.lock()) ShowMainMenu(owner, kMainMenuAnchor);
     }, std::weak_ptr<State>(state)), 1200);
-    Later(state, 2200, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeRun(0, ActivateKey("passwords")); });
-    Later(state, 3200, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeRun(1, ActivateKey("pagePasswords")); });
+    Later(state, 2200, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeChoose(0, "passwords"); });
+    Later(state, 3200, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeChoose(1, "pagePasswords"); });
     Later(state, 8000, [](const std::shared_ptr<State>& s) {
       auto data = CefDictionaryValue::Create(); std::string url;
       for (const auto& [profile, window] : s->password_windows)
@@ -551,11 +579,11 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
       if (const auto owner = weak.lock()) ShowMainMenu(owner, kMainMenuAnchor);
     }, std::weak_ptr<State>(state)), 1200);
     Later(state, 3500, [](const std::shared_ptr<State>& s) {
-      s->menu_popup->ProbeRun(0, R"JS(
-        const row = document.querySelector('[data-menu-key="settings"]');
-        if (row?.querySelector('.menu-label')?.textContent ===
-            (document.documentElement.lang === 'uk' ? 'Налаштування' : 'Settings')) row.click()
-      )JS");
+      const auto locale = s->session->interface_locale;
+      const auto settings = InterfaceText(locale, InterfaceMessage::SettingsTitle);
+      const auto rows = s->menu_popup->ProbeRows(0);
+      const auto row = std::ranges::find(rows, std::string_view("settings"), &MenuPopup::ProbeRow::key);
+      if (row != rows.end() && row->label == settings) s->menu_popup->ProbeChoose(0, "settings");
     });
     Later(state, 5300, [](const std::shared_ptr<State>& s) {
       const auto window = s->settings_window ? s->settings_window->window() : nullptr;
@@ -674,25 +702,15 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
       menu.Add("Last","copy",[] {});
       s->menu_popup->Open(menu,CefPoint(work.x+(corner%2 ? work.width-1 : 1),work.y+(corner/2 ? work.height-1 : 1)),"edge:"+std::to_string(corner));
       Later(s,900,[](const std::shared_ptr<State>& s) {
-        s->menu_popup->ProbeRun(0, R"JS((() => {
-          const menu = document.querySelector('.menu');
-          const row = menu?.querySelector('[data-menu-key="wideRow"]');
-          const label = row?.querySelector('.menu-label');
-          const shortcut = row?.querySelector('.menu-shortcut');
-          const inside = (element, container) => {
-            const a = element.getBoundingClientRect(), b = container.getBoundingClientRect();
-            return a.width > 0 && a.left >= b.left - 1 && a.right <= b.right + 1;
-          };
-          const fits = menu && row && label && shortcut && menu.getBoundingClientRect().right <= innerWidth + 1 &&
-            inside(row, menu) && inside(label, row) && inside(shortcut, row) && shortcut.scrollWidth <= shortcut.clientWidth + 1 &&
-            label.scrollWidth > label.clientWidth && getComputedStyle(label).textOverflow === 'ellipsis';
-          window.cefQuery({ request: JSON.stringify({ method: fits ? 'menu.probe:long-row-fits' : 'menu.probe:long-row-overflows' }),
-            persistent: false, onSuccess() {}, onFailure() {} });
-        })())JS");
+        const auto rows = s->menu_popup->ProbeRows(0);
+        const auto row = std::ranges::find(rows, std::string_view("wideRow"), &MenuPopup::ProbeRow::key);
+        auto evidence = CefDictionaryValue::Create();
+        evidence->SetBool("fits", row != rows.end() && row->ellipsized && row->shortcut_fits);
+        s->Record("menu_probe_long_row", evidence);
       });
-      Later(s,1300,[](const std::shared_ptr<State>& s) {s->menu_popup->ProbeRun(0,ActivateRow("Branch"));});
-      Later(s,2200,[](const std::shared_ptr<State>& s) {s->menu_popup->ProbeRun(1,ActivateRow("Nested"));});
-      Later(s,3000,[](const std::shared_ptr<State>& s) {s->menu_popup->ProbeRun(2,ActivateRow("Pick"));});
+      Later(s,1300,[](const std::shared_ptr<State>& s) {s->menu_popup->ProbeChoose(0, "Branch");});
+      Later(s,2200,[](const std::shared_ptr<State>& s) {s->menu_popup->ProbeChoose(1, "Nested");});
+      Later(s,3000,[](const std::shared_ptr<State>& s) {s->menu_popup->ProbeChoose(2, "Pick");});
     },std::weak_ptr<State>(state),i),1200+i*4000);
     Later(state,17500,[](const std::shared_ptr<State>& s) {
       auto d=CefDictionaryValue::Create();d->SetBool("closed",!s->menu_popup->is_open());s->Record("menu_probe_result",d);s->menu_done=true;
@@ -724,12 +742,12 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
       };
       right_click(state);
       Later(state, 1500, [](const std::shared_ptr<State>& s) {
-        s->menu_popup->ProbeRun(0, ActivateKey(std::to_string(kTranslatePageMenu)));
+        s->menu_popup->ProbeChoose(0, std::to_string(kTranslatePageMenu));
       });
       // Then "Show original" from the same menu must put the German text back.
       Later(state, 14000, [](const std::shared_ptr<State>& s) { if (s->content) right_click(s); });
       Later(state, 15500, [](const std::shared_ptr<State>& s) {
-        s->menu_popup->ProbeRun(0, ActivateKey(std::to_string(kShowOriginalMenu)));
+        s->menu_popup->ProbeChoose(0, std::to_string(kShowOriginalMenu));
       });
       Later(state, 20000, [](const std::shared_ptr<State>& s) {
         auto data = CefDictionaryValue::Create(); data->SetBool("closed", !s->menu_popup->is_open());
@@ -749,7 +767,7 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
         input->SetString("button", "right"); input->SetInt("clickCount", 1);
         state->content->GetHost()->ExecuteDevToolsMethod(0, "Input.dispatchMouseEvent", input);
       }
-      Later(state, 1500, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeRun(0, Row(std::to_string(cef_id_for_command_id_name("IDC_RELOAD")), "click")); });
+      Later(state, 1500, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeChoose(0, std::to_string(cef_id_for_command_id_name("IDC_RELOAD"))); });
       Later(state, 4000, [](const std::shared_ptr<State>& s) {
         auto data = CefDictionaryValue::Create(); data->SetBool("closed", !s->menu_popup->is_open());
         data->SetInt("loads_before", s->menu_loads); data->SetInt("loads_after", s->content_loads);
@@ -947,7 +965,7 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
     CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) {
       const auto state = weak.lock(); if (!state) return;
       ShowCopyMenu(state, kMainMenuAnchor);
-      Later(state, 1500, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeRun(0, ActivateKey("superCopy")); });
+      Later(state, 1500, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeChoose(0, "superCopy"); });
       Later(state, 3000, [](const std::shared_ptr<State>& s) {
         auto data = CefDictionaryValue::Create(); data->SetString("clipboard", ClipboardText()); s->Record("copy_menu_probe", data);
         auto done = CefDictionaryValue::Create(); done->SetBool("closed", !s->menu_popup->is_open());
@@ -989,7 +1007,7 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
       const auto state = weak.lock(); if (!state) return;
       ShowMainMenu(state, kMainMenuAnchor);
       // The menu's own click handler, as the edge probe uses: a native mouse click can miss when someone moves the pointer.
-      Later(state, 1500, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeRun(0, ActivateKey("checkUpdates")); });
+      Later(state, 1500, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeChoose(0, "checkUpdates"); });
       Later(state, 2500, [](const std::shared_ptr<State>& s) { WatchUpdate(s, 0, -1, -1, false); });
     }, std::weak_ptr<State>(state)), 1200);
     return;
@@ -997,8 +1015,9 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) {
     const auto state = weak.lock(); if (!state) return;
     ShowMainMenu(state, kMainMenuAnchor);
-    Later(state, 1500, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeRun(0, Row("tabs", "move")); });
-    Later(state, 3000, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeRun(1, Row("nextTab", "click")); });
+    Later(state, 650, CheckMenuKeyboard);
+    Later(state, 1500, [](const std::shared_ptr<State>& s) { HoverKey(*s->menu_popup, 0, "tabs"); });
+    Later(state, 3000, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeChoose(1, "nextTab"); });
     Later(state, 4500, [](const std::shared_ptr<State>& s) {
       auto data = CefDictionaryValue::Create(); data->SetBool("closed", !s->menu_popup->is_open());
       s->Record("menu_probe_result", data); s->menu_done = true;

@@ -37,6 +37,8 @@ constexpr bool ResolveDark(ThemeMode mode, bool system_dark) {
   return mode == ThemeMode::Dark || (mode == ThemeMode::System && system_dark);
 }
 struct Rgb { uint8_t r = 0, g = 0, b = 0; };
+// CSS-style OKLCH with hue in degrees, mapped into the sRGB gamut.
+Rgb OklchToSrgb(double lightness, double chroma, double hue);
 // Legacy uses three stops; v2 uses a continuous normalized color field shared
 // by CSS textures, DComp and GDI. Coordinates are relative to the whole chrome.
 std::array<Rgb, 3> PaletteBackgroundStops(const Theme& theme, bool dark);

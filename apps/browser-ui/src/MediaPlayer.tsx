@@ -14,7 +14,7 @@ const clock = (seconds: number) => {
 /** Arc/Zen-style player floating over the bottom of the tab list for the tab
  *  that played sound last while it is not on screen. A slim bar by default;
  *  hovering grows it upward with title, artist, progress and dismiss.
- *  Previous/next and artwork come from the page's Media Session (engine
+ *  Previous/next come from the page's Media Session (engine
  *  patch 09) and show only when the page handles them. Native
  *  code polls the page once a second; the position advances locally. */
 /** Several players stack (newest in front, the others peeking above it) and
@@ -95,7 +95,8 @@ function MediaPlayer({ media, node, depth, command }: { media: MediaInfo; node?:
     </div></div>
     <div className="media-bar">
       <button type="button" className="media-site" aria-label={t('media.goto')} data-tip={t('media.goto')} onClick={() => control('open')}>
-        {media.artwork ? <img className="media-artwork" src={media.artwork} alt="" draggable={false} /> : node ? <SiteMark node={node} /> : <Music2 size={14} />}
+        {/* The site's icon, not the session artwork: at this size the cover was unreadable (user, 2026-12-07). */}
+        {node ? <SiteMark node={node} /> : <Music2 size={14} />}
         {media.playing && <Music2 className="media-note" size={8} aria-hidden="true" />}
       </button>
       <div className="media-transport">

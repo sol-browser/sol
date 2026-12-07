@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "app/theme.h"
+#include "windows/workspace_layout.h"
 #include "include/cef_browser.h"
 #include "include/cef_registration.h"
 #include "include/cef_request_context.h"
@@ -47,6 +48,7 @@ class BoostWindow;
 class UpdateWindow;
 class CaptureWindow;
 class SidebarPeek;
+class TopBarReveal;
 class DevToolsDock;
 struct State {
   std::shared_ptr<AppSession> session;
@@ -112,13 +114,14 @@ struct State {
   std::string initial_url;
   std::vector<std::string> external_urls;  // Validated OS launch arguments, never logged.
   std::atomic<int> shell_id{-1};
-  std::atomic<int> command_id{-1};
   std::shared_ptr<CommandBar> command_bar;
   std::atomic<int> panel_id{-1};
   std::atomic<int> integration_panel_id{-1};
   std::shared_ptr<PanelPopup> panel_popup;  // Archive/Downloads popover.
   std::shared_ptr<ExtensionPopup> extension_popup;
   std::shared_ptr<SidebarPeek> sidebar_peek;  // Floating sidebar while the docked one is hidden.
+  // The title bar that opens above the page at the top edge in the sidebar address layout.
+  std::shared_ptr<TopBarReveal> top_reveal_bar;
   std::shared_ptr<ExtensionsWindow> extensions_window;  // chrome://extensions, on demand.
   std::map<std::string, std::shared_ptr<PasswordsWindow>> password_windows;
   std::atomic<int> settings_id{-1};
@@ -129,7 +132,6 @@ struct State {
   std::atomic<bool> probe_ctrl_held{false};  // Probes: Ctrl counts as held (the switcher test has no keyboard).
   std::atomic<int> update_id{-1};
   std::atomic<int> capture_id{-1};
-  std::atomic<int> menu_id[3] = {-1, -1, -1};  // Menu levels (windows/menu_popup.cpp); read on the IO thread too.
   std::shared_ptr<MenuPopup> menu_popup;
   std::shared_ptr<BoostWindow> boost_window;  // Boost editor, on demand.
   std::shared_ptr<UpdateWindow> update_window;  // Check for Updates, on demand.
@@ -147,6 +149,17 @@ struct State {
   bool workspace_mode = false;
   std::string spotify_probe_slot;  // Launcher-owned loopback mount for the signed ECS experiment.
   bool sidebar_visible = true;
+  // Sidebar address layout (Settings > Appearance > Address bar): no top bar,
+  // the page and sidebar start at the top inset (WorkspaceController::ApplyToolbarLayout).
+  bool sidebar_address = false;
+  // How far the revealed title bar pushes the page down (0..kToolbarHeight -
+  // kContentInset DIP) while the pointer is at the top edge (TopBarReveal).
+  int top_reveal = 0;
+  // The page's top: below the top bar, or below the top inset plus the revealed bar.
+  // The docked sidebar's address field (root client DIP), reported by the shell in that
+  // layout: the command bar opens over it (Ctrl+L, a click), as Zen's address bar does.
+  std::optional<CefRect> address_anchor;
+  int PageTop() const { return WorkspaceTop(sidebar_address) + (sidebar_address ? top_reveal : 0); }
   bool library_open = false;
   std::string library_section = "archive";
   std::string_view VisibleLibrarySection() const { return library_open ? std::string_view(library_section) : std::string_view{}; }

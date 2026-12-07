@@ -8,7 +8,10 @@ import { WorkspaceSidebar } from './WorkspaceSidebar';
 import { Library } from './Library';
 import { Peek } from './Peek';
 import { SidebarResizer } from './SidebarResizer';
+import { AddressButton } from './AddressButton';
 import { AddressLoading } from './AddressLoading';
+import { NavigationButtons } from './NavigationButtons';
+import { usesSidebarAddress } from './sidebar-presentation';
 import { DevToolsDock } from './DevToolsDock';
 import { DevToolsWindowHeader } from './DevToolsWindowHeader';
 import { DeviceToolbar } from './DeviceToolbar';
@@ -25,7 +28,6 @@ import { downloadsProbe } from './downloads-probe';
 import { installPerfProbe } from './perf-probe';
 import type { ShortcutAction } from '../../../packages/browser-contracts/src';
 import './style.css';
-import { CommandBar } from './CommandBar';
 import { applyTheme } from './theme-apply';
 import { EmptyStart } from './EmptyStart';
 import { Welcome } from './Welcome';
@@ -39,8 +41,6 @@ import { VenetianMask } from 'lucide-react';
 import { BoostEditor } from './BoostEditor';
 import { UpdateWindow } from './UpdateWindow';
 import { CaptureOverlay } from './CaptureOverlay';
-import { Menu } from './Menu';
-import { internalPage, internalPageTitle } from './internal-pages';
 import { LittleWindowSpaceButton } from './LittleWindowSpaceButton';
 // After every component stylesheet: popovers and menus share the Orbit look.
 import './popup.css';
@@ -72,7 +72,6 @@ function Shell() {
   const [dismissedNotice, setDismissedNotice] = useState(0);
   const [copiedUrl, setCopiedUrl] = useState('');
   const [copyingLink, setCopyingLink] = useState(false);
-  const [spinning, setSpinning] = useState(false);
   const probeStarted = useRef(false);
   const apply = useCallback((next: Snapshot) => {
     if (latest.current && next.revision < latest.current.revision) return;
@@ -192,6 +191,7 @@ function Shell() {
   const translationTarget = offer ? new Intl.DisplayNames(locale, { type: 'language' }).of(offer.to.replace('_', '-')) ?? offer.to : '';
   const ready = workspace ? snapshot.ready && !snapshot.windowClosing : connected;
   const library = workspace && snapshot.libraryOpen === true;
+  const sidebarAddress = workspace && usesSidebarAddress(snapshot);
   // Library open, close and section changes glide the native page edge
   // (WorkspaceController::BeginRail). The snapshot's libraryGlide is that glide;
   // the page card plays it as a compositor transform (it keeps moving while the
@@ -220,18 +220,55 @@ function Shell() {
       () => {});
     animation.finished.then(() => setSettledGlide(id), () => {});
   }, [glide]);
+  // Sidebar address layout: where the docked sidebar's address field is, so Ctrl+L
+  // opens the command bar over it (native CommandBar). Passive; sent when it moves.
+  const anchorSent = useRef('');
+  useLayoutEffect(() => {
+    if (!workspace) return;
+    const report = () => {
+      const field = sidebarAddress && !library && snapshot.sidebarVisible !== false
+        ? document.querySelector<HTMLElement>('#browser-sidebar .sidebar-address') : null;
+      const r = field?.getBoundingClientRect();
+      const anchor = r && r.width > 0 ? { x: Math.max(0, Math.round(r.x)), y: Math.max(0, Math.round(r.y)),
+        width: Math.round(r.width), height: Math.min(80, Math.round(r.height)) } : { x: 0, y: 0, width: 0, height: 0 };
+      const key = JSON.stringify(anchor);
+      if (key === anchorSent.current) return;
+      anchorSent.current = key;
+      void request({ method: 'workspace.addressAnchor', ...anchor }).catch(() => { anchorSent.current = ''; });
+    };
+    report();
+    const field = document.querySelector('#browser-sidebar .sidebar-address');
+    const observer = new ResizeObserver(report);
+    if (field) observer.observe(field);
+    window.addEventListener('resize', report);
+    return () => { observer.disconnect(); window.removeEventListener('resize', report); };
+  }, [workspace, sidebarAddress, library, snapshot?.sidebarVisible, snapshot?.sidebarWidth, snapshot?.privateWindow]);
   const globe = useRef<HTMLButtonElement>(null);
   const offerId = ready && offer?.automatic ? offer.id : undefined;
   useEffect(() => {
-    const button = globe.current;
+    // Without a top bar the docked sidebar's translate button is the anchor (the
+    // floating sidebar shows its own when it opens).
+    const button = sidebarAddress
+      ? document.querySelector<HTMLElement>('#browser-sidebar[data-hidden="false"] [data-action="translation"]') : globe.current;
     if (!offerId || !button?.getClientRects().length) return;
     void request({ method: 'panel.open', kind: 'translation', offerId, ...panelAnchor(button) }).catch(() => {});
   }, [offerId]);
   const notice = workspace && snapshot.notice && snapshot.noticeId !== dismissedNotice ? snapshot.notice : '';
+  // Windows caption appearance; actions retain the native close coordinator.
+  const windowControls = workspace && <span className="window-controls">
+    <button className="caption-button" type="button" aria-label={t('toolbar.minimize')} onClick={() => void send({ method: 'window.control', action: 'minimize' })}><WindowCaptionIcon name="minimize" /></button>
+    <button className="caption-button" type="button" aria-label={snapshot.windowMaximized ? t('toolbar.restore') : t('toolbar.maximize')}
+      onClick={() => void send({ method: 'window.control', action: 'toggleMaximize' })}><WindowCaptionIcon name={snapshot.windowMaximized ? 'restore' : 'maximize'} /></button>
+    <button className="caption-button window-close" type="button" aria-label={t('toolbar.close')} onClick={() => void send({ method: 'window.control', action: 'close' })}><WindowCaptionIcon name="close" /></button>
+  </span>;
+  // Sidebar address layout: the page's top. Above 8 the title bar is opening (TopBarReveal).
+  const pageTop = sidebarAddress ? snapshot.contentBounds?.y ?? 8 : 0;
+  const reveal = sidebarAddress ? Math.min(1, Math.max(0, (pageTop - 8) / 23)) : 0;
   const toolbarNotice = notice || (little ? error : '');
   const status = error || snapshot?.error || (workspace ? snapshot.ready ? busy ? t('toolbar.saving') : snapshot.isLoading ? t('toolbar.loading') : t('toolbar.saved') : t('toolbar.workspaceLoading') : connected ? t('toolbar.connected') : t('toolbar.connecting'));
-  return <main className={workspace ? 'workspace' : 'legacy'} style={{ '--sidebar-size': `${library ? Math.max(0, (snapshot.contentBounds?.x ?? 8) - 8) : snapshot?.sidebarWidth ?? 256}px`,
+  return <main className={workspace ? 'workspace' : 'legacy'} data-sidebar-address={sidebarAddress || undefined} style={{ '--sidebar-size': `${library ? Math.max(0, (snapshot.contentBounds?.x ?? 8) - 8) : snapshot?.sidebarWidth ?? 256}px`,
     '--page-width': `${snapshot?.contentBounds?.width ?? 0}px`,
+    ...(sidebarAddress ? { '--page-top': `${pageTop}px` } : {}),
     ...(gliding ? { '--library-glide-duration': `${glide.duration}ms`, '--library-glide-easing': `cubic-bezier(${glide.easing.join(', ')})` } : {}),
     '--peek-center-x':`${snapshot?.linkPeek ? snapshot.linkPeek.area.x+snapshot.linkPeek.area.width/2 : 0}px`,
     '--peek-center-y':`${snapshot?.linkPeek ? snapshot.linkPeek.area.y+snapshot.linkPeek.area.height/2 : 0}px` } as CSSProperties}
@@ -260,6 +297,23 @@ function Shell() {
     }
     if (shortcut) { event.preventDefault(); void send({ method: 'browser.shortcut', action: shortcut }); }
   }}>
+    {sidebarAddress ? <>
+      {/* No top bar (Zen's single toolbar): the inset above the page drags the window;
+          touching it brings the window buttons (native CaptionStrip). */}
+      <div className="window-drag-edge" aria-hidden="true" />
+      {/* The page's loading strip, centred at the top of the window in the gap above the page
+          (user, 2026-12-07); the sidebar's address field has none in this layout. */}
+      <span className="window-loading" style={{ top: Math.max(1, Math.round((pageTop - 2) / 2)) }}>
+        <AddressLoading loading={!!snapshot.activeId && !!snapshot.isLoading && !snapshot.activeCrashed} />
+      </span>
+      {/* Zen's title bar: at the top edge the page moves down and the window
+          buttons appear in the space it leaves (native TopBarReveal moves the page). */}
+      <div className="top-reveal" data-open={reveal > 0 || undefined} inert={reveal < 1}
+        style={{ left: Math.max(0, (snapshot.contentBounds?.x ?? 8) - 8), height: pageTop, '--reveal': reveal } as CSSProperties}>
+        {windowControls}
+      </div>
+      {(error || snapshot?.error) && <p className="workspace-error" role="alert">{error || snapshot?.error}</p>}
+    </> :
     <header className="topbar" data-split={!!snapshot?.splitView} data-peek={!!snapshot?.linkPeek} data-fullscreen={!!snapshot?.browserFullscreen}>
       <form className="chrome-controls" onSubmit={navigate}>
         <div className="toolbar-rail">
@@ -282,19 +336,8 @@ function Shell() {
           <span className="toolbar-spacer" aria-hidden="true" />
           <span className="toolbar-separator" />
           <div className="toolbar-navigation" role="group" aria-label={t('toolbar.navigation')}>
-          {/* Middle click opens the previous/next page in a new tab; right click lists the tab's history (Chrome). */}
-          {([['back', -1, snapshot?.canGoBack], ['forward', 1, snapshot?.canGoForward]] as const).map(([direction, offset, can]) =>
-            <button key={direction} className="icon-button" type="button" data-nav={direction} disabled={!connected || !can} aria-label={direction === 'back' ? t('toolbar.back') : t('toolbar.forward')}
-              onClick={() => void send({ method: direction === 'back' ? 'navigation.back' : 'navigation.forward' })}
-              onMouseDown={e => { if (e.button === 1) e.preventDefault(); }}
-              onAuxClick={e => { if (e.button !== 1) return; e.preventDefault(); void send({ method: 'navigation.openEntry', offset }); }}
-              onContextMenu={e => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect();
-                void send({ method: 'navigation.historyMenu', x: Math.max(0, Math.round(r.x)), y: Math.max(0, Math.round(r.y)), width: Math.max(1, Math.round(r.width)), height: Math.max(1, Math.round(r.height)) }); }}>
-              <Icon name={direction} /></button>)}
-          <button className="icon-button" type="button" data-nav={snapshot?.isLoading && !spinning ? 'stop' : 'reload'} disabled={!connected || (workspace && !snapshot.activeId)} aria-label={snapshot?.isLoading ? t('toolbar.stop') : t('toolbar.reload')}
-            onClick={e => { if (!snapshot?.isLoading) { setSpinning(true); spin(e.currentTarget, () => setSpinning(false)); } void send({ method: snapshot?.isLoading ? 'navigation.stop' : 'navigation.reload' }); }}>
-            {/* The turn finishes on the reload arrow before Stop's cross replaces it. */}
-            <Icon name={snapshot?.isLoading && !spinning ? 'close' : 'reload'} /></button>
+            <NavigationButtons back={snapshot?.canGoBack} forward={snapshot?.canGoForward} loading={snapshot?.isLoading}
+              reloadEnabled={connected && (!workspace || !!snapshot.activeId)} command={send} />
           </div>
           </>}
         </div>
@@ -308,11 +351,9 @@ function Shell() {
               void send({ method: 'menu.copy', x: Math.max(0, Math.round(r.x)), y: Math.max(0, Math.round(r.y)), width: Math.max(1, Math.round(r.width)), height: Math.max(1, Math.round(r.height)) }); }}><Icon name="link" /></button>
             <span className="sr-only" role="status">{copiedUrl && copiedUrl === snapshot.url ? t('toolbar.copied', { url: copiedUrl }) : ''}</span></>}
           {workspace ? <span className="address-wrap" data-zoom={!little && snapshot.zoom ? 'true' : undefined}>
-            <button type="button" className="address address-trigger" aria-label={t('toolbar.address')} disabled={!ready}
-              onClick={() => void send({ method: 'browser.shortcut', action: 'address' })}>
-              <AddressLoading loading={!!snapshot.activeId && !!snapshot.isLoading && !snapshot.activeCrashed} />
-              <span className="address-text">{compactAddress(snapshot.url ?? '', t) || t('command.addressStart')}</span>
-            </button>
+            <AddressButton url={snapshot.url ?? ''} disabled={!ready}
+              loading={!!snapshot.activeId && !!snapshot.isLoading && !snapshot.activeCrashed}
+              onOpen={() => void send({ method: 'browser.shortcut', action: 'address' })} />
             {/* The page's zoom when it is not 100%; a click resets it (Ctrl+0). */}
             {!little && snapshot.zoom && <button type="button" className="address-zoom" disabled={!ready} aria-label={t('toolbar.zoom', { zoom: snapshot.zoom })}
               onClick={e => { e.currentTarget.blur(); void send({ method: 'navigation.resetZoom' }); }}>{snapshot.zoom}%</button>}
@@ -349,15 +390,10 @@ function Shell() {
           </button>}
           <span role="status" className={`connection-status ${error || snapshot?.error ? 'error' : ''}`} title={status}><span className={snapshot?.isLoading ? 'status-light loading' : 'status-light'} />{status}</span>
           {/* Windows caption appearance; actions retain the native close coordinator. */}
-          {workspace && <span className="window-controls">
-            <button className="caption-button" type="button" aria-label={t('toolbar.minimize')} onClick={() => void send({ method: 'window.control', action: 'minimize' })}><WindowCaptionIcon name="minimize" /></button>
-            <button className="caption-button" type="button" aria-label={snapshot.windowMaximized ? t('toolbar.restore') : t('toolbar.maximize')}
-              onClick={() => void send({ method: 'window.control', action: 'toggleMaximize' })}><WindowCaptionIcon name={snapshot.windowMaximized ? 'restore' : 'maximize'} /></button>
-            <button className="caption-button window-close" type="button" aria-label={t('toolbar.close')} onClick={() => void send({ method: 'window.control', action: 'close' })}><WindowCaptionIcon name="close" /></button>
-          </span>}
+          {windowControls}
         </div>
       </form>
-    </header>
+    </header>}
     {workspace && <>
       {!little && <>
         <WorkspaceSidebar snapshot={snapshot} surface="docked" command={send} mutate={action} panel={openPanel} />
@@ -377,26 +413,9 @@ function Shell() {
     </>}
   </main>;
 }
-// Toolbar motion: pressed, the arrows lean their way and Reload turns a little
-// (style.css, :active); a Reload click then completes the turn from there.
-const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-function spin(button: HTMLElement, done: () => void) {
-  const icon = button.querySelector('.icon');
-  if (reducedMotion() || !icon) { done(); return; }
-  icon.animate([{ transform: 'rotate(35deg)' }, { transform: 'rotate(360deg)' }], { duration: 520, easing: 'cubic-bezier(.25,.8,.3,1)' }).finished.then(done, done);
-}
 function siteLabel(t: Translate, node?: TreeNode) {
   if (node?.mediaCamera) return t(node.mediaMicrophone ? 'toolbar.siteCameraMic' : 'toolbar.siteCamera');
   return t(node?.mediaMicrophone ? 'toolbar.siteMic' : 'toolbar.siteSettings');
-}
-// The non-editable address button shows the site; editing uses the command bar.
-function compactAddress(url: string, t: Translate) {
-  const page = internalPage(url); if (page) return internalPageTitle(page, t);
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === 'chrome-extension:') return t('toolbar.extensionPage');
-    return parsed.hostname.replace(/^www\./, '') || url;
-  } catch { return url; }
 }
 installNativeInputFocus();
 // Red's own chrome (sidebar, panels, command bar, settings) never zooms:
@@ -411,7 +430,5 @@ createRoot(document.getElementById('root')!).render(<RawIntlProvider value={crea
   location.pathname === '/boost.html' ? <BoostEditor /> :
   location.pathname === '/update.html' ? <UpdateWindow /> :
   location.pathname === '/capture.html' ? <CaptureOverlay /> :
-  location.pathname === '/menu.html' ? <Menu /> :
-  location.pathname === '/command.html' ? <CommandBar /> :
   location.pathname === '/panel.html' ? <Panel /> : location.pathname === '/devtools.html' ? <DevToolsWindowHeader /> : location.pathname === '/history.html' ? <HistoryPage /> : location.pathname === '/downloads.html' ? <DownloadsPage /> : <Shell />}
 </RawIntlProvider>);

@@ -11,6 +11,8 @@ import { swatchColor } from './theme-model';
 import { SpaceCreator } from './SpaceCreator';
 import { splitLanding, splitMembers, splitNamedMember } from './split-model';
 import { Icon } from './Icon';
+import { SidebarToolbar, type ToolbarPanel } from './SidebarToolbar';
+import type { SidebarToolbar as SidebarToolbarModel } from './sidebar-presentation';
 import { SiteMark } from './SiteMark';
 import { FolderIcon } from './FolderIcon';
 import { sidebarDropTarget, type DropTarget } from './sidebar-drop';
@@ -25,6 +27,10 @@ import { integrationEnabled, isIntegrationId, type IntegrationSettings } from '.
 
 export type SidebarProps = { nodes: TreeNode[]; treeRevision: number; activeId: string; busy: boolean; openNewTab: () => void; hidden: boolean; activeSurface?: boolean; standalone?: boolean;
   newTabShortcut?: string;
+  /** The top bar's controls, in the sidebar address layout (Zen's single toolbar). */
+  toolbar?: SidebarToolbarModel;
+  toolbarCommand: (command: Command) => void;
+  toolbarPanel: (kind: ToolbarPanel, anchor: HTMLElement) => void;
   previewIntegration: (id: string, anchor: HTMLElement) => void;
   integrations?: IntegrationSettings;
   /** X's unread count from the native counter (no loaded X tab); absent when unknown. */
@@ -289,7 +295,7 @@ const SidebarRow = memo(function SidebarRow({ api, node, peek, members: groupMem
   return keys.length === Object.keys(previous).length && keys.every(key => key === 'node'
     ? sameRowNode(previous[key], next[key]) : Object.is(previous[key], next[key]));
 });
-export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab, hidden, activeSurface = true, action, openArchive, openLibrary, tabCommand, openDroppedFiles, spaces, activeSpace, editSpace, spaceTheme, profiles, activeProfile, request, media, previewIntegration, integrations, xUnread, whatsappUnread, redditUnread, standalone = false, newTabShortcut = 'Ctrl + T', updateReady, restartToUpdate, splitLeaving }: Props) {
+export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab, toolbar, toolbarCommand, toolbarPanel, hidden, activeSurface = true, action, openArchive, openLibrary, tabCommand, openDroppedFiles, spaces, activeSpace, editSpace, spaceTheme, profiles, activeProfile, request, media, previewIntegration, integrations, xUnread, whatsappUnread, redditUnread, standalone = false, newTabShortcut = 'Ctrl + T', updateReady, restartToUpdate, splitLeaving }: Props) {
   const t = useMessages();
   const intl = useIntl();
   ++renderCounts.sidebar;
@@ -756,6 +762,7 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
       if (e.target instanceof Element && e.target.closest('input,textarea')) return;
       e.preventDefault(); void context('', e.clientX || 20, e.clientY || 60);
     }} onWheel={onWheel}>
+    {toolbar && <SidebarToolbar toolbar={toolbar} busy={busy} command={toolbarCommand} panel={toolbarPanel} />}
     {menuError && <p className="sidebar-menu-error" role="alert">{menuError}</p>}
     {creatingSpace && <SpaceCreator profiles={profiles} activeProfile={activeProfile} full={spaces.length >= 24}
       fromLibrary={creatingSpace === 'library'} editTheme={spaceTheme} done={() => setCreatingSpace(false)} />}

@@ -47,11 +47,6 @@
 .settings-inline-card p { font-size:11px; }
 .settings-card-icon { display:flex; align-items:center; justify-content:center; color:var(--pop-accent); }
 .settings-inline-card > button { margin-left:auto; flex-shrink:0; }
-.settings-appearance .theme-popover { max-width:360px; margin:24px auto 0; background:var(--pop-surface); color:var(--pop-ink); }
-.settings-appearance .theme-popover > header { display:none; }
-.settings-appearance .segmented button { color:#aaa0b6; }
-.settings-appearance .segmented button[aria-pressed="true"] { color:#f0e8fa; background:#ffffff17; }
-.settings-appearance .theme-label { color:#aaa0b6; }
 .settings-error { padding:12px 14px; border-radius:8px; background:#d67d9012; border:1px solid #d67d9025; color:#e8a8b8; font-size:12px; line-height:1.6; }
 @keyframes settings-page-in { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:none; } }
 .settings-field { display:grid; gap:8px; margin-top:20px; color:var(--pop-muted); font-size:12px; }
@@ -271,3 +266,24 @@
 .protected-points svg { color:var(--pop-accent); margin-top:1px; }
 .protected-points strong { display:block; font-size:12.5px; font-weight:600; color:var(--pop-ink); margin-bottom:3px; }
 @media (prefers-reduced-motion: reduce) { .protected-bar > span { transition:none; } }
+
+/* Address bar layout (Appearance): two previews, as Zen offers its toolbars. */
+.layout-choices { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; margin-top:20px; }
+.layout-choice { display:grid; gap:4px; padding:10px 10px 12px; border-radius:11px; border:1px solid var(--pop-line); cursor:default;
+  background:var(--pop-hover); transition:background .12s, border-color .12s, box-shadow .12s; }
+.layout-choice:hover { background:var(--pop-hover-strong); }
+.layout-choice[data-checked] { border-color:var(--pop-accent); box-shadow:0 0 0 1px var(--pop-accent); }
+.layout-choice:has(input:focus-visible) { outline:2px solid var(--pop-accent); outline-offset:2px; }
+.layout-choice:has(input:disabled) { opacity:.5; }
+.layout-choice strong { margin-top:6px; font-size:12.5px; font-weight:600; color:var(--pop-ink); }
+.layout-choice small { font-size:11px; line-height:1.45; color:var(--pop-muted); }
+.layout-preview { display:flex; flex-direction:column; gap:3px; height:92px; padding:4px; border-radius:7px; background:#d9d2e6; overflow:hidden; }
+.layout-preview-bar { display:flex; align-items:center; gap:4px; flex:0 0 9px; padding:0 3px; }
+.layout-preview-bar i { width:14px; height:3px; border-radius:2px; background:#8d84a0; }
+.layout-preview-bar b { flex:1; height:5px; margin:0 18%; border-radius:3px; background:#fff9; }
+.layout-preview-body { display:flex; gap:4px; flex:1; min-height:0; }
+.layout-preview-sidebar { display:flex; flex-direction:column; gap:4px; flex:0 0 30%; padding:3px 2px; }
+.layout-preview-sidebar i { height:4px; border-radius:2px; background:#8d84a066; }
+.layout-preview-buttons { height:4px; border-radius:2px; background:linear-gradient(90deg, #8d84a0 0 22%, transparent 22% 62%, #8d84a0 62%); }
+.layout-preview-address { height:9px; margin-bottom:3px; border-radius:3px; background:#fffc; box-shadow:0 0 0 1px #8d84a033; }
+.layout-preview-page { flex:1; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }

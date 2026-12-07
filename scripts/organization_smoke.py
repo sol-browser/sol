@@ -50,14 +50,14 @@ def main():
         result = {'passed': False, 'first_run': first.name, 'decisions': decisions, 'requests_first': dict(requests)}
         expected = {'/fixture': 1, '/fixture?saved': 2, '/fixture?away': 1, '/fixture?new': 1, '/fixture?browsed': 3, '/fixture?protected': 1, '/fixture?favorite': 1}
         command_inputs = [r['details'] for r in rows if r['event'] == 'command_input_probe']
-        assert len(command_inputs) == 1 and command_inputs[0]['focused'] and command_inputs[0]['selected'] and command_inputs[0]['initial'] == '' and command_inputs[0]['nativeRejected'] == 8, command_inputs
+        assert len(command_inputs) == 1 and command_inputs[0]['focused'] and command_inputs[0]['selected'] and command_inputs[0]['initial'] == '' and command_inputs[0]['nativeRejected'] == 3, command_inputs
         assert command_inputs[0]['predictionChecks'] == 4, command_inputs
         assert command_inputs[0]['inputChecks'] == 5, command_inputs
         actions = [r['details'] for r in rows if r['event'] == 'command_actions_probe']
-        assert actions == [{'pass': True, 'nativeRejected': 4}], actions
+        assert actions == [{'pass': True}], actions
         geometry = [r['details'] for r in rows if r['event'] == 'command_layout_probe']
         assert len(geometry) == 1 and geometry[0]['centeredX'] and geometry[0]['anchoredY'], geometry
-        assert any(r['event'] == 'command_closed' for r in rows), 'Owned command browser did not close'
+        assert any(r['event'] == 'command_closed' for r in rows), 'Owned command window did not close'
         # Scope lifecycle assertions to the tested selection. Other menus may be
         # opened and cancelled independently while the visible probe is running.
         rename_index = next(i for i,r in enumerate(rows) if r['event'] == 'sidebar_menu_action' and r['details']['action'] == 'rename')

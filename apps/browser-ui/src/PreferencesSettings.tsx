@@ -152,6 +152,13 @@ export function PreferencesSettings({ section, preferences: prefs, keyboard, dis
       <button className="settings-text" type="button" disabled={disabled || (!prefs?.littleSolBinding && !keyboard.some(row => row.custom))}
         onClick={() => { setRecording(undefined); void save({ method: 'settings.resetShortcuts' }); }}>{t('settings.preference.keyboardReset')}</button></div>
     <p>{t('settings.preference.keyboardDetail')}</p>
+    {/* Spaces 1-9 on Ctrl+number (Arc) or Alt+number; the rows below show the result. */}
+    <label className="settings-field" htmlFor="space-shortcuts"><span>{t('settings.preference.keyboardSpaces')}</span>
+      <select id="space-shortcuts" value={prefs?.spaceShortcutsAlt ? 'alt' : 'ctrl'} disabled={disabled}
+        onChange={event => void save({ method: 'settings.set', key: 'spaceShortcutsAlt', value: event.target.value === 'alt' })}>
+        <option value="ctrl">Ctrl + 1…9</option><option value="alt">Alt + 1…9</option>
+      </select></label>
+    <p className="settings-note">{t('settings.preference.keyboardSpacesHint')}</p>
     <div className="settings-shortcuts">
       <LittleSolShortcut key={littleSolBindingId(prefs?.littleSolBinding)} binding={prefs?.littleSolBinding}
         enabled={prefs?.littleSolHotkey ?? true} disabled={disabled} save={save} />

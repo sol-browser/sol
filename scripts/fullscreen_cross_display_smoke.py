@@ -75,13 +75,18 @@ def bounds(hwnd):
     return rect.left, rect.top, rect.right, rect.bottom
 
 
-def windows(pid, title, owner=None):
+def windows(pid, title, owner=None, window_class=None):
     found = []
 
     @ENUM_WINDOW
     def collect(hwnd, _data):
         if pid_of(hwnd) == pid and user32.IsWindowVisible(hwnd) and user32.GetWindow(hwnd, 4) == owner:
             text = c.create_unicode_buffer(64)
+            if window_class is not None:
+                user32.GetClassNameW(hwnd, text, len(text))
+                if text.value == window_class:
+                    found.append(hwnd)
+                return True
             user32.GetWindowTextW(hwnd, text, len(text))
             if text.value == title:
                 found.append(hwnd)
@@ -150,6 +155,11 @@ def activate_start_window(pid, hwnd):
     finally:
         if not user32.SetWindowPos(hwnd, c.c_void_p(-2), 0, 0, 0, 0, flags):  # HWND_NOTOPMOST
             raise c.WinError()
+
+
+def menu_windows(pid, owner):
+    # Sol's menus are native windows (windows/menu_popup.cpp) with no title.
+    return windows(pid, None, owner, 'SolNativeMenu')
 
 
 def run(exe, fullscreen_display, menu_display, directory):
@@ -222,7 +232,7 @@ def run(exe, fullscreen_display, menu_display, directory):
                                 'root_bounds': bounds(main)}
 
             def menu_on_other_display():
-                menus = windows(pid, 'Sol \u2014 Menu', private)
+                menus = menu_windows(pid, private)
                 if not menus:
                     return False
                 x, y, right, bottom = bounds(menus[0])
@@ -231,7 +241,7 @@ def run(exe, fullscreen_display, menu_display, directory):
 
             observe('first menu', lambda: click(pid, point_in(private), right=True), menu_on_other_display)
             observe('Escape dismissal', lambda: chord(pid, 0x1B),
-                    lambda: user32.GetForegroundWindow() == private and not windows(pid, 'Sol \u2014 Menu', private))
+                    lambda: user32.GetForegroundWindow() == private and not menu_windows(pid, private))
             observe('reused menu', lambda: click(pid, point_in(private), right=True), menu_on_other_display)
             result = {'passed': all(s['root_bounds'] == fullscreen_display and
                                     all(path == viewport for path in s['viewport_events']) for s in stages.values()),

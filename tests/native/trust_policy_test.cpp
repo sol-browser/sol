@@ -39,6 +39,13 @@ int main() {
   const auto little = red::WorkspaceContentArea(660, 490, false);
   check(little.x == 8 && little.y == expanded.y && little.width == 644 && little.height == 451,
         "Little Sol keeps the canvas inset below the shared title bar");
+  // Sidebar address layout (Zen's single toolbar): no top bar, the page starts at the top inset.
+  const auto zen = red::WorkspaceContentArea(1200, 820, true, 256, {}, 0, red::WorkspaceTop(true));
+  check(red::WorkspaceTop(false) == red::kToolbarHeight && red::WorkspaceTop(true) == red::kContentInset &&
+        zen.x == expanded.x && zen.width == expanded.width && zen.y == 8 && zen.height == expanded.height + 23,
+        "the sidebar address layout gives the page the top bar's height");
+  check(red::SidebarPeekTop(false, true) == red::kSidebarPeekInset && red::SidebarPeekTop(false) == red::kToolbarHeight,
+        "the floating sidebar starts at the top inset without a top bar");
   check(red::SidebarWidth(480, 700) == 300 && red::SidebarWidth(0, 1200) == red::kSidebarMinWidth &&
         red::SidebarWidth(9999, 1200) == 480, "sidebar limits reserve page space at minimum window size");
   check(!red::IsAllowedMethod("eval"), "code execution denied");
@@ -98,12 +105,11 @@ int main() {
         "store and chrome://extensions installs are tracked for new-tab suppression");
   check(!red::IsTrackedExtensionInstallLocation(8) && !red::IsTrackedExtensionInstallLocation(5) &&
         !red::IsTrackedExtensionInstallLocation(6), "startup and default extensions do not count as new installs");
-  check(red::IsCommandUi(9, 9, true, red::kCommandUrl), "exact command document accepted");
   check(red::IsAllowedBrowserSwitch("probe-google-integrations",true)&&!red::IsAllowedBrowserSwitch("probe-google-integrations",false),"Google fixture is probe-only");
   check(red::IsAllowedBrowserSwitch("probe-spotify-slot",true)&&!red::IsAllowedBrowserSwitch("probe-spotify-slot",false),"Spotify fixture is probe-only");
   check(red::IsAllowedBrowserSwitch("probe-spotify-action",true)&&!red::IsAllowedBrowserSwitch("probe-spotify-action",false),"Spotify shortcut handoff is probe-only");
   check(red::IsAllowedBrowserSwitch("memory-report",false)&&!red::IsAllowedBrowserSwitch("memory-report",true),"memory report is a normal-mode request, not a probe input");
-  check(!red::IsTrustedUi(9, 9, true, red::kCommandUrl), "command document cannot call full shell IPC");
+  check(!red::IsTrustedUi(9, 9, true, "sol://ui/command.html"), "retired command URL cannot call full shell IPC");
   // The separate DevTools window's strip: only its own exact document, main frame, registered browser.
   check(red::IsDevToolsWindowUi(12, 12, true, red::kDevToolsWindowUrl), "registered DevTools window strip");
   check(!red::IsDevToolsWindowUi(13, 12, true, red::kDevToolsWindowUrl), "another browser cannot use the strip's IPC");
@@ -116,9 +122,6 @@ int main() {
   check(!red::IsUpdateUi(-1, -1, true, red::kUpdateUrl), "unregistered update window denied");
   check(!red::IsDevToolsWindowUi(12, 12, true, red::kUiUrl), "the shell document is not the strip");
   check(!red::IsTrustedUi(12, 12, true, red::kDevToolsWindowUrl), "the strip cannot call full shell IPC");
-  check(!red::IsCommandUi(9, 9, true, red::kUiUrl), "shell document cannot call command IPC");
-  check(!red::IsCommandUi(8, 9, true, red::kCommandUrl) && !red::IsCommandUi(9, 9, false, red::kCommandUrl), "browser and main frame required");
-  check(!red::IsCommandUi(9, 9, true, "sol://ui/command.html?x") && !red::IsCommandUi(-1, -1, true, red::kCommandUrl), "exact URL and created browser required");
   for (const char* method : {"split.add", "split.removePane", "split.preset", "split.nudge", "split.menu", "split.beginResize", "split.beginMove", "split.swap"})
     check(red::IsTreeMethod(method), "Split View commands reach the trusted sidebar/shell route");
   check(!red::IsTreeMethod("split.layout") && !red::IsTreeMethod("split.preview") && !red::IsTreeMethod("split.anything"),

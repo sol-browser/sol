@@ -17,14 +17,29 @@ namespace {
 // summary plus the Media Session metadata the page publishes (the title and
 // artist Windows' own media overlay shows). Silent elements (muted or volume
 // 0, e.g. YouTube's hover previews) are skipped: they would keep the player
-// alive and show as playing. Tab mute is separate and does not affect this.
-constexpr char kPick[] =
-    "const pick=()=>[...document.querySelectorAll('video,audio')].filter(m=>(m.currentSrc||m.srcObject)&&!m.muted&&m.volume>0)"
-    ".sort((a,b)=>(a.paused-b.paused)||((b.duration||0)-(a.duration||0)))[0];";
+// alive and show as playing. YouTube's preview players are skipped even with
+// sound (a feed preview the user unmuted). Tab mute is separate and does not
+// affect this.
+std::string Pick() {
+  return std::string("const pick=()=>[...document.querySelectorAll('video,audio')].filter(m=>(m.currentSrc||m.srcObject)&&"
+                     "!m.muted&&m.volume>0&&!m.closest('") + kVideoPreviewSelector + "'))"
+         ".sort((a,b)=>(a.paused-b.paused)||((b.duration||0)-(a.duration||0)))[0];";
+}
+// YouTube Music's own player (the YouTube player API on #movie_player). Signed in, its gapless
+// playback keeps several tracks in one element whose duration grows with the buffer, so only
+// the site's player knows the track (docs/media-player.md, "Gapless tracks").
+constexpr char kSitePlayer[] =
+    "const sitePlayer=()=>{const p=location.host==='music.youtube.com'&&document.getElementById('movie_player');"
+    "return p&&typeof p.getDuration==='function'&&typeof p.getCurrentTime==='function'&&typeof p.seekTo==='function'?p:null;};";
 constexpr char kRead[] =
     "(()=>{const m=pick();const d=navigator.mediaSession&&navigator.mediaSession.metadata;"
+    "let st=-1,sd=-1;try{const p=sitePlayer();if(p){const a=+p.getCurrentTime(),"
+    "bar=document.querySelector('ytmusic-player-bar #progress-bar')||document.querySelector('#progress-bar'),"
+    "shown=bar?+bar.getAttribute('aria-valuemax'):0,b=shown>0?shown:+p.getDuration();"
+    "if(isFinite(a)&&isFinite(b)&&a>=0&&b>0){st=a;sd=b;}}}catch(e){}"
     "return {has:!!m,paused:m?m.paused:true,time:m?m.currentTime:0,"
-    "duration:m&&isFinite(m.duration)?m.duration:0,video:!!(m&&m.tagName==='VIDEO'&&m.videoWidth>0),"
+    "duration:m&&isFinite(m.duration)?m.duration:0,src:m?String(m.currentSrc||'').slice(0,256):'',video:!!(m&&m.tagName==='VIDEO'&&m.videoWidth>0),"
+    "siteTime:st,siteDuration:sd,"
     "title:String(d&&d.title||'').slice(0,240),artist:String(d&&d.artist||'').slice(0,240)};})()";
 // Players shown at once (a stack in the sidebar).
 constexpr size_t kMaxPlayers = 3;
@@ -42,34 +57,20 @@ class MediaObserver final : public CefDevToolsMessageObserver {
   std::weak_ptr<WorkspaceController> owner_;
   IMPLEMENT_REFCOUNTING(MediaObserver);
 };
-// The session's artwork, downscaled by Chromium to at most 128 px, as a PNG data URL for the UI
-// (its CSP allows data: images only).
-class ArtworkDone final : public CefDownloadImageCallback {
- public:
-  ArtworkDone(std::weak_ptr<WorkspaceController> owner, int browser, std::string url)
-      : owner_(std::move(owner)), browser_(browser), url_(std::move(url)) {}
-  void OnDownloadImageFinished(const CefString&, int, CefRefPtr<CefImage> image) override {
-    std::string png;
-    if (image && !image->IsEmpty()) {
-      int width = 0, height = 0;
-      if (const auto data = image->GetAsPNG(1.0f, true, width, height); data && data->GetSize() && data->GetSize() <= 96 * 1024) {
-        png.resize(data->GetSize()); data->GetData(png.data(), png.size(), 0);
-      }
-    }
-    if (const auto self = owner_.lock()) self->OnMediaArtwork(browser_, url_, png);
-  }
- private:
-  std::weak_ptr<WorkspaceController> owner_;
-  int browser_;
-  std::string url_;
-  IMPLEMENT_REFCOUNTING(ArtworkDone);
-};
 }  // namespace
 
 void WorkspaceController::OnMediaSession(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> info) {
   if (!browser || shutting_down_) return;
   const int id = browser->GetIdentifier();
   auto& session = media_sessions_[id];
+  session.active = info && info->GetSize() > 0;
+  session.playing = session.active && info->GetBool("playing");
+  session.title = session.active ? info->GetString("title").ToString().substr(0, 240) : "";
+  session.artist = session.active ? info->GetString("artist").ToString().substr(0, 240) : "";
+  for (auto& [node, media] : media_)
+    if (media.browser == id && media.session_only) {
+      media.paused = !session.playing; media.title = session.title; media.artist = session.artist;
+    }
   const auto actions = info ? info->GetList("actions") : nullptr;
   session.previous = session.next = false;
   for (size_t i = 0; actions && i < actions->GetSize(); ++i) {
@@ -77,18 +78,7 @@ void WorkspaceController::OnMediaSession(CefRefPtr<CefBrowser> browser, CefRefPt
     session.previous = session.previous || action == "previoustrack";
     session.next = session.next || action == "nexttrack";
   }
-  const auto url = info ? info->GetString("artwork").ToString() : "";
-  const bool web = HasWebScheme(url) && url.size() <= 4096;
-  if (url != session.artwork_url) {
-    session.artwork_url = url; session.artwork.clear();
-    if (web) browser->GetHost()->DownloadImage(url, false, 128, false, new ArtworkDone(weak_from_this(), id, url));
-  }
-  Publish();
-}
-void WorkspaceController::OnMediaArtwork(int browser, const std::string& url, const std::string& png) {
-  const auto found = media_sessions_.find(browser);
-  if (found == media_sessions_.end() || found->second.artwork_url != url) return;
-  found->second.artwork = png.empty() ? "" : "data:image/png;base64," + CefBase64Encode(png.data(), png.size()).ToString();
+  // The session's artwork is not fetched: the player shows the site's icon (user, 2026-12-07).
   Publish();
 }
 
@@ -152,7 +142,7 @@ void WorkspaceController::PollMedia() {
       entry.browser = browser->GetIdentifier();
     }
     auto params = CefDictionaryValue::Create();
-    params->SetString("expression", std::string("(()=>{") + kPick + "return " + kRead + ";})()");
+    params->SetString("expression", "(()=>{" + Pick() + kSitePlayer + "return " + kRead + ";})()");
     params->SetBool("returnByValue", true);
     entry.query = browser->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
   }
@@ -176,8 +166,31 @@ void WorkspaceController::OnMediaResult(int browser, int id, const std::string& 
   auto& media = found->second;
   MediaState next;
   next.has = value->GetBool("has"); next.paused = value->GetBool("paused"); next.video = value->GetBool("video");
-  next.time = number("time"); next.duration = number("duration");
   next.title = value->GetString("title").ToString().substr(0, 240); next.artist = value->GetString("artist").ToString().substr(0, 240);
+  // No audible element in the document (SoundCloud plays from an <audio> it never inserts): the
+  // page's Media Session as Chromium sees it (engine patch 09) still names and controls it.
+  // No position or duration until the engine reports them (cef-patches.md, "Media Session position").
+  if (const auto session = media_sessions_.find(media.browser);
+      !next.has && session != media_sessions_.end() && session->second.active && (session->second.playing || !session->second.title.empty())) {
+    next.has = next.session_only = true; next.video = false; next.paused = !session->second.playing;
+    next.title = session->second.title; next.artist = session->second.artist;
+  }
+  // A gapless player's element holds several tracks; show the current one (media_track.h).
+  next.track = media.track;
+  // The site's own player when it has one (YouTube Music), else the element (media_track.h).
+  const auto site_number = [&](const char* key) {
+    const double v = value->GetType(key) == VTYPE_INT ? value->GetInt(key) : value->GetType(key) == VTYPE_DOUBLE ? value->GetDouble(key) : -1;
+    return std::isfinite(v) ? std::min(v, 1e7) : -1.;
+  };
+  const double site_time = site_number("siteTime"), site_duration = site_number("siteDuration");
+  next.site_player = next.has && site_time >= 0 && site_duration > 0;
+  next.site = media.site;
+  const auto track = !next.has || next.session_only ? MediaTrackView{}
+      : next.site_player ? HoldSiteTrack(next.site, next.title, site_time, site_duration)
+      : AdvanceMediaTrack(next.track, next.title, value->GetString("src").ToString(), number("time"), number("duration"));
+  if (!next.has || next.site_player) next.track = {};
+  if (!next.site_player) next.site = {};
+  next.time = track.time; next.duration = track.duration;
   next.polled = GetTickCount64(); next.observer = media.observer; next.browser = media.browser; next.query = media.query;
   const bool changed = next.has != media.has || next.paused != media.paused || next.title != media.title || next.artist != media.artist ||
       next.video != media.video || std::abs(next.duration - media.duration) > .5 || std::abs(next.time - media.time) > 1.5 || !media.polled;
@@ -224,7 +237,6 @@ CefRefPtr<CefListValue> WorkspaceController::DescribeMedia() const {
     result->SetDouble("time", media.time); result->SetDouble("duration", media.duration);
     if (const auto session = media_sessions_.find(browser->GetIdentifier()); session != media_sessions_.end()) {
       result->SetBool("previous", session->second.previous); result->SetBool("next", session->second.next);
-      if (!session->second.artwork.empty()) result->SetString("artwork", session->second.artwork);
     }
     list->SetDictionary(list->GetSize(), result);
   }
@@ -274,16 +286,31 @@ bool WorkspaceController::HandleMedia(CefRefPtr<CefDictionaryValue> request, Rep
   }
   const auto run = [&](const std::string& body, bool gesture) {
     auto params = CefDictionaryValue::Create();
-    params->SetString("expression", std::string("(()=>{") + kPick + "const m=pick();if(!m)return;" + body + "})()");
+    params->SetString("expression", "(()=>{" + Pick() + "const m=pick();if(!m)return;" + body + "})()");
     params->SetBool("userGesture", gesture);
     browser->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
   };
+#if CEF_API_ADDED(CEF_EXPERIMENTAL)
+  // A player known only from the Media Session: the page's own play/pause handlers.
+  if (const auto polled = media_.find(id); polled != media_.end() && polled->second.session_only &&
+      (action == "toggle" || action == "dismiss")) {
+    browser->GetHost()->MediaSessionAction(action == "toggle" && polled->second.paused ? "play" : "pause");
+    if (action == "dismiss") media_dismissed_.insert(id);
+    UpdateMedia(); Publish(); done(0, "", Snapshot()); return true;
+  }
+#endif
   if (action == "toggle") run("m.paused?m.play().catch(()=>{}):m.pause();", true);
   else if (action == "seek") {
     const auto type = request->GetType("value");
     const double to = type == VTYPE_DOUBLE ? request->GetDouble("value") : type == VTYPE_INT ? request->GetInt("value") : -1;
     if (!std::isfinite(to) || to < 0 || to > 1e7) { done(400, "Invalid position", nullptr); return true; }
-    run("m.currentTime=" + std::to_string(to) + ";", false);
+    // The position is within the shown track; a gapless element holds earlier tracks before it.
+    const auto polled = media_.find(id);
+    const bool site = polled != media_.end() && polled->second.site_player;
+    const double offset = polled != media_.end() && !site ? polled->second.track.offset : 0.;
+    // Through the site's player when it has one: it maps the track's time onto its stream.
+    run(std::string(kSitePlayer) + "const p=" + (site ? "sitePlayer()" : "null") + ";const to=" + std::to_string(to) +
+        ";if(p)p.seekTo(to,true);else m.currentTime=to+" + std::to_string(offset) + ";", false);
   } else if (action == "mute") browser->GetHost()->SetAudioMuted(!browser->GetHost()->IsAudioMuted());
   else if (action == "dismiss") { run("m.pause();", false); media_dismissed_.insert(id); }
   else if (action == "pip") {

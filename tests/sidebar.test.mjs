@@ -178,6 +178,49 @@ test('both sidebar surfaces receive updates, media and browser requests from the
   assert.equal(sidebarPresentation(open,'floating').activeSurface,false);
 });
 
+test('both sidebar hosts get the same header in the sidebar address layout, and none otherwise', () => {
+  const base = { ready: true, activeId: 'tab', url: 'https://example.test/a', isLoading: true, canGoBack: true, canGoForward: false,
+    nodes: [{ ...n('tab', '', 0), live: true, mediaCamera: true }] };
+  for (const extra of [{}, { sidebarAddressBar: false }, { sidebarAddressBar: true, littleWindow: { destinations: [], preferredSpace: '' } }])
+    for (const surface of ['docked', 'floating']) assert.equal(sidebarPresentation({ ...base, ...extra }, surface).toolbar, undefined);
+  const docked = sidebarPresentation({ ...base, sidebarAddressBar: true }, 'docked').toolbar;
+  const floating = sidebarPresentation({ ...base, sidebarAddressBar: true }, 'floating').toolbar;
+  assert.deepEqual(docked, floating);
+  assert.equal(docked.url, 'https://example.test/a');
+  assert.deepEqual([docked.loading, docked.canGoBack, docked.canGoForward, docked.reloadable, docked.docked], [true, true, false, true, true]);
+  assert.deepEqual(docked.site, { camera: true, microphone: false });
+  // No top bar in Library either: the header stays (Library has its own close button).
+  assert.ok(sidebarPresentation({ ...base, sidebarAddressBar: true, libraryOpen: true }, 'docked').toolbar);
+});
+
+test('the sidebar header keeps its identity while nothing it shows changes', () => {
+  const snapshot = extra => ({ ready: true, activeId: 'tab', url: 'https://example.test/', sidebarAddressBar: true, ...extra });
+  const first = sidebarPresentation(snapshot({ revision: 1 }), 'docked').toolbar;
+  assert.equal(sidebarPresentation(snapshot({ revision: 2, nodes: [] }), 'docked').toolbar, first);
+  const loading = sidebarPresentation(snapshot({ revision: 3, isLoading: true }), 'docked').toolbar;
+  assert.notEqual(loading, first);
+  assert.equal(loading.loading, true);
+});
+
+test('the sidebar header shows page state like the top bar', () => {
+  const project = extra => sidebarPresentation({ ready: true, activeId: 'tab', url: 'https://example.test/', sidebarAddressBar: true, ...extra }, 'floating').toolbar;
+  assert.equal(project({ activeCrashed: true, isLoading: true }).loading, false);
+  assert.equal(project({ protectedMedia: true }).site, undefined);
+  assert.equal(project({ zoom: 0 }).zoom, undefined);
+  assert.equal(project({ zoom: 125 }).zoom, 125);
+  assert.equal(project({}).translation, undefined);
+  const offer = { id: 4, from: 'de', to: 'en', phase: 'offer', toolbar: true };
+  assert.deepEqual(project({ translationOffer: offer }).translation, { offer, pending: false });
+  assert.deepEqual(project({ translationOffer: offer, isLoading: true }).translation, { offer: undefined, pending: false });
+  const pinned = [{ id: 'a'.repeat(32), name: 'Ext' }];
+  assert.deepEqual(project({ pinnedExtensions: pinned }).extensions, pinned);
+  assert.deepEqual(project({ pinnedExtensions: pinned, privateWindow: true }).extensions, []);
+  assert.equal(project({}).downloads, undefined);
+  assert.deepEqual(project({ downloadsStarted: 2, downloads: [] }).downloads, { items: [], started: 2 });
+  assert.equal(project({ sidebarVisible: false }).docked, false);
+  assert.equal(project({ ready: false }).ready, false);
+});
+
 test('protected service and playback changes update the row in both sidebar surfaces', () => {
   const playing = { ...n('tab', '', 0), live: true, mediaService: 'spotify', mediaPlaying: true };
   const paused = { ...playing, mediaPlaying: false };

@@ -675,6 +675,12 @@
   "settings.preference.keyboardFixed": {
     "defaultMessage": "Незмінне скорочення"
   },
+  "settings.preference.keyboardSpaces": {
+    "defaultMessage": "Перемикання просторів"
+  },
+  "settings.preference.keyboardSpacesHint": {
+    "defaultMessage": "Відкриває простір на цьому місці в перемикачі."
+  },
   "settings.preference.keyboardRecord": {
     "defaultMessage": "Натисніть клавіші…"
   },
@@ -741,14 +747,11 @@
   "settings.description.appearanceDefault": {
     "defaultMessage": "Оформіть свій простір на власний смак."
   },
-  "settings.appearance.current": {
-    "defaultMessage": "ПОТОЧНИЙ ПРОСТІР"
+  "settings.appearance.addressBar": {
+    "defaultMessage": "Адресний рядок"
   },
   "settings.appearance.space": {
     "defaultMessage": "Ваш простір"
-  },
-  "settings.appearance.detail": {
-    "defaultMessage": "Колір, тема й зернистість зберігаються для цього простору."
   },
   "settings.appearance.windows": {
     "defaultMessage": "УСІ ВІКНА"
@@ -795,6 +798,8 @@
   "command.exitActions": {
     "defaultMessage": "Вийти з режиму дій"
   },
+  "command.activeChanged": {"defaultMessage": "Активна вкладка змінилася. Відкрийте командний рядок знову."},
+  "command.unavailable": {"defaultMessage": "Ця дія недоступна."},
   "command.exitActionsHint": {
     "defaultMessage": "Вийти з режиму дій (Escape)"
   },
@@ -810,6 +815,12 @@
   "command.searchActionsButton": {
     "defaultMessage": "Пошук дій"
   },
+  "command.undo": {"defaultMessage": "Скасувати"},
+  "command.cut": {"defaultMessage": "Вирізати"},
+  "command.paste": {"defaultMessage": "Вставити"},
+  "command.pasteGo": {"defaultMessage": "Вставити й перейти"},
+  "command.delete": {"defaultMessage": "Видалити"},
+  "command.selectAll": {"defaultMessage": "Вибрати все"},
   "command.address": {
     "defaultMessage": "Знайти або ввести адресу"
   },
@@ -819,6 +830,7 @@
   "command.addressPlaceholder": {
     "defaultMessage": "Знайти або ввести адресу…"
   },
+  "command.rowPosition": {"defaultMessage": "{index} із {count}"},
   "command.suggestions": {
     "defaultMessage": "Підказки"
   },
@@ -953,6 +965,9 @@
   },
   "toolbar.showSidebar": {
     "defaultMessage": "Показати бічну панель"
+  },
+  "sidebar.pinPanel": {
+    "defaultMessage": "Закріпити бічну панель"
   },
   "toolbar.navigation": {
     "defaultMessage": "Навігація сторінкою"
@@ -2270,6 +2285,30 @@
   "settings.profile.saveName": {
     "defaultMessage": "Зберегти назву"
   },
+  "settings.profile.delete": {
+    "defaultMessage": "Видалити"
+  },
+  "settings.profile.deleteNamed": {
+    "defaultMessage": "Видалити профіль «{name}»"
+  },
+  "settings.profile.deleteTitle": {
+    "defaultMessage": "Видалити «{name}»?"
+  },
+  "settings.profile.deleteDetail": {
+    "defaultMessage": "Його файли cookie, входи в облікові записи, збережені паролі, історію, розширення й дані сайтів на цьому комп’ютері буде остаточно видалено під час наступного запуску Sol. Якщо синхронізацію ввімкнено, профіль також буде видалено на інших ваших пристроях."
+  },
+  "settings.profile.deleteMoveTo": {
+    "defaultMessage": "Перемістити його простори й улюблені вкладки до"
+  },
+  "settings.profile.deleteNote": {
+    "defaultMessage": "Спершу буде закрито відкриті вкладки цього профілю. Вкладки залишаться на бічній панелі й відкриватимуться у вибраному профілі, де, можливо, доведеться знову ввійти."
+  },
+  "settings.profile.deleteConfirm": {
+    "defaultMessage": "Видалити профіль"
+  },
+  "settings.profile.deleting": {
+    "defaultMessage": "Видалення…"
+  },
   "panel.editPin": {
     "defaultMessage": "Редагувати закріплену сторінку"
   },
@@ -2553,6 +2592,9 @@
   "native.shortcut.UsedByLittleSol": {
     "defaultMessage": "Це скорочення вже відкриває Little Sol із будь-якої програми."
   },
+  "native.shortcut.SpacesConflict": {
+    "defaultMessage": "Alt + цифра вже призначене для дії «{name}». Спершу змініть це скорочення."
+  },
   "native.shortcut.Address": {
     "defaultMessage": "Адресний рядок"
   },
@@ -2752,7 +2794,6 @@
     "defaultMessage": ", показувати сторінки як є",
     "description": "Follows the bold \"No\"."
   },
-
   "welcome.default.title": {
     "defaultMessage": "Відкривати посилання в Sol?",
     "description": "First-run setup (Welcome.tsx)."
@@ -3895,5 +3936,23 @@
   },
   "settings.protected.error.unavailable": {
     "defaultMessage": "У цьому вікні DRM для стримінгу недоступно."
+  },
+  "settings.appearance.layout": {
+    "defaultMessage": "РОЗКЛАДКА"
+  },
+  "settings.appearance.addressBarDetail": {
+    "defaultMessage": "Де розташовані адреса та кнопки сторінки. Діє в усіх вікнах, крім Little Sol."
+  },
+  "settings.appearance.layoutTop": {
+    "defaultMessage": "Верхня панель"
+  },
+  "settings.appearance.layoutTopDetail": {
+    "defaultMessage": "Адреса посередині панелі над сторінкою."
+  },
+  "settings.appearance.layoutSidebar": {
+    "defaultMessage": "Бічна панель"
+  },
+  "settings.appearance.layoutSidebarDetail": {
+    "defaultMessage": "Адреса вгорі бічної панелі, без верхньої панелі. Кнопки вікна з’являються біля верхнього краю."
   }
 }

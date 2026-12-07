@@ -50,6 +50,10 @@ int main(int argc,char** argv) {
     return 0;
   }
   const Rgb background{0xe7, 0xde, 0xed};
+  Check(Near(red::OklchToSrgb(0, 0, 0), {0, 0, 0}), "OKLCH black");
+  Check(Near(red::OklchToSrgb(1, 0, 0), {255, 255, 255}), "OKLCH white");
+  Check(Near(red::OklchToSrgb(.62795536, .25768331, 29.233885), {255, 0, 0}), "OKLCH sRGB red");
+  Check(Near(red::OklchToSrgb(.45201372, .31321437, 264.05202), {0, 0, 255}), "OKLCH sRGB blue");
   Check(Near(red::Themed(background, {}, false), background), "default theme keeps authored colors");
   Check(Near(red::Themed({0x80, 0x80, 0x80}, {120, 160}, false), {0x80, 0x80, 0x80}), "neutral gray is never tinted");
   Check(Near(red::Themed({0xd9, 0x43, 0x5f}, {120, 100}, false), {0xd9, 0x43, 0x5f}), "semantic red stays red");

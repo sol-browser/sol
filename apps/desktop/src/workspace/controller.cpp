@@ -3,6 +3,7 @@
 #include "windows/page_animations.h"
 #include "include/cef_command_line.h"
 #include "workspace/controller.h"
+#include "windows/menu_popup.h"
 #include "translation/page_translator.h"
 #include "app/windows_locale.h"
 #include "interface_strings.h"
@@ -21,9 +22,12 @@
 #include "navigation/shortcuts.h"
 #include "navigation/page_zoom.h"
 #include "windows/tab_drag_preview.h"
+#include "windows/top_bar_reveal.h"
 #include "windows/devtools_dock.h"
 #include "windows/motion.h"
 #include "app/snapshot_counters.h"
+#include "storage/profile_deletion.h"
+#include "windows/preload_guard.h"
 #include <windows.h>
 #include <dwmapi.h>
 #include <algorithm>
@@ -87,12 +91,12 @@ double SelectionMillis(SelectionClock::time_point from, SelectionClock::time_poi
 void SetWorkspaceGeometry(CefRefPtr<CefDictionaryValue> snapshot, const std::shared_ptr<State>& state,
                           const CefRect& client) {
   const auto area = WorkspaceContentArea(client.width, client.height, state->sidebar_visible, state->sidebar_width,
-                                         state->VisibleLibrarySection(), state->library_spaces);
+                                         state->VisibleLibrarySection(), state->library_spaces, state->PageTop());
   auto bounds = CefDictionaryValue::Create();
   bounds->SetInt("x", area.x); bounds->SetInt("y", area.y);
   bounds->SetInt("width", area.width); bounds->SetInt("height", area.height);
   snapshot->SetDictionary("contentBounds", bounds);
-  const int peek_top = SidebarPeekTop(state->embedded && state->embedded->IsBrowserFullscreen());
+  const int peek_top = SidebarPeekTop(state->embedded && state->embedded->IsBrowserFullscreen(), state->sidebar_address);
   if (state->sidebar_peek && client.width > kSidebarPeekInset && client.height > peek_top) {
     auto background = CefDictionaryValue::Create();
     background->SetInt("x", kSidebarPeekInset);
@@ -217,11 +221,18 @@ void WorkspaceController::Start() {
   const auto path = data_->path;
   worker_->GetTaskRunner()->PostTask(CefCreateClosureTask(base::BindOnce(
       [](std::shared_ptr<WorkspaceController> self, std::filesystem::path path, std::string initial_url, bool seed_default,
-          std::string title, bool custom_title, bool standalone, Theme theme) {
+          std::string title, bool custom_title, bool standalone, Theme theme, bool main_scope) {
         std::error_code error;
         if (path != ":memory:") std::filesystem::create_directories(path.parent_path(), error);  // A private window's sidebar is in memory.
         self->data_->store = std::make_unique<TreeStore>();
         auto result = error ? TreeResult{500, "Cannot create workspace directory", {}, {}} : self->data_->store->Open(path);
+        // Folders of profiles deleted earlier, before any website profile loads (docs/profiles.md).
+        if (result && main_scope) {
+          std::set<std::string> live;
+          for (const auto& profile : result.snapshot.profiles) live.insert(profile.id);
+          const auto removal = RemoveDeletedProfileData(path.parent_path().parent_path(), live);
+          if (removal.pending) LOG(WARNING) << removal.pending << " deleted profile folder(s) are still in use; retrying at the next start";
+        }
         if (result && result.snapshot.nodes.empty() && seed_default) {
           TreeCommand seed{TreeAction::CreateTab}; seed.title = title; seed.url = initial_url; seed.value = true;
           seed.expected_revision = result.snapshot.revision; result = self->data_->store->Apply(seed);
@@ -239,7 +250,8 @@ void WorkspaceController::Start() {
         }, std::weak_ptr<WorkspaceController>(self), std::move(result)));
       }, shared_from_this(), path, state->initial_url, external_pending_.empty() && !state->private_window && !state->little_launcher &&
           (state->probe || state->secondary_window || session_->preferences->Get().startup == "restore"),
-      state->standalone_window ? state->initial_title : "Start", state->initial_custom_title, state->standalone_window, state->theme)));
+      state->standalone_window ? state->initial_title : "Start", state->initial_custom_title, state->standalone_window, state->theme,
+      data_ == session_->workspace && path != ":memory:")));
 }
 void WorkspaceController::Stop() {
   stopped_ = true;
@@ -393,6 +405,8 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
   result->SetDouble("treeRevision", static_cast<double>(tree_.revision));
   result->SetBool("workspaceEnabled", true); result->SetBool("ready", ready_);
   if (state && state->session && state->session->preferences) {
+    // This window's layout, not the preference: Little Sol keeps its top bar.
+    result->SetBool("sidebarAddressBar", state->sidebar_address);
     result->SetString("searchEngine", state->session->preferences->Get().search_engine);
     result->SetDictionary("integrations", IntegrationSettingsDictionary(state->session->preferences->Get().integrations));
     result->SetBool("searchSuggestions", state->session->preferences->Get().search_suggestions);
@@ -588,8 +602,7 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
       row->SetString("pageTitle", node.page_title);
     // Live documents have their own selection. Only saved or not-yet-committed
     // tabs use the host fallback directly.
-    const auto profile = ProfileForNode(node.id);
-    const auto favicons = profile ? profile->favicons : state ? state->favicons : nullptr;
+    const auto favicons = FaviconsForNode(node.id);
     if (favicons) {
       std::optional<std::string> icon;
       if (live != sessions_.end() && !failed) {
@@ -641,8 +654,7 @@ CefRefPtr<CefListValue> WorkspaceController::ArchiveSnapshot() const {
     row->SetBool("customTitle", node.custom_title); row->SetString("pageTitle", node.page_title);
     if (const auto member = split_members.find(node.id); member != split_members.end())
       DescribeSplitMembership(row,*member->second,node.id != member->second->anchor);
-    const auto profile = ProfileForNode(node.id);
-    const auto favicons = profile ? profile->favicons : state ? state->favicons : nullptr;
+    const auto favicons = FaviconsForNode(node.id);
     if (favicons) if (const auto icon = favicons->Url(IconHost(node.url))) row->SetString("favicon", *icon);
     rows->SetDictionary(rows->GetSize(), row);
   }
@@ -943,7 +955,11 @@ void WorkspaceController::OnPageActivationRequested(int browser_id) {
   const auto state = state_.lock();
   const auto binding = browser_nodes_.find(browser_id);
   if (!state || !state->window || !ready() || profile_changing_ || native_page_activation_pending_ || binding == browser_nodes_.end()) return;
+  if (state->command_bar && state->command_bar->is_presented() &&
+      GetForegroundWindow() == state->command_bar->window()) return;
   const auto id = binding->second;
+  // A request posted before the switch may arrive while the new page is still painting.
+  if (state->embedded && state->embedded->BlocksPageActivation(browser_id) && id != tree_.active_id) return;
   if (state->probe) {
     auto data = CefDictionaryValue::Create(); data->SetInt("browser_id", browser_id); data->SetBool("active", id == tree_.active_id);
     state->Record("page_activation_requested", data);
@@ -996,6 +1012,17 @@ std::shared_ptr<BrowsingProfile> WorkspaceController::ProfileForNode(const std::
     if (const auto opener = LiveBrowser(link_peek_opener_)) return ProfileForBrowser(state,opener);
   }
   return session_->profiles->Get(state, state->standalone_window ? state->active_profile : BrowsingProfileId(tree_,id));
+}
+std::shared_ptr<FaviconCache> WorkspaceController::FaviconsForNode(const std::string& id) const {
+  const auto state = state_.lock();
+  if (!state) return nullptr;
+  if (state->private_window || !session_ || !session_->profiles) return state->favicons;
+  if (IsPeekPage(id)) {
+    if (const auto opener = LiveBrowser(link_peek_opener_))
+      if (const auto profile = ProfileForBrowser(state, opener)) return profile->favicons;
+  }
+  const auto data = session_->profiles->Data(state, state->standalone_window ? state->active_profile : BrowsingProfileId(tree_, id));
+  return data ? data->favicons : state->favicons;
 }
 bool WorkspaceController::MoveToNewWindow(const std::string& id) {
   if (std::any_of(tree_.splits.begin(),tree_.splits.end(),[&](const auto& split) { return split.anchor == id; })) return false;
@@ -1550,6 +1577,12 @@ void WorkspaceController::OnCreated(CefRefPtr<CefBrowser> browser, const std::st
   }
   if (preloading_.contains(node_id)) {
     PausePageAnimations(browser, true);
+    // Its window cannot be shown while it is a preload (windows/preload_guard.h); the polling
+    // below hides it if Chrome showed it before this hook was set.
+    KeepPreloadWindowHidden(browser->GetHost()->GetWindowHandle(), [weak = weak_from_this(), node_id] {
+      const auto self = weak.lock();
+      return self && self->preloading_.contains(node_id);
+    });
     KeepPreloadHidden(node_id, 30);
   }
 #if RED_CEF_NAVIGATION_STATE
@@ -2353,6 +2386,9 @@ void WorkspaceController::OpenInternalPage(std::string_view url, const std::stri
 }
 void WorkspaceController::Notify(const std::string& text) {
   notice_ = text.substr(0, 240); ++notice_id_; Publish();
+  // Without a top bar the shell has nowhere to show it: the window's toast instead.
+  if (const auto state = state_.lock(); state && state->sidebar_address && state->embedded)
+    state->embedded->Notify("notice", CefString(notice_).ToWString(), {}, L"", 6000);
 }
 bool WorkspaceController::CanOpen() const {
   return ready_ && !shutting_down_ && !profile_changing_ && !folder_removal_ && closing_.empty() && !closing_commits_ && opening_links_ + creating_.size() < 16;
@@ -2429,6 +2465,14 @@ void WorkspaceController::OpenPage(const std::string& url, const std::string& ti
     if (done) done(code, error, snapshot);
   }, true);
 }
+void WorkspaceController::ResizeWindow(bool size_only) {
+  const auto state = state_.lock();
+  if (!state) return;
+  // Link Peek has its own bounds in the full snapshot. Interrupting a Library
+  // glide also needs that snapshot to clear the shell's matching animation.
+  const bool layout_only = size_only && !HasLinkPeek() && !rail_pending_ && !rail_running_;
+  SetSidebarVisible(state->sidebar_visible, layout_only);
+}
 void WorkspaceController::SetSidebarVisible(bool visible, bool live, bool animate) {
   auto state = state_.lock();
   if (!state || !state->window || !state->embedded || shutting_down_) return;
@@ -2443,7 +2487,7 @@ void WorkspaceController::SetSidebarVisible(bool visible, bool live, bool animat
   LARGE_INTEGER frequency, t0, t1, t2, t3; QueryPerformanceFrequency(&frequency); QueryPerformanceCounter(&t0);
   if (state->sidebar_peek) state->sidebar_peek->SetEnabled((!visible && !state->library_open) || state->embedded->IsBrowserFullscreen());
   QueryPerformanceCounter(&t1);
-  // A live drag publishes only the layout delta; the DevTools dock follows
+  // A live resize publishes only the layout delta; the DevTools dock follows
   // the page without queuing its own workspace refresh.
   if (live && state->devtools_dock) state->devtools_dock->SetLive(true);
   const int from = state->embedded->Bounds().x - kContentInset;
@@ -2503,8 +2547,9 @@ void WorkspaceController::LayoutSidebar(double width, bool settled) {
   const int x = static_cast<int>(std::lround(width)) + kContentInset;
   // Library shifts the page by its width and keeps the sidebar layout's size.
   const int beside = state->library_open ? WorkspaceRailWidth(client.width, state->sidebar_visible, state->sidebar_width, {}) + kContentInset : x;
-  state->embedded->Resize(CefRect(x, kToolbarHeight, std::max(1, client.width - beside - kContentInset),
-                                  std::max(1, client.height - kToolbarHeight - kContentInset)));
+  const int top = state->PageTop();
+  state->embedded->Resize(CefRect(x, top, std::max(1, client.width - beside - kContentInset),
+                                  std::max(1, client.height - top - kContentInset)));
   if (!settled) return;
   state->embedded->QueueRaise();
   // Probe evidence once the animation has settled and the page is revealed
@@ -2641,7 +2686,8 @@ bool WorkspaceController::StepRail(int generation) {
   const auto client = state->window->GetClientAreaBoundsInScreen();
   const int x = static_cast<int>(std::lround(rail)) + kContentInset;
   const int width = std::max(1, client.width - WorkspaceRailWidth(client.width, state->sidebar_visible, state->sidebar_width, {}) - 2 * kContentInset);
-  state->embedded->Resize(CefRect(x, kToolbarHeight, width, std::max(1, client.height - kToolbarHeight - kContentInset)));
+  const int top = state->PageTop();
+  state->embedded->Resize(CefRect(x, top, width, std::max(1, client.height - top - kContentInset)));
   ++rail_frames_;
   return true;
 }
@@ -2679,6 +2725,35 @@ void WorkspaceController::SetSidebarWidth(int width, bool save, Reply done) {
         }, std::weak_ptr<WorkspaceController>(self), std::move(result), std::move(done)));
       }, shared_from_this(), width, std::move(done))));
 }
+bool WorkspaceController::WantsSidebarAddress(const std::shared_ptr<State>& state) {
+  return state && state->workspace_mode && !state->little_window && state->session && state->session->preferences &&
+      state->session->preferences->Get().sidebar_address_bar;
+}
+void WorkspaceController::ApplyToolbarLayout() {
+  const auto state = state_.lock();
+  if (!state || shutting_down_) return;
+  const bool sidebar_address = WantsSidebarAddress(state);
+  if (sidebar_address == state->sidebar_address) return;
+  state->sidebar_address = sidebar_address;
+  // The floating sidebar's top moved with the layout; it slides in again on the next edge visit.
+  if (state->sidebar_peek) state->sidebar_peek->Hide();
+  state->top_reveal = 0;
+  if (state->top_reveal_bar) state->top_reveal_bar->SetEnabled(sidebar_address);
+  SetSidebarVisible(state->sidebar_visible);  // Lays the page out at the new top and publishes.
+  auto details = CefDictionaryValue::Create(); details->SetBool("sidebar_address", sidebar_address);
+  state->Record("toolbar_layout_applied", details);
+}
+void WorkspaceController::LayoutPageTop(bool settled) {
+  const auto state = state_.lock();
+  if (!state || !state->window || !state->embedded || shutting_down_) return;
+  // A running Library glide places the page on its own frames; it reads PageTop() too.
+  if (!rail_running_ && !rail_pending_) {
+    const auto client = state->window->GetClientAreaBoundsInScreen();
+    LayoutSidebar(WorkspaceRailWidth(client.width, state->sidebar_visible, state->sidebar_width,
+                                     state->VisibleLibrarySection(), state->library_spaces), settled);
+  }
+  if (settled) Publish(); else PublishLayout();
+}
 void WorkspaceController::ApplyTheme(const std::shared_ptr<State>& state) {
   state->theme_dark = ResolveDark(state->theme.mode, SystemPrefersDark());
   state->theme_palette_css.store(std::make_shared<const std::string>(PaletteCss(state->theme,state->theme_dark)));
@@ -2705,6 +2780,7 @@ void WorkspaceController::ApplyTheme(const std::shared_ptr<State>& state) {
   state->theme_caption=caption;state->theme_caption_text=caption_text;
   state->theme_window_dark=state->theme_dark;state->theme_window_backdrop=state->backdrop;
   if(state->embedded)state->embedded->RefreshTheme();
+  if (state->menu_popup) state->menu_popup->RefreshTheme();
 }
 cef_color_t WorkspaceController::WindowBackground(const std::shared_ptr<State>& state) {
   // With a system backdrop the window stays transparent and the UI paints a translucent tint.
@@ -2908,6 +2984,12 @@ void WorkspaceController::Handle(CefRefPtr<CefDictionaryValue> request, Reply do
         command.spaces.push_back(spaces->GetString(i));
       }
     }
+  } else if (method == "profile.delete") {
+    // Its Spaces and Favorites move to |profileId|; the default profile stays.
+    if (const auto state = state_.lock(); !state || state->private_window || state->standalone_window) { done(409,"Profiles are managed in the main browser",nullptr); return; }
+    command.action = TreeAction::DeleteProfile; fields = 4;
+    if (!text("id",36,command.id) || !ValidBrowsingProfileId(command.id) || command.id == "default" ||
+        !text("profileId",36,command.profile) || !ValidBrowsingProfileId(command.profile) || command.profile == command.id) { reject(); return; }
   } else if (method=="space.export") {
     command.action=TreeAction::ExportSpace; fields=4;
     if (!text("id",36,command.id) || !text("space",36,command.space)) { reject(); return; }
@@ -3033,7 +3115,8 @@ void WorkspaceController::Handle(CefRefPtr<CefDictionaryValue> request, Reply do
       if (PageUrlAllowed(url)) command.url = std::move(url);
     }
   }
-  if (command.action==TreeAction::SetSpaceProfile || command.action==TreeAction::CreateProfile || command.action==TreeAction::ExportSpace) {
+  if (command.action==TreeAction::SetSpaceProfile || command.action==TreeAction::CreateProfile || command.action==TreeAction::ExportSpace ||
+      command.action==TreeAction::DeleteProfile) {
     ChangeProfile(std::move(command),std::move(done)); return;
   }
   if (command.action == TreeAction::MoveToSpace || command.action == TreeAction::Place || command.action == TreeAction::Move) {

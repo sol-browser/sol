@@ -29,6 +29,25 @@ void ToLinearRgb(Lab c, double out[3]) {
   out[2] = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
 }
 }  // namespace
+Rgb OklchToSrgb(double lightness, double chroma, double hue) {
+  const double radians = hue * kPi / 180;
+  const double cos_hue = std::cos(radians), sin_hue = std::sin(radians);
+  double rgb[3];
+  const auto convert = [&](double c) { ToLinearRgb({lightness, c * cos_hue, c * sin_hue}, rgb); };
+  convert(chroma);
+  const auto in_gamut = [&] { return std::ranges::all_of(rgb, [](double c) { return c >= -1e-7 && c <= 1 + 1e-7; }); };
+  if (!in_gamut()) {
+    double low = 0, high = chroma;
+    for (int i = 0; i < 16; ++i) {
+      const double mid = (low + high) / 2;
+      convert(mid);
+      (in_gamut() ? low : high) = mid;
+    }
+    convert(low);
+  }
+  const auto byte = [](double c) { return static_cast<uint8_t>(std::lround(255 * FromLinear(std::clamp(c, 0.0, 1.0)))); };
+  return {byte(rgb[0]), byte(rgb[1]), byte(rgb[2])};
+}
 std::optional<Theme> ReadThemeCache(const std::filesystem::path& file) {
   std::ifstream input(file);
   int hue = -1, intensity = -1, mode = -1, noise = -1;

@@ -86,6 +86,21 @@ export function hasPreview(name: string) {
   return (kind === 'image' && !/\.(svg|psd|raw)$/i.test(name)) || (kind === 'video' && !/\.(flv|mpg|mpeg|3gp)$/i.test(name)) || /\.pdf$/i.test(name);
 }
 
+/** Which picture a download's icon asks for: Windows' preview first (Library
+ * tiles of finished files), then the file's own icon, then the badge alone. */
+export type FilePictureStage = 'preview' | 'icon' | 'badge';
+export function firstPictureStage(ready: boolean, cover = false): FilePictureStage {
+  return cover && ready ? 'preview' : 'icon';
+}
+export function nextPictureStage(stage: FilePictureStage): FilePictureStage {
+  return stage === 'preview' ? 'icon' : 'badge';
+}
+/** A different picture of the same row (another file, size or finished state)
+ * starts over from its first stage. */
+export function filePictureKey(source: 's' | 'r' | 'w', id: number, size: number, ready: boolean, cover = false) {
+  return `${source}${id}:${size}:${ready}:${firstPictureStage(ready, cover)}`;
+}
+
 /** The native picture of a download (see download_icons.h): "s" = this session's id, "r" = a saved one, "w" = a Windows screenshot.
  * Asked at device pixels; |tag| changes the address once the file is finished. */
 export function downloadIconUrl(source: 's' | 'r' | 'w', id: number, cssSize: number, ratio = 1, tag = '') {

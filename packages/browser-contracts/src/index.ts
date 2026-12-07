@@ -113,6 +113,7 @@ export type Snapshot = { revision: number; canGoBack: boolean; canGoForward: boo
   privateWindow?: boolean;
   /** Windows 11 system backdrop behind a translucent window (the UI paints a tint over it). */
   backdrop?: 'mica' | 'acrylic';
+  sidebarAddressBar?: boolean;
   /** Extensions pinned to the top bar, in pin order. */
   pinnedExtensions?: { id: string; name: string; icon?: string }[];
   browsingProbe?: boolean; browsingPreserved?: boolean; popupCount?: number; windowClosing?: boolean; activeCrashed?: boolean;
@@ -185,7 +186,7 @@ export function parseLinkRoutingSnapshot(value: unknown): LinkRoutingSnapshot {
     throw new Error('Invalid link routing snapshot');
   return { routing: value.routing, revision: value.revision };
 }
-export type BrowserPreferences = { schema: 1; searchEngine: SearchEngine; searchSuggestions?: boolean; siteSearches?: SiteSearch[]; siteSearchActivation?: SiteSearchActivation; autoArchiveHours?: number; autoPictureInPicture?: boolean; autoPipSites?: Record<string, boolean>; pipButton?: boolean; preloadOnHover?: boolean; contentBlocker?: boolean; littleSolLinks?: boolean; littleSolClick?: boolean; littleSolHotkey?: boolean; unloadMinutes?: number; clock?: Clock; backdrop?: Backdrop; libraryScreenshots?: LibraryScreenshots; downloadDirectory: string; askDownload: boolean;
+export type BrowserPreferences = { schema: 1; searchEngine: SearchEngine; searchSuggestions?: boolean; siteSearches?: SiteSearch[]; siteSearchActivation?: SiteSearchActivation; autoArchiveHours?: number; autoPictureInPicture?: boolean; autoPipSites?: Record<string, boolean>; pipButton?: boolean; preloadOnHover?: boolean; sidebarAddressBar?: boolean; spaceShortcutsAlt?: boolean; contentBlocker?: boolean; littleSolLinks?: boolean; littleSolClick?: boolean; littleSolHotkey?: boolean; unloadMinutes?: number; clock?: Clock; backdrop?: Backdrop; libraryScreenshots?: LibraryScreenshots; downloadDirectory: string; askDownload: boolean;
   littleSolBinding?: KeyBinding;
   linkRouting?: LinkRouting;
   notesProvider?: 'googleDocs' | 'word'; integrations?: IntegrationSettings; interfaceLanguage?: InterfaceLanguage;
@@ -205,7 +206,7 @@ export type SettingsCommand = { method: 'settings.get' | 'settings.ready' | 'set
   | { method: 'settings.set'; key: 'clock'; value: Clock }
   | { method: 'settings.set'; key: 'libraryScreenshots'; value: Exclude<LibraryScreenshots, 'ask'> }
   | { method: 'settings.set'; key: 'interfaceLanguage'; value: InterfaceLanguage }
-  | { method: 'settings.set'; key: 'askDownload' | 'searchSuggestions' | 'autoPictureInPicture' | 'pipButton' | 'preloadOnHover' | 'contentBlocker' | 'littleSolLinks' | 'littleSolClick' | 'littleSolHotkey'; value: boolean }
+  | { method: 'settings.set'; key: 'askDownload' | 'searchSuggestions' | 'autoPictureInPicture' | 'pipButton' | 'preloadOnHover' | 'sidebarAddressBar' | 'spaceShortcutsAlt' | 'contentBlocker' | 'littleSolLinks' | 'littleSolClick' | 'littleSolHotkey'; value: boolean }
   | { method: 'settings.set'; key: 'autoArchiveHours' | 'unloadMinutes'; value: number }
   | { method: 'settings.shortcut'; action: string; binding: KeyBinding | null }
   | { method: 'settings.set'; key: 'translationTarget'; value: string }
@@ -215,6 +216,8 @@ export type SettingsCommand = { method: 'settings.get' | 'settings.ready' | 'set
   | { method: 'settings.passwords'; profile: string; settings: boolean }
   | { method: 'profile.create'; title: string; spaceIds?: string[] }
   | { method: 'profile.rename'; id: string; title: string }
+  // Settings only: |id|'s Spaces and Favorites move to |profileId|; its data goes at the next start.
+  | { method: 'profile.delete'; id: string; profileId: string }
   | ThemeCommand;
 export type SettingsSnapshot = {
   translationLanguages?: string[];
@@ -282,6 +285,8 @@ export function parseSettingsSnapshot(raw: string): SettingsSnapshot {
   if (value.backdrop !== undefined && (!object(value.backdrop) || typeof value.backdrop.available !== 'boolean' ||
       typeof value.backdrop.active !== 'boolean')) throw new Error('Invalid backdrop status');
   if (object(prefs) && prefs.pipButton !== undefined && typeof prefs.pipButton !== 'boolean') throw new Error('Invalid picture-in-picture button preference');
+  if (object(prefs) && prefs.sidebarAddressBar !== undefined && typeof prefs.sidebarAddressBar !== 'boolean') throw new Error('Invalid address bar preference');
+  if (object(prefs) && prefs.spaceShortcutsAlt !== undefined && typeof prefs.spaceShortcutsAlt !== 'boolean') throw new Error('Invalid Space shortcut preference');
   if (object(prefs) && prefs.preloadOnHover !== undefined && typeof prefs.preloadOnHover !== 'boolean') throw new Error('Invalid hover preload preference');
   if (object(prefs) && prefs.contentBlocker !== undefined && typeof prefs.contentBlocker !== 'boolean') throw new Error('Invalid content blocker preference');
   for (const key of ['littleSolLinks', 'littleSolClick', 'littleSolHotkey'] as const)
@@ -402,6 +407,8 @@ export type Command = { method: 'browser.getSnapshot' | 'navigation.back' | 'nav
   | ({ method: 'devtools.emulate'; id: number } & DeviceSettings)
   | ThemeCommand
   | { method: 'window.control'; action: 'minimize' | 'toggleMaximize' | 'close' }
+  // Sidebar address layout: the command bar opens over the header's address field (DIP in the sending document).
+  | { method: 'address.open' | 'workspace.addressAnchor'; x: number; y: number; width: number; height: number }
   | { method: 'window.sendToSpace'; space: string }
   | { method: 'downloads.control'; id: number; action: DownloadAction }
   | { method: 'downloads.clear' }
@@ -562,6 +569,7 @@ export function parseSnapshot(raw: string): Snapshot {
     for (const field of ['lifecycleArmedCount', 'lifecycleInspections', 'windowCloseCancelled']) if (s[field] !== undefined && !integer(s[field])) throw new Error('Invalid lifecycle counter');
     if (s.addressRequest !== undefined && !integer(s.addressRequest)) throw new Error('Invalid address focus request');
     if (s.privateWindow !== undefined && s.privateWindow !== true) throw new Error('Invalid private window flag');
+    if (s.sidebarAddressBar !== undefined && typeof s.sidebarAddressBar !== 'boolean') throw new Error('Invalid address bar preference');
     if (s.backdrop !== undefined && s.backdrop !== 'mica' && s.backdrop !== 'acrylic') throw new Error('Invalid backdrop');
     if (s.pinnedExtensions !== undefined && (!Array.isArray(s.pinnedExtensions) || s.pinnedExtensions.length > 12 || s.pinnedExtensions.some(e => {
         const v = e as Record<string, unknown>;

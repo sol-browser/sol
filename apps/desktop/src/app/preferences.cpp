@@ -1,5 +1,6 @@
 #include "app/preferences.h"
 #include "app/windows_locale.h"
+#include "navigation/command_navigation.h"
 #include "navigation/shortcut_settings.h"
 #include "translation/model_catalog.h"
 #include "translation/page_translation_model.h"
@@ -109,6 +110,14 @@ bool Decode(const std::string& json, Preferences& value) {
     if (data->GetType("unloadMinutes") != VTYPE_INT || !ValidUnloadMinutes(data->GetInt("unloadMinutes"))) return false;
     value.unload_minutes = data->GetInt("unloadMinutes");
   }
+  if (data->HasKey("spaceShortcutsAlt")) {
+    if (data->GetType("spaceShortcutsAlt") != VTYPE_BOOL) return false;
+    value.space_shortcuts_alt = data->GetBool("spaceShortcutsAlt");
+  }
+  if (data->HasKey("sidebarAddressBar")) {
+    if (data->GetType("sidebarAddressBar") != VTYPE_BOOL) return false;
+    value.sidebar_address_bar = data->GetBool("sidebarAddressBar");
+  }
   if (data->HasKey("preloadOnHover")) {
     if (data->GetType("preloadOnHover") != VTYPE_BOOL) return false;
     value.preload_on_hover = data->GetBool("preloadOnHover");
@@ -215,29 +224,6 @@ bool ReadTranslationKnownLanguages(CefRefPtr<CefListValue> list, std::set<std::s
   languages = std::move(parsed);
   return true;
 }
-bool ReadSiteSearches(CefRefPtr<CefListValue> list, std::vector<SiteSearch>& sites) {
-  if (!list || list->GetSize() > 24) return false;
-  std::vector<SiteSearch> result; std::set<std::string> keywords;
-  for (size_t i = 0; i < list->GetSize(); ++i) {
-    if (list->GetType(i) != VTYPE_DICTIONARY) return false;
-    const auto row = list->GetDictionary(i);
-    if (row->GetSize() != (row->HasKey("enabled") ? 4u : 3u) || row->GetType("name") != VTYPE_STRING || row->GetType("keyword") != VTYPE_STRING || row->GetType("url") != VTYPE_STRING ||
-        (row->HasKey("enabled") && row->GetType("enabled") != VTYPE_BOOL)) return false;
-    SiteSearch site{row->GetString("name"), row->GetString("keyword"), row->GetString("url")};
-    if (row->HasKey("enabled")) site.enabled = row->GetBool("enabled");
-    if (!ValidSiteSearchFields(site) || !keywords.insert(site.keyword).second) return false;
-    const auto name = CefString(site.name).ToWString();
-    if (std::none_of(name.begin(), name.end(), [](wchar_t c) {
-      return c != L' ' && c != 0x00a0 && c != 0x1680 && !(c >= 0x2000 && c <= 0x200a) &&
-          c != 0x2028 && c != 0x2029 && c != 0x202f && c != 0x205f && c != 0x3000 && c != 0xfeff;
-    })) return false;
-    auto address = site.url; address.replace(address.find("%s"), 2, "sol-query");
-    CefURLParts parsed;
-    if (!ValidHomepage(address) || !CefParseURL(address, parsed) || CefString(&parsed.host).ToString().find("..") != std::string::npos) return false;
-    result.push_back(std::move(site));
-  }
-  sites = std::move(result); return true;
-}
 CefRefPtr<CefListValue> SiteSearchList(const std::vector<SiteSearch>& sites) {
   auto list = CefListValue::Create();
   for (const auto& site : sites) {
@@ -320,6 +306,8 @@ CefRefPtr<CefDictionaryValue> BrowserPreferences::ToDictionary(const Preferences
   for (const auto& [origin, on] : value.auto_pip_sites) sites->SetBool(origin, on);
   data->SetDictionary("autoPipSites", sites);
   data->SetBool("pipButton", value.pip_button);
+  data->SetBool("sidebarAddressBar", value.sidebar_address_bar);
+  data->SetBool("spaceShortcutsAlt", value.space_shortcuts_alt);
   data->SetBool("preloadOnHover", value.preload_on_hover);
   data->SetBool("contentBlocker", value.content_blocker);
   data->SetBool("littleSolLinks", value.little_sol_links);
