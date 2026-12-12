@@ -1,4 +1,5 @@
 #include "windows/command_bar.h"
+#include "windows/developer_mode.h"
 #include "app/preferences.h"
 #include "app/session.h"
 #include "experiments/focus_probe.h"
@@ -505,7 +506,11 @@ void CommandBar::Execute(const CommandRow& row) {
     Hide(true);
     if (new_tab_) draft_ = {};
     if (!document_url.empty()) s->workspace->OpenLink(std::string(document_url), true);
-    else ExecuteShortcut(s, *action);
+    else if (row.target == "devConsole" || row.target == "devNetwork" || row.target == "devInspect")
+      ShowPageDevToolsPanel(s, s->content, row.target == "devConsole" ? "console" : row.target == "devNetwork" ? "network" : "inspect");
+    else if (row.target == "developerSite") {
+      if (!ToggleDeveloperSite(s)) Error(Message(InterfaceMessage::CommandUnavailable));
+    } else ExecuteShortcut(s, *action);
     if (site_settings && s->settings_window) {
       s->settings_window->ShowSection("siteSearch");
       if (s->probe) s->Record("site_search_command_route");

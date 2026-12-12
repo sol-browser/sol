@@ -25,7 +25,7 @@ std::shared_ptr<const std::string> CaptureFrame(int browser, const std::string& 
 class CaptureWindow : public std::enable_shared_from_this<CaptureWindow> {
  public:
   explicit CaptureWindow(std::weak_ptr<State> state) : state_(std::move(state)) {}
-  void Start();
+  void Start(bool portrait = false);
   void Close();
   CefRefPtr<CefWindow> parent() const;
   CefRefPtr<CefBrowser> browser() const { return browser_; }  // Probes only.
@@ -66,6 +66,7 @@ class CaptureWindow : public std::enable_shared_from_this<CaptureWindow> {
   CefRefPtr<CefMessageRouterBrowserSide::Callback> pending_scroll_, pending_full_;
   unsigned full_request_ = 0, full_passes_ = 0, full_after_ = 0;
   unsigned long long full_started_ = 0;
+  bool portrait_ = false;
   bool full_failed_ = false, full_running_ = false, closing_after_full_ = false;
   std::shared_ptr<Shot> shot_;
   unsigned generation_ = 0, request_ = 0, reclaimed_ = 0;

@@ -1,10 +1,12 @@
 #include "integrations/protected_media_layout.h"
+#include "integrations/protected_media_policy.h"
 #include "integrations/protected_media_title.h"
 
 #include <windows.h>
 #include <cstdio>
 #include <fstream>
 #include <string>
+#include <utility>
 
 // Where Sol finds the Protected content helper (docs/codecs.md#protected-content-install).
 namespace fs = std::filesystem;
@@ -25,6 +27,50 @@ int main() {
   auto check = [&](bool condition, const char* description) {
     if (!condition) { std::fprintf(stderr, "FAIL: %s\n", description); ++failures; }
   };
+  using namespace red::protected_media_detail;
+  for (const auto& [path, provider] : {
+      std::pair{"/login/google", SpotifySignIn::google},
+      std::pair{"/uk/login/facebook", SpotifySignIn::facebook},
+      std::pair{"/en-US/login/apple", SpotifySignIn::apple}}) {
+    SpotifySignIn login;
+    login.OnServiceNavigation(10, path, false, false, SpotifySignIn::accounts, SpotifySignIn::accounts);
+    check(!login.Accept(provider, 10, true, SpotifySignIn::accounts), "a script cannot start provider sign-in");
+    login.OnServiceNavigation(11, path, true, false, SpotifySignIn::accounts, SpotifySignIn::accounts);
+    login.OnServiceNavigation(11, "/intermediate", false, true, SpotifySignIn::accounts, SpotifySignIn::accounts);
+    check(!login.Accept(provider, 12, true, SpotifySignIn::accounts) &&
+          !login.Accept(provider, 11, false, SpotifySignIn::accounts), "unrelated provider navigation");
+    check(!login.Accept(std::string(provider) + ".example", 11, true, SpotifySignIn::accounts) &&
+          !login.Accept(provider == SpotifySignIn::apple ? SpotifySignIn::google : SpotifySignIn::apple,
+                        11, true, SpotifySignIn::accounts), "reject lookalikes and other providers as the first hop");
+    check(login.Accept(provider, 11, true, SpotifySignIn::accounts), "selected provider in the same redirect chain");
+    check(login.Following() && login.Accept("challenge.example", 12, true, provider) &&
+          login.Accept(provider, 13, false, "challenge.example"), "keep both redirects and new provider documents in the same tab");
+    check(!login.Accept({}, 14, true, provider), "continuation rejects non-HTTPS or invalid addresses");
+    login.OnServiceNavigation(14, "/callback", false, true, SpotifySignIn::accounts, provider);
+    check(login.Accept(provider, 14, true, SpotifySignIn::accounts), "a callback redirect can lead back to the provider");
+    login.CommittedServicePage();
+    check(!login.Following() && !login.Accept(provider, 14, true, provider), "a committed return to Spotify ends the exception");
+    login.OnServiceNavigation(15, path, true, false, SpotifySignIn::accounts, SpotifySignIn::accounts);
+    login.OnServiceNavigation(16, "/login", false, false, SpotifySignIn::accounts, SpotifySignIn::accounts);
+    check(!login.Accept(provider, 15, true, SpotifySignIn::accounts), "a different Spotify navigation ends the exception");
+  }
+  for (const auto* path : {"/en/login", "/wrong/login/google", "/en/login/apple/other", "/en/login/google.evil",
+                           "/login/unknown", "/uk/redirect/login/facebook"})
+    check(SpotifySignIn::Destination(path).empty(), "only Spotify social login paths");
+  Navigation nav;
+  check(nav.Start(1) && !nav.Start(1), "redirect keeps the same navigation");
+  constexpr uint64_t next = (1ULL << 32) + 1;
+  check(nav.Start(next) && !nav.Parsed(1) && !nav.Complete(1, true, false) && !nav.ready,
+        "late DOM and completion cannot ready a newer document");
+  check(nav.Parsed(next) && nav.Complete(next, true, false) && nav.ready, "current document ready");
+  check(!nav.Complete(next, false, false) && nav.ready, "duplicate completion ignored");
+  check(nav.Start(3) && nav.Start(4) && nav.Complete(4, false, true) && nav.ready, "cancel keeps prior player");
+  check(nav.Start(5) && nav.Complete(5, false, false) && !nav.ready, "failed load is not a player");
+  check(OpenExternal(true, false, 4096) && !OpenExternal(true, false, 4097) &&
+        !OpenExternal(false, false, 12) && !OpenExternal(true, true, 12), "only direct external clicks without truncation");
+  check(SampleInterval(false, false, false, false) == 0 && SampleInterval(true, false, false, false) == 1000 &&
+        SampleInterval(false, false, true, false) == 5000 && SampleInterval(false, false, true, true) == 1000 &&
+        SampleInterval(false, true, false, false) == 1000, "idle, visible, paused, playing and audible sampling");
   check(red::ProtectedMediaTrackLabel(u"Пісня", u"  Виконавець ") == u"Пісня — Виконавець", "track and artist");
   check(red::ProtectedMediaTrackLabel(u"Track", u" \t") == u"Track", "track without an artist");
   check(red::ProtectedMediaTrackLabel(u"", u"Artist").empty(), "artist alone is not a track title");

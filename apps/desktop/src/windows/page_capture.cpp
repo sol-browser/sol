@@ -259,10 +259,10 @@ void CapturePage(const std::shared_ptr<State>& state, bool full_page) {
   capture->Start(page->GetHost()->AddDevToolsMessageObserver(capture));
 }
 
-void StartCapturePicker(const std::shared_ptr<State>& state) {
+void StartCapturePicker(const std::shared_ptr<State>& state, bool portrait) {
   if (!state || !state->workspace || state->workspace->WindowClosing()) return;
   if (!state->content) { state->workspace->Notify(CaptureText(*state, InterfaceMessage::WindowCaptureOpen)); return; }
   if (!state->capture_window) state->capture_window = std::make_shared<CaptureWindow>(state);
-  state->capture_window->Start();
+  state->capture_window->Start(portrait);
 }
 }  // namespace red

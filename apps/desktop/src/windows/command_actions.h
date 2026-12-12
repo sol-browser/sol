@@ -42,6 +42,12 @@ inline constexpr CommandActionDefinition kCommandActions[] = {
     {"back", "back", Shortcut::Back, InterfaceMessage::CommandActionBack, {"back", "назад"}},
     {"forward", "forward", Shortcut::Forward, InterfaceMessage::CommandActionForward, {"forward", "вперёд"}},
     {"devTools", "terminal", Shortcut::DevTools, InterfaceMessage::CommandActionDevTools, {"devtools", "inspect", "инструменты разработчика"}},
+    // Developer mode (windows/developer_mode.h): DevTools on a panel, and the switch for this site.
+    // They need a page as DevTools does; CommandBar::Execute runs them by name.
+    {"devConsole", "terminal", Shortcut::DevTools, InterfaceMessage::CommandActionDevConsole, {"console", "javascript console", "консоль"}},
+    {"devNetwork", "globe", Shortcut::DevTools, InterfaceMessage::CommandActionDevNetwork, {"network", "network panel", "сеть"}},
+    {"devInspect", "crop", Shortcut::DevTools, InterfaceMessage::CommandActionDevInspect, {"inspect element", "pick element", "выбрать элемент"}},
+    {"developerSite", "code", Shortcut::DevTools, InterfaceMessage::CommandActionDeveloperSite, {"developer mode", "dev mode", "режим разработчика"}},
     {"print", "print", Shortcut::Print, InterfaceMessage::CommandActionPrint, {"print", "печать"}},
     {"copyUrl", "clipboard", Shortcut::CopyUrl, InterfaceMessage::CommandActionCopyUrl, {"super copy", "clean link", "copy clean url", "скопировать ссылку"}},
     {"capture", "crop", Shortcut::Capture, InterfaceMessage::CommandActionCapture, {"screenshot area", "select area", "snip", "выделить область"}},

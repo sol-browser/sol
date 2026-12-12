@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>WebView2 DRM report</title>
+<style>
+  body { font: 14px/1.45 "Segoe UI", sans-serif; margin: 24px; background: #1d1b22; color: #e8e6ee; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 4px 0 14px; color: #b8b4c4; }
+  table { border-collapse: collapse; margin-top: 8px; }
+  td, th { padding: 5px 12px; border-bottom: 1px solid #38343f; text-align: left; vertical-align: top; }
+  .ok { color: #7fd48a; } .no { color: #f08a8a; }
+  kbd { background: #38343f; border-radius: 4px; padding: 1px 6px; }
+  code { color: #c9c3d9; }
+</style>
+<h1>WebView2 DRM report</h1>
+<p><kbd>F1</kbd> Spotify &nbsp; <kbd>F2</kbd> Netflix &nbsp; <kbd>F3</kbd> Disney+ &nbsp; <kbd>F4</kbd> this report &nbsp;
+   <kbd>F5</kbd> reload &nbsp; <kbd>F12</kbd> DevTools. The window title shows the size of the largest playing video.</p>
+<p id="ua"></p>
+<table id="out"><tr><th>Key system</th><th>Robustness</th><th>Video</th><th>Access</th><th>MediaKeys</th></tr></table>
+<p id="mse"></p>
+<script>
+// Each case asks EME for a key system as a streaming service would: AVC (or HEVC) video and AAC audio.
+const AVC = 'video/mp4; codecs="avc1.640028"';
+const HEVC = 'video/mp4; codecs="hvc1.2.4.L153.B0"';
+const AAC = 'audio/mp4; codecs="mp4a.40.2"';
+const cases = [
+  ['com.widevine.alpha', '', AVC],
+  ['com.widevine.alpha', 'SW_SECURE_CRYPTO', AVC],
+  ['com.widevine.alpha', 'SW_SECURE_DECODE', AVC],
+  ['com.widevine.alpha', 'HW_SECURE_ALL', AVC],
+  ['com.microsoft.playready', '', AVC],
+  ['com.microsoft.playready.recommendation', '', AVC],
+  ['com.microsoft.playready.recommendation', '2000', AVC],
+  ['com.microsoft.playready.recommendation', '3000', AVC],
+  ['com.microsoft.playready.recommendation.3000', '', AVC],
+  ['com.microsoft.playready.recommendation', '3000', HEVC],
+];
+async function probe([keySystem, robustness, video]) {
+  const config = [{
+    initDataTypes: ['cenc'],
+    videoCapabilities: [{ contentType: video, robustness }],
+    audioCapabilities: [{ contentType: AAC }],
+    persistentState: 'optional', distinctiveIdentifier: 'optional',
+  }];
+  const row = { keySystem, robustness, video: video === HEVC ? 'HEVC' : 'AVC', access: false, mediaKeys: false, error: '' };
+  try {
+    const access = await navigator.requestMediaKeySystemAccess(keySystem, config);
+    row.access = true;
+    await access.createMediaKeys();
+    row.mediaKeys = true;
+  } catch (e) { row.error = `${e.name}: ${e.message}`; }
+  return row;
+}
+(async () => {
+  const report = { userAgent: navigator.userAgent, secureContext: isSecureContext, results: [],
+                   mse: { avc: MediaSource.isTypeSupported(AVC), hevc: MediaSource.isTypeSupported(HEVC),
+                          aac: MediaSource.isTypeSupported(AAC) } };
+  document.getElementById('ua').textContent = `${navigator.userAgent} · secure context: ${isSecureContext}`;
+  for (const c of cases) {
+    const row = await probe(c);
+    report.results.push(row);
+    const tr = document.createElement('tr');
+    const cell = (text, cls) => { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.append(td); };
+    cell(row.keySystem); cell(row.robustness || '(any)'); cell(row.video);
+    cell(row.access ? 'yes' : 'no', row.access ? 'ok' : 'no');
+    cell(row.mediaKeys ? 'yes' : (row.error || 'no'), row.mediaKeys ? 'ok' : 'no');
+    document.getElementById('out').append(tr);
+  }
+  document.getElementById('mse').textContent =
+    `MSE: AVC ${report.mse.avc}, HEVC ${report.mse.hevc}, AAC ${report.mse.aac}`;
+  window.__drm = report;
+  window.__drmDone = true;
+})();
+</script>
+</html>

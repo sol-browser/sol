@@ -459,6 +459,9 @@
     "defaultMessage": "Вивантажена закріплена вкладка або вкладка з Улюбленого починає завантажуватися, коли ви затримуєте на ній вказівник, тож відкривається швидше. Сайт бачить відвідування ще до кліку. Якщо її не відкрити протягом 10 хвилин, вона знову звільняє пам'ять.",
     "description": "Settings > Tabs: hover preload of unloaded Pinned tabs and Favorites."
   },
+  "settings.preference.developerHeading": { "defaultMessage": "Режим розробника" },
+  "settings.preference.developerMode": { "defaultMessage": "Режим розробника для локальних сайтів" },
+  "settings.preference.developerModeDetail": { "defaultMessage": "Для localhost, 127.0.0.1 і [::1] панель вмикається автоматично. У налаштуваннях сайту її можна перемкнути окремо для кожного порту. Сторінки в цьому режимі перезавантажуються без кешу й не вивантажуються та не архівуються автоматично." },
   "settings.preference.autoPip": {
     "defaultMessage": "Автоматичне «картинка в картинці»"
   },
@@ -921,6 +924,10 @@
   "command.action.devTools": {
     "defaultMessage": "Інструменти розробника"
   },
+  "command.action.devConsole": { "defaultMessage": "Відкрити консоль" },
+  "command.action.devNetwork": { "defaultMessage": "Відкрити панель мережі" },
+  "command.action.devInspect": { "defaultMessage": "Вибрати елемент" },
+  "command.action.developerSite": { "defaultMessage": "Режим розробника для цього сайту" },
   "command.action.print": {
     "defaultMessage": "Надрукувати сторінку"
   },
@@ -1631,6 +1638,10 @@
   "native.menu.Developer": {
     "defaultMessage": "Розробник"
   },
+  "native.menu.DevConsole": { "defaultMessage": "Консоль" },
+  "native.menu.DevNetwork": { "defaultMessage": "Мережа" },
+  "native.menu.DevInspect": { "defaultMessage": "Вибрати елемент" },
+  "native.menu.DeveloperSite": { "defaultMessage": "Режим розробника для цього сайту" },
   "native.menu.DeveloperTools": {
     "defaultMessage": "Інструменти розробника"
   },
@@ -2415,6 +2426,12 @@
   "site.autoPip": {
     "defaultMessage": "Автоматичне «картинка в картинці»"
   },
+  "site.developer": { "defaultMessage": "Режим розробника" },
+  "developer.portrait": { "defaultMessage": "Знімок із тлом" },
+  "developer.capture": { "defaultMessage": "Знімок екрана" },
+  "developer.padding": { "defaultMessage": "Відступ" },
+  "developer.background": { "defaultMessage": "Тло {number}" },
+  "developer.invalid": { "defaultMessage": "Введіть дійсну вебадресу" },
   "site.boostEdit": {
     "defaultMessage": "Редагувати Boost"
   },
@@ -3811,6 +3828,7 @@
   "panel.protected.detail": {
     "defaultMessage": "{service} відтворюється лише в браузері, що проходить перевірку захищеного відтворення Widevine. Sol може додати для цього окремий компонент, який працює лише для таких сервісів."
   },
+  "panel.protected.detailSystem": { "defaultMessage": "{service} відтворюється лише в браузері, що проходить його перевірку захищеного відтворення. Sol може відтворювати його рушієм Microsoft Edge, який є частиною Windows, лише для таких сервісів." },
   "panel.protected.differs": {
     "defaultMessage": "У захищених вкладках немає збережених паролів, ключів доступу, автозаповнення й розширень."
   },
@@ -3850,6 +3868,16 @@
   "settings.protected.detailInstalled": {
     "defaultMessage": "Деякі сервіси відтворюють вміст лише в браузері, що проходить перевірку захищеного відтворення Widevine. Для них Sol використовує додатковий компонент, який оновлюється разом із Sol."
   },
+  "settings.protected.detailSystem": { "defaultMessage": "Деякі сервіси відтворюються лише в браузері, що проходить їхню перевірку захищеного відтворення. Sol відтворює їх рушієм Microsoft Edge, який є частиною Windows, тож нічого не завантажується. Увімкніть це тут." },
+  "settings.protected.detailSystemOn": { "defaultMessage": "Деякі сервіси відтворюються лише в браузері, що проходить їхню перевірку захищеного відтворення. Sol відтворює їх рушієм Microsoft Edge, який оновлює Windows." },
+  "settings.protected.turnOn": { "defaultMessage": "Увімкнути" },
+  "settings.protected.on": { "defaultMessage": "Увімкнено" },
+  "settings.protected.turnOff": { "defaultMessage": "Вимкнути" },
+  "settings.protected.turnOffDetail": { "defaultMessage": "Відкриті захищені вкладки перестануть відтворюватися." },
+  "settings.protected.turnOffConfirm": { "defaultMessage": "Вимкнути" },
+  "settings.protected.howSystem": { "defaultMessage": "Рушій Microsoft Edge лише для цих сервісів" },
+  "settings.protected.howSystemDetail": { "defaultMessage": "Windows містить вебрушій Microsoft Edge (WebView2), який відтворює вміст із захистом Widevine і PlayReady. Sol показує його всередині вкладки лише тоді, коли ви відкриваєте підтримуваний сервіс. Усі інші сайти відкриваються в Sol як завжди." },
+  "settings.protected.privacySystemDetail": { "defaultMessage": "Входи й дані цих сервісів зберігаються окремо від решти перегляду, у власній теці Sol. Ліцензії на відтворення надходять від самого сервісу через модулі DRM рушія Microsoft Edge." },
   "settings.protected.install": {
     "defaultMessage": "Встановити ({size})"
   },

@@ -10,7 +10,7 @@ export const isProtectedMediaService = (value: unknown): value is ProtectedMedia
   typeof value === 'string' && (protectedMediaServices as readonly string[]).includes(value);
 export type TreeNode = { id: string; parentId: string; kind: 'folder' | 'tab'; title: string;
   url: string; position: number; pinned: boolean; expanded: boolean; live: boolean;
-  favorite: boolean; archived: boolean; currentUrl: string; closing: boolean; crashed?: boolean;
+  favorite: boolean; archived: boolean; currentUrl: string; closing: boolean; crashed?: boolean; developerPage?: boolean;
   pageTitle?: string; customTitle?: boolean; favicon?: string; archivedAt?: number;
   mediaCamera?: boolean; mediaMicrophone?: boolean; muted?: boolean; audible?: boolean;
   /** A protected tab's service (integrations/protected_media_host.cpp kServices). */
@@ -27,7 +27,7 @@ export type TreeNode = { id: string; parentId: string; kind: 'folder' | 'tab'; t
 /** A versioned favicon served by Sol to its trusted UI. */
 export function isFaviconUrl(value: unknown): value is string {
   return typeof value === 'string' && value === value.trim() &&
-    /^sol:\/\/ui\/favicon\/(?!\.)[a-z0-9.-]{1,253}\/v[1-9][0-9]{0,19}$/u.test(value);
+    /^sol:\/\/ui\/favicon\/(?:(?!\.)[a-z0-9.-]{1,253}|loopback:https?:(?:localhost|127\.0\.0\.1|ipv6):\d{1,5}|google:(?:document|spreadsheets|forms|presentation|drawings))\/v[1-9][0-9]{0,19}$/u.test(value);
 }
 /** An Arc-style Space: its own Pinned, Today and theme (hue/intensity for its switcher dot). */
 export type BrowsingProfileInfo = { id: string; name: string };
@@ -70,7 +70,8 @@ export type SplitViewInfo = { anchor: string; focused: string; expanded: string;
   canAdd: boolean; presets: SplitPreset[];
   /** A pane carried over the sidebar by its header: it leaves the split on release. */
   leaving?: string;
-  panes: { id: string; bounds: DockBounds; canGoBack: boolean; canGoForward: boolean; loading: boolean; borderColor: string }[];
+  panes: { id: string; bounds: DockBounds; canGoBack: boolean; canGoForward: boolean; loading: boolean; borderColor: string;
+    devTools?: DevToolsInfo; devicePreview?: DevicePreview }[];
   dividers: SplitDividerInfo[] };
 export type DevToolsInfo = { id: number; side: 'right' | 'bottom' | 'left' | 'window'; extent: number; header: DockBounds; divider: DockBounds };
 export type DeviceSettings = { enabled: boolean; width: number; height: number; dpr: number; scale: number; mobile: boolean; touch: boolean };
@@ -114,6 +115,8 @@ export type Snapshot = { revision: number; canGoBack: boolean; canGoForward: boo
   /** Windows 11 system backdrop behind a translucent window (the UI paints a tint over it). */
   backdrop?: 'mica' | 'acrylic';
   sidebarAddressBar?: boolean;
+  /** The active page has a developer toolbar above its content. */
+  developerPage?: boolean;
   /** Extensions pinned to the top bar, in pin order. */
   pinnedExtensions?: { id: string; name: string; icon?: string }[];
   browsingProbe?: boolean; browsingPreserved?: boolean; popupCount?: number; windowClosing?: boolean; activeCrashed?: boolean;
@@ -186,7 +189,7 @@ export function parseLinkRoutingSnapshot(value: unknown): LinkRoutingSnapshot {
     throw new Error('Invalid link routing snapshot');
   return { routing: value.routing, revision: value.revision };
 }
-export type BrowserPreferences = { schema: 1; searchEngine: SearchEngine; searchSuggestions?: boolean; siteSearches?: SiteSearch[]; siteSearchActivation?: SiteSearchActivation; autoArchiveHours?: number; autoPictureInPicture?: boolean; autoPipSites?: Record<string, boolean>; pipButton?: boolean; preloadOnHover?: boolean; sidebarAddressBar?: boolean; spaceShortcutsAlt?: boolean; contentBlocker?: boolean; littleSolLinks?: boolean; littleSolClick?: boolean; littleSolHotkey?: boolean; unloadMinutes?: number; clock?: Clock; backdrop?: Backdrop; libraryScreenshots?: LibraryScreenshots; downloadDirectory: string; askDownload: boolean;
+export type BrowserPreferences = { schema: 1; searchEngine: SearchEngine; searchSuggestions?: boolean; siteSearches?: SiteSearch[]; siteSearchActivation?: SiteSearchActivation; autoArchiveHours?: number; autoPictureInPicture?: boolean; autoPipSites?: Record<string, boolean>; pipButton?: boolean; preloadOnHover?: boolean; developerMode?: boolean; developerSites?: Record<string, boolean>; sidebarAddressBar?: boolean; spaceShortcutsAlt?: boolean; contentBlocker?: boolean; littleSolLinks?: boolean; littleSolClick?: boolean; littleSolHotkey?: boolean; unloadMinutes?: number; clock?: Clock; backdrop?: Backdrop; libraryScreenshots?: LibraryScreenshots; downloadDirectory: string; askDownload: boolean;
   littleSolBinding?: KeyBinding;
   linkRouting?: LinkRouting;
   notesProvider?: 'googleDocs' | 'word'; integrations?: IntegrationSettings; interfaceLanguage?: InterfaceLanguage;
@@ -206,7 +209,7 @@ export type SettingsCommand = { method: 'settings.get' | 'settings.ready' | 'set
   | { method: 'settings.set'; key: 'clock'; value: Clock }
   | { method: 'settings.set'; key: 'libraryScreenshots'; value: Exclude<LibraryScreenshots, 'ask'> }
   | { method: 'settings.set'; key: 'interfaceLanguage'; value: InterfaceLanguage }
-  | { method: 'settings.set'; key: 'askDownload' | 'searchSuggestions' | 'autoPictureInPicture' | 'pipButton' | 'preloadOnHover' | 'sidebarAddressBar' | 'spaceShortcutsAlt' | 'contentBlocker' | 'littleSolLinks' | 'littleSolClick' | 'littleSolHotkey'; value: boolean }
+  | { method: 'settings.set'; key: 'askDownload' | 'searchSuggestions' | 'autoPictureInPicture' | 'pipButton' | 'preloadOnHover' | 'developerMode' | 'sidebarAddressBar' | 'spaceShortcutsAlt' | 'contentBlocker' | 'littleSolLinks' | 'littleSolClick' | 'littleSolHotkey'; value: boolean }
   | { method: 'settings.set'; key: 'autoArchiveHours' | 'unloadMinutes'; value: number }
   | { method: 'settings.shortcut'; action: string; binding: KeyBinding | null }
   | { method: 'settings.set'; key: 'translationTarget'; value: string }
@@ -288,6 +291,7 @@ export function parseSettingsSnapshot(raw: string): SettingsSnapshot {
   if (object(prefs) && prefs.sidebarAddressBar !== undefined && typeof prefs.sidebarAddressBar !== 'boolean') throw new Error('Invalid address bar preference');
   if (object(prefs) && prefs.spaceShortcutsAlt !== undefined && typeof prefs.spaceShortcutsAlt !== 'boolean') throw new Error('Invalid Space shortcut preference');
   if (object(prefs) && prefs.preloadOnHover !== undefined && typeof prefs.preloadOnHover !== 'boolean') throw new Error('Invalid hover preload preference');
+  if (object(prefs) && prefs.developerMode !== undefined && typeof prefs.developerMode !== 'boolean') throw new Error('Invalid developer mode preference');
   if (object(prefs) && prefs.contentBlocker !== undefined && typeof prefs.contentBlocker !== 'boolean') throw new Error('Invalid content blocker preference');
   for (const key of ['littleSolLinks', 'littleSolClick', 'littleSolHotkey'] as const)
     if (object(prefs) && prefs[key] !== undefined && typeof prefs[key] !== 'boolean') throw new Error('Invalid Little Sol preference');
@@ -428,6 +432,8 @@ export type Command = { method: 'browser.getSnapshot' | 'navigation.back' | 'nav
       x: number; y: number; width: number; height: number; offerId?: number }
   | { method: 'integration.preview'; id: string; x: number; y: number; width: number; height: number }
   | { method: 'navigation.load'; url: string }
+  | { method: 'developer.action'; id: string; action: 'copy' | 'portrait' | 'capture' | 'console' | 'network' | 'inspect' | 'site' }
+  | { method: 'developer.action'; id: string; action: 'navigate'; url: string }
   | { method: 'probe.commandInput'; url: string }
   | { method: 'probe.commandCancel' }
   /** Probes only: native clicks the open popover's button with this label, or matching this selector. */
@@ -570,6 +576,7 @@ export function parseSnapshot(raw: string): Snapshot {
     if (s.addressRequest !== undefined && !integer(s.addressRequest)) throw new Error('Invalid address focus request');
     if (s.privateWindow !== undefined && s.privateWindow !== true) throw new Error('Invalid private window flag');
     if (s.sidebarAddressBar !== undefined && typeof s.sidebarAddressBar !== 'boolean') throw new Error('Invalid address bar preference');
+    if (s.developerPage !== undefined && typeof s.developerPage !== 'boolean') throw new Error('Invalid developer page flag');
     if (s.backdrop !== undefined && s.backdrop !== 'mica' && s.backdrop !== 'acrylic') throw new Error('Invalid backdrop');
     if (s.pinnedExtensions !== undefined && (!Array.isArray(s.pinnedExtensions) || s.pinnedExtensions.length > 12 || s.pinnedExtensions.some(e => {
         const v = e as Record<string, unknown>;
@@ -638,6 +645,7 @@ export function parseSnapshot(raw: string): Snapshot {
     const ids = new Map<string, Record<string, unknown>>();
     for (const n of s.nodes as unknown[]) {
       if (object(n) && n.crashed !== undefined && typeof n.crashed !== 'boolean') throw new Error('Invalid crashed page state');
+      if (object(n) && n.developerPage !== undefined && typeof n.developerPage !== 'boolean') throw new Error('Invalid developer tab flag');
       if (object(n) && (['mediaCamera', 'mediaMicrophone', 'muted', 'audible', 'mediaPlaying'].some(k => n[k] !== undefined && typeof n[k] !== 'boolean') ||
           (n.mediaService !== undefined && !isProtectedMediaService(n.mediaService)))) throw new Error('Invalid media state');
       if (object(n) && !validSplitMembership(n)) throw new Error('Invalid split membership');
@@ -698,6 +706,9 @@ function validSplitView(v: unknown): boolean {
       !Array.isArray(v.presets) || v.presets.length > 5 || v.presets.some(p => typeof p !== 'string' || !splitPresets.includes(p)) ||
       !Array.isArray(v.panes) || v.panes.length < 2 || v.panes.length > 4 || !Array.isArray(v.dividers) || v.dividers.length > 4) return false;
   if (v.panes.some(p => !object(p) || !splitId(p.id) || !dockBounds(p.bounds) ||
+        (p.devTools !== undefined && !validDevTools(p.devTools)) ||
+        (p.devicePreview !== undefined && !validDevicePreview(p.devicePreview)) ||
+        (object(p.devTools) && object(p.devicePreview) && p.devTools.id !== p.devicePreview.id) ||
         typeof p.canGoBack !== 'boolean' || typeof p.canGoForward !== 'boolean' || typeof p.loading !== 'boolean' ||
         typeof p.borderColor !== 'string' || !/^#[0-9a-f]{6}$/iu.test(p.borderColor))) return false;
   if (new Set(v.panes.map(p => (p as Record<string, unknown>).id)).size !== v.panes.length) return false;

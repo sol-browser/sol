@@ -57,7 +57,7 @@ target_sources(${CEF_TARGET} PRIVATE src/integrations/live_reader.cpp src/integr
 target_sources(${CEF_TARGET} PRIVATE src/experiments/google_integrations_probe.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/experiments/integration_live_check.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/app/auto_archive.cpp src/workspace/auto_archive_controller.cpp)
-target_sources(${CEF_TARGET} PRIVATE src/windows/link_peek_layout.cpp src/windows/link_peek_scene.cpp src/windows/auto_pip.cpp src/windows/video_pip_button.cpp src/windows/link_peek_close.cpp src/windows/link_peek_readiness.cpp src/workspace/link_peek_controller.cpp src/workspace/little_window_controller.cpp src/windows/background_host.cpp src/workspace/media_controller.cpp src/workspace/tab_menu_actions.cpp src/integrations/protected_media_host.cpp src/integrations/protected_media_installer.cpp src/integrations/protected_media_layout.cpp)
+target_sources(${CEF_TARGET} PRIVATE src/windows/link_peek_layout.cpp src/windows/link_peek_scene.cpp src/windows/auto_pip.cpp src/windows/video_pip_button.cpp src/windows/link_peek_close.cpp src/windows/link_peek_readiness.cpp src/workspace/link_peek_controller.cpp src/workspace/little_window_controller.cpp src/windows/background_host.cpp src/workspace/media_controller.cpp src/workspace/tab_menu_actions.cpp src/integrations/protected_media_host.cpp src/integrations/protected_media_webview2.cpp src/windows/developer_mode.cpp src/integrations/protected_media_installer.cpp src/integrations/protected_media_layout.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/app/preferences.cpp src/app/updates.cpp src/app/windows_locale.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/app/release_notes.cpp src/app/widevine.cpp src/app/memory_report.cpp src/integrations/x_unread.cpp src/integrations/whatsapp_unread.cpp src/integrations/reddit_unread.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/windows/tab_drag_preview.cpp)
@@ -104,6 +104,7 @@ target_sources(${CEF_TARGET} PRIVATE src/experiments/browsing_probe.cpp
   src/experiments/history_probe.cpp
   src/experiments/tab_actions_probe.cpp
   src/experiments/audible_probe.cpp
+  src/experiments/video_frames_probe.cpp
   src/experiments/web_audio_probe.cpp
   src/windows/page_animations.cpp
   src/experiments/downloads_page_probe.cpp
@@ -206,7 +207,8 @@ target_sources(${CEF_TARGET} PRIVATE src/experiments/lifecycle_probe.cpp src/exp
 target_sources(${CEF_TARGET} PRIVATE src/extensions/profile_guard.cpp src/extensions/shell_reset.cpp src/windows/tab_history_menu.cpp src/app/web_profile_repair.cpp src/extensions/install_notice.cpp src/extensions/pinned_extensions.cpp src/extensions/extension_catalog.cpp src/windows/extension_popup.cpp src/windows/sidebar_peek.cpp
   src/windows/extensions_window.cpp src/windows/passwords_window.cpp src/site/site_data.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/downloads/download_manager.cpp src/downloads/download_icons.cpp src/downloads/screenshots.cpp src/windows/shell_image.cpp src/windows/panel_popup.cpp src/windows/share_sheet.cpp src/windows/welcome_music.cpp src/windows/welcome_window.cpp src/windows/browser_icons.cpp src/windows/window_icons.cpp src/windows/website_popup_host.cpp)
-target_link_libraries(${CEF_TARGET} PRIVATE runtimeobject velopack mfplay mfuuid)
+target_sources(${CEF_TARGET} PRIVATE src/integrations/protected_media_window.cpp src/integrations/protected_media_player.cpp)
+target_link_libraries(${CEF_TARGET} PRIVATE runtimeobject velopack webview2 mfplay mfuuid)
 target_include_directories(${CEF_TARGET} PRIVATE src)
 SET_LIBRARY_TARGET_PROPERTIES(${CEF_TARGET})
 target_compile_options(${CEF_TARGET} PRIVATE /W4 /utf-8)
@@ -336,6 +338,11 @@ target_include_directories(protected_media_layout_test PRIVATE src)
 target_compile_definitions(protected_media_layout_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(protected_media_layout_test PRIVATE /W4 /WX /EHsc /utf-8)
 add_test(NAME protected_media_layout COMMAND protected_media_layout_test)
+
+add_executable(development_page_test "${CMAKE_SOURCE_DIR}/tests/native/development_page_test.cpp")
+target_include_directories(development_page_test PRIVATE src)
+target_compile_options(development_page_test PRIVATE /W4 /WX /EHsc /utf-8)
+add_test(NAME development_page COMMAND development_page_test)
 
 add_executable(recent_cycle_test "${CMAKE_SOURCE_DIR}/tests/native/recent_cycle_test.cpp")
 target_include_directories(recent_cycle_test PRIVATE src)

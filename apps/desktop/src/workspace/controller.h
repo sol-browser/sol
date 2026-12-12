@@ -220,6 +220,13 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   bool WindowClosing() const { return shutting_down_; }
   bool OnCrashed(CefRefPtr<CefBrowser> browser);
   void Reload(bool bypass = false);
+  // Developer mode applies in this window (the preference; probes only with --probe-developer-mode).
+  bool DeveloperMode() const;
+  // Developer mode is on and |url| is a local or .test site (navigation/development_page.h).
+  bool DevelopmentPage(const std::string& url) const;
+  void DeveloperAction(CefRefPtr<CefDictionaryValue> request, Reply done);
+  // Refresh the site toolbar and tab labels after a per-origin change.
+  void DeveloperModeChanged() { Publish(); }
   void NavigateHistory(bool forward);
   bool SplitResizeHovered(const std::string& anchor) const;
   // Ctrl+Alt+arrows: focus the neighbouring pane of the split on screen.

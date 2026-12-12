@@ -1,5 +1,8 @@
 // Cloud-folder sync core (docs/sync.md): Argon2id, the encrypted vault and
 // device files, last-writer-wins merging and cloud folder detection.
+#include "history/favicon_cache.h"
+#include "import/formats/favicons.h"
+#include "storage/history_store.h"
 #include "sync/sync_crypto.h"
 #include "sync/sync_folder.h"
 #include "sync/sync_model.h"
@@ -693,14 +696,29 @@ std::set<std::string> SpaceNames(VirtualPc& pc) {
 }
 bool Converged(VirtualPc& a, VirtualPc& b) { return a.All() == b.All(); }
 
-// Site icons of synced pages travel with the records; one icon per host, never flipped.
+// Each icon key keeps the first PNG that reached the vault.
 void TestIcons() {
-  Check(SyncedIconHost("https://Mail.Example.test:8443/inbox?x#y") == "mail.example.test" && SyncedIconHost("http://a-b.test") == "a-b.test",
+  Check(SyncedIconKey("https://Mail.Example.test:8443/inbox?x#y") == "mail.example.test" && SyncedIconKey("http://a-b.test") == "a-b.test",
         "icon host is the lowercase DNS host");
   for (const char* url : {"file:///C:/a.pdf", "chrome://settings", "https://user@example.test/", "https://[::1]/", "https://ex ample.test/", ""})
-    Check(SyncedIconHost(url).empty(), "no icon host for other addresses");
-  Check(IconKeyHost("icon/example.test") == "example.test" && IconKeyHost("icon/Example.test").empty() && IconKeyHost("icon/").empty() &&
-        IconKeyHost("icon/a/b").empty() && IconKeyHost("node/x").empty() && IsIconKey("icon/x") && !IsTreeKey("icon/x"), "icon keys");
+    Check(SyncedIconKey(url).empty(), "no icon key for other addresses");
+  for (const char* url : {"http://localhost:3000/", "https://LOCALHOST.:5173/", "http://app.localhost:8080/",
+                         "http://127.0.0.1/", "http://127.0.0.2:3000/", "http://[::1]:3000/"})
+    Check(SyncedIconKey(url).empty(), "loopback pages never offer icons");
+  Check(SyncedIconKey("https://127.example.test/") == "127.example.test", "an ordinary DNS name starting with 127 still syncs");
+  for (const char* record : {"icon/localhost", "icon/app.localhost", "icon/127.0.0.1", "icon/127.0.0.2", "icon/[::1]"})
+    Check(IconCacheKey(record).empty() && IsKnownRecordKey(record), "old loopback icon records are known but never imported");
+  Check(IconCacheKey("icon/example.test") == "example.test" && IconCacheKey("icon/Example.test").empty() && IconCacheKey("icon/").empty() &&
+        IconCacheKey("icon/a/b").empty() && IconCacheKey("node/x").empty() && IsIconKey("icon/x") && !IsTreeKey("icon/x"), "icon keys");
+  Check(SyncedIconKey("https://docs.google.com/a/example.test/document/d/sample/edit") == "google:document" &&
+        SyncedIconKey("https://docs.google.com/spreadsheets/d/sample/edit") == "google:spreadsheets" &&
+        SyncedIconKey("https://docs.google.com:8443/document/") == "docs.google.com",
+        "Google editor URLs match their local cache keys");
+  Check(IconCacheKey("icon-editor/document") == "google:document" &&
+        IconCacheKey("icon/docs.google.com") == "docs.google.com" &&
+        IconCacheKey("icon-editor/spreadsheets/extra").empty() &&
+        IsKnownRecordKey("icon-editor/forms") && !IsKnownRecordKey("icon-editor/future"),
+        "known editor records and the legacy host decode independently");
   auto tree = SampleTree();
   auto& nodes = tree.nodes;
   nodes[0].url = "https://mail.test/inbox";      // Favorite
@@ -709,7 +727,7 @@ void TestIcons() {
   nodes[4].url = "https://today-only.test/";     // Today: not synced
   nodes[5].url = "https://archived.test/";       // Archived: not synced
   nodes[6].url = "https://tracker.test/other";   // Pinned in Space 2, same host
-  const auto hosts = SyncedIconHosts(tree);
+  const auto hosts = SyncedIconKeys(tree);
   Check(hosts.size() == 3 && hosts.contains("mail.test") && hosts.contains("spec.test") && hosts.contains("tracker.test") &&
         hosts.at("tracker.test") == std::set<std::string>{"default"}, "icon hosts of Pinned and Favorites only, with their profile");
   const std::string png = std::string("\x89PNG\r\n\x1a\n", 8) + "pixels";
@@ -724,6 +742,78 @@ void TestIcons() {
   Check(ParseIconValue(Base64Encode(png), parsed) && parsed == png, "icon record parses");
   Check(!ParseIconValue(Base64Encode("GIF89a"), parsed) && !ParseIconValue("not base64!", parsed) &&
         !ParseIconValue(Base64Encode(std::string("\x89PNG\r\n\x1a\n", 8) + std::string(16 * 1024, 'x')), parsed), "only PNGs up to 16 KiB");
+}
+
+void TestSyncedEditorIcons() {
+  const std::string sheets = "google:spreadsheets", forms = "google:forms";
+  const fs::path fixture = fs::path(RED_SYNC_FIXTURES) / "chromium" / "Favicons";
+  const auto pngs = red::importer::ReadChromiumFavicons(fixture, {sheets, forms});
+  Check(pngs.size() == 2 && pngs.at(sheets) != pngs.at(forms), "distinct editor PNG fixtures");
+  if (pngs.size() != 2) return;
+
+  auto tree = SampleTree();
+  tree.nodes[2].url = "https://docs.google.com/spreadsheets/d/report/edit";
+  tree.nodes[3].url = "https://docs.google.com/forms/d/registration/edit";
+  tree.nodes[6].url = "http://localhost:5173/preview";
+  const auto local_pin = "node/" + tree.nodes[6].id;
+  const auto keys = SyncedIconKeys(tree);
+  Check(keys.contains(sheets) && keys.contains(forms) && !keys.contains("docs.google.com"),
+        "pinned editors request separate cache keys");
+
+  const auto root = TempDir(L"editor-icons"), cloud = root / "cloud";
+  fs::create_directories(cloud);
+  LocalSync sender, receiver;
+  OpenedVault sender_vault, receiver_vault;
+  constexpr auto passphrase = "fixture sync passphrase";
+  constexpr auto legacy_key = "icon/docs.google.com";
+  int64_t now = 1800000000000;
+  Check(SetUp(root / "A" / "Sync", cloud, passphrase, JoinMode::Merge, sender, sender_vault, kFast) == SetupStatus::Ok,
+        "editor icon sender creates vault");
+  auto legacy = TreeValues(tree);
+  legacy[legacy_key] = Base64Encode(pngs.at(sheets));
+  legacy["icon/localhost"] = Base64Encode(pngs.at(forms));
+  Prepared before;
+  Check(Prepare(sender, sender_vault, legacy, ++now, &IsTreeKey, before) == PassStatus::Ok &&
+        Commit(sender, sender_vault, before, {}) == PassStatus::Ok, "legacy peer published a shared Docs icon");
+  Values base, offered = TreeValues(tree);
+  Check(ReadBaseValues(sender, sender_vault, base), "sender reads its legacy base");
+  Values no_cached_editors;
+  AddIconValues(keys, {{"docs.google.com", pngs.at(sheets)}}, base, no_cached_editors);
+  Check(no_cached_editors == Values{{legacy_key, legacy.at(legacy_key)}}, "legacy PNG never seeds a scoped editor record");
+  AddIconValues(keys, pngs, base, offered);
+  Check(offered.contains(legacy_key) && offered.contains("icon-editor/spreadsheets") && offered.contains("icon-editor/forms"),
+        "upgraded sender offers actual editor PNGs alongside the legacy record");
+  Prepared sent;
+  Check(Prepare(sender, sender_vault, offered, ++now, &IsTreeKey, sent) == PassStatus::Ok &&
+        Commit(sender, sender_vault, sent, {}) == PassStatus::Ok, "editor records reach the encrypted vault");
+  Check(SetUp(root / "B" / "Sync", cloud, passphrase, JoinMode::UseSynced, receiver, receiver_vault, kFast) == SetupStatus::Ok,
+        "fresh receiver joins vault");
+  Prepared received;
+  Check(Prepare(receiver, receiver_vault, {}, ++now, &IsTreeKey, received) == PassStatus::Ok && received.use_synced_tree,
+        "fresh receiver gets the pinned tree and icon records");
+  Check(received.live.contains(local_pin) && !received.live.contains("icon/localhost"),
+        "a loopback pin survives sync while the old host icon is retired");
+  std::map<std::string, std::string> icons;
+  for (const auto& [record, value] : received.live) {
+    const auto key = IconCacheKey(record);
+    std::string png;
+    if (!key.empty() && ParseIconValue(value, png)) icons.emplace(key, std::move(png));
+  }
+  {
+    red::HistoryStore history;
+    Check(history.Open(root / "B" / "history.sqlite3"), "receiver opens its local icon store");
+    const auto saved = history.ImportFavicons(std::move(icons), now);
+    Check(saved && saved->contains(sheets) && saved->contains(forms) && saved->at(sheets) == pngs.at(sheets) &&
+          saved->at(forms) == pngs.at(forms), "receiver persists each real PNG under its editor key");
+    red::FaviconCache cache;
+    for (const auto& [key, png] : history.Favicons(10)) cache.Seed(key, png);
+    Check(cache.FallbackPng(sheets) == pngs.at(sheets) && cache.FallbackPng(forms) == pngs.at(forms) &&
+          cache.Url(sheets) != cache.Url(forms), "cold bookmarks can read both icons without a navigation");
+  }
+  sender_vault.Close();
+  receiver_vault.Close();
+  std::error_code ignored;
+  fs::remove_all(root, ignored);
 }
 
 void TestVirtualPcs() {
@@ -930,6 +1020,7 @@ int main(int argc, char** argv) {
   TestTree();
   TestSplits();
   TestIcons();
+  TestSyncedEditorIcons();
   TestVirtualPcs();
   TestPasswords();
   TestArgon2();

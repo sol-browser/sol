@@ -115,6 +115,11 @@ CefRect EmbeddedContent::PhysicalBounds() const {
   const auto state = state_.lock();
   return PagePhysicalBounds(state && state->content ? state->content->GetIdentifier() : -1);
 }
+void EmbeddedContent::SetDeveloperPages(std::set<int> pages) {
+  if (developer_pages_ == pages) return;
+  developer_pages_ = std::move(pages);
+  Relayout();
+}
 void EmbeddedContent::Relayout() {
   if (!cold_cover_) FinishPresentation(presentation_generation_, false);
   Resize(bounds_);
@@ -250,8 +255,8 @@ void EmbeddedContent::Resize(const CefRect& bounds) {
   if (HasLinkPeek()) { LayoutLinkPeek(); return; }
   if (split_enabled_) { LayoutSplit(); return; }
   const auto state = state_.lock();
-  if (state && state->devtools_dock) state->devtools_dock->Layout(WorkspacePhysicalBounds(),
-      state->content ? state->content->GetIdentifier() : -1, IsFullscreen());
+  const int active = state && state->content ? state->content->GetIdentifier() : -1;
+  if (state && state->devtools_dock) state->devtools_dock->Layout(LayoutArea(active), active, IsFullscreen());
   for (const auto& [id, browser] : browsers_) {
     const HWND handle = browser->GetHost()->GetWindowHandle();
     auto target = PagePhysicalBounds(id);
@@ -586,6 +591,11 @@ void EmbeddedContent::ExitFullscreenFor(int id) {
   HideNotification();
   fullscreen_id_ = -1;
   ApplyFullscreenWindow(true);
+  if (state && state->session && state->session->protected_media &&
+      state->session->protected_media->SystemEngine() && state->session->protected_media->Get(id)) {
+    state->session->protected_media->Control(id, "exit-fullscreen");
+    return;
+  }
   const auto found = browsers_.find(id);
   if (found != browsers_.end()) found->second->GetHost()->ExitFullscreen(true);
 }
@@ -714,7 +724,10 @@ void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
   if (IsSplitPage(id)) {
     const bool changed = state->content != browser;
     state->content = browser; if (!state->ui_editing) state->keyboard_target = id;
-    LayoutSplit();
+    // SetSplitPages already applied any change of membership or geometry.
+    // A click between visible panes changes just the active target and border.
+    if (state->devtools_dock) state->devtools_dock->FocusPane(id);
+    if (split_focused_ != id) UpdateSplitCorners();
     ReleaseShownAnimations(id);
 #if CEF_API_ADDED(CEF_EXPERIMENTAL)
     if (changed) browser->GetHost()->NotifyTabActivated();
@@ -732,7 +745,7 @@ void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
     FinishPresentation(presentation_generation_, false, false, true);
     presentations_[id].activated_ms = GetTickCount64();
     crash_presented_ = -1;
-    if (state->devtools_dock) state->devtools_dock->Layout(WorkspacePhysicalBounds(), id, IsFullscreen());
+    if (state->devtools_dock) state->devtools_dock->Layout(LayoutArea(id), id, IsFullscreen());
     state->content = browser;
 #if CEF_API_ADDED(CEF_EXPERIMENTAL)
     browser->GetHost()->NotifyTabActivated();
@@ -766,7 +779,7 @@ void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
   presentations_[id].activated_ms = GetTickCount64();
   crash_presented_ = -1;
   if (fullscreen_id_ != -1 && fullscreen_id_ != id) { ExitFullscreenFor(fullscreen_id_); Resize(bounds_); }
-  if (state->devtools_dock) state->devtools_dock->Layout(WorkspacePhysicalBounds(), id, IsFullscreen());
+  if (state->devtools_dock) state->devtools_dock->Layout(LayoutArea(id), id, IsFullscreen());
   const auto physical = PagePhysicalBounds(id);
   const auto previous = browsers_.find(previous_id);
   const HWND backdrop = previous != browsers_.end() && previous_id != id ? previous->second->GetHost()->GetWindowHandle() : nullptr;
@@ -878,14 +891,29 @@ void EmbeddedContent::PresentCrash(CefRefPtr<CefBrowser> browser) {
   corners_.Hide();
   FocusShell(state);
 }
+bool EmbeddedContent::TopContentGroupIntact(HWND root, std::set<HWND> children) const {
+  HWND next = GetTopWindow(root);
+  if (const HWND sidebar = InlineSidebar()) {
+    if (next != sidebar) return false;
+    next = GetWindow(next, GW_HWNDNEXT);
+  }
+  while (!children.empty()) {
+    if (!next || !children.erase(next)) return false;
+    next = GetWindow(next, GW_HWNDNEXT);
+  }
+  return true;
+}
+
 void EmbeddedContent::RaiseActive() {
   auto state = state_.lock();
   if (state && state->window && HasLinkPeek()) { LayoutLinkPeek(); return; }
   if (!state || !state->window || !state->content || !browsers_.contains(state->content->GetIdentifier())) return;
-  if (split_enabled_) { LayoutSplit(); return; }
-  if (state->devtools_dock) state->devtools_dock->Layout(WorkspacePhysicalBounds(), state->content->GetIdentifier(), IsFullscreen());
+  if (split_enabled_) {
+    if (!SplitStackIntact(state->window->GetWindowHandle())) LayoutSplit();
+    return;
+  }
+  if (state->devtools_dock) state->devtools_dock->Layout(LayoutArea(state->content->GetIdentifier()), state->content->GetIdentifier(), IsFullscreen());
   const HWND sidebar = InlineSidebar();
-  const HWND above = state->devtools_dock ? state->devtools_dock->StackAfter(sidebar) : sidebar;
   // Chrome can show a newly-created child again after OnAfterCreated hid it.
   // Reconcile our managed children on native show/reorder events as well.
   for (const auto& [id, browser] : browsers_) {
@@ -894,13 +922,27 @@ void EmbeddedContent::RaiseActive() {
         IsWindowVisible(other)) HidePage(id, other);
   }
   const auto retained = browsers_.find(presentation_backdrop_id_);
+  const auto handle = state->content->GetHost()->GetWindowHandle();
+  if (state->devtools_dock && retained == browsers_.end() && split_leaving_.empty() && !IsFullscreen() &&
+      crash_presented_ != state->content->GetIdentifier() && IsWindowVisible(handle)) {
+    // Chrome raises a clicked page. Its dock occupies a separate rectangle,
+    // so only their position relative to the shell and sidebar matters.
+    std::set<HWND> group;
+    if (state->devtools_dock->CollectVisibleChildren(group) && !group.empty() && ActiveMatchesBounds()) {
+      group.insert(handle);
+      if (TopContentGroupIntact(state->window->GetWindowHandle(), std::move(group))) {
+        if (!corners_.visible()) UpdateCorners();
+        return;
+      }
+    }
+  }
+  const HWND above = state->devtools_dock ? state->devtools_dock->StackAfter(sidebar) : sidebar;
   if (retained != browsers_.end()) {
     const auto backdrop = retained->second->GetHost()->GetWindowHandle();
     if (IsWindowVisible(backdrop) && GetWindow(backdrop, GW_HWNDPREV) != above)
       SetWindowPos(backdrop, above ? above : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     return;
   }
-  const auto handle = state->content->GetHost()->GetWindowHandle();
   if (crash_presented_ == state->content->GetIdentifier()) {
     if (IsWindowVisible(handle)) ShowWindow(handle, SW_HIDE);
     return;

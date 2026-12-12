@@ -15,11 +15,13 @@ class DevToolsDock {
   void Attached(int target, CefRefPtr<CefBrowser> frontend);
   void Detached(int target, int frontend);
   CefRect PageBounds(int target, const CefRect& area) const;
-  void Layout(const CefRect& area, int active, bool fullscreen);
+  void Layout(const CefRect& area, int active, bool fullscreen, const std::map<int, CefRect>* panes = nullptr);
+  void FocusPane(int target);
   HWND StackAfter(HWND above) const;
+  bool CollectVisibleChildren(std::set<HWND>& children) const;
   void SetSide(int target, DevToolsSide side);
   void ToggleDock(int target);
-  CefRefPtr<CefDictionaryValue> Describe() const;
+  CefRefPtr<CefDictionaryValue> Describe(int target = -1) const;
   bool Control(int frontend, const std::string& action);
   // From the separate window's own strip: acts on that window's page, which
   // need not be the active one (device preview only works on the active page).
@@ -39,9 +41,10 @@ class DevToolsDock {
   void SetLive(bool live) { live_ = live; }
   bool SetDevice(int frontend, const DeviceConfig& config);
   bool ToggleDevice(int target);
-  CefRefPtr<CefDictionaryValue> DescribeDevice() const;
+  CefRefPtr<CefDictionaryValue> DescribeDevice(int target = -1) const;
  private:
   struct Entry;
+  int VisibleTarget(int frontend) const;
   std::shared_ptr<Entry> Ensure(int target);
   void Relayout();
   void Reopen(int target, int attempt = 0);
@@ -50,7 +53,6 @@ class DevToolsDock {
   std::weak_ptr<State> state_;
   std::map<int, std::shared_ptr<Entry>> entries_;
   DevToolsSide preferred_ = DevToolsSide::Right;
-  CefRect area_;
   int active_ = -1;
   bool fullscreen_ = false;
   bool refresh_queued_ = false;

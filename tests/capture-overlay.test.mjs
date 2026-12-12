@@ -10,6 +10,8 @@ test('the capture state from the browser is validated', () => {
   const value = parseCaptureState(JSON.stringify(state()));
   assert.equal(value.generation, 3);
   assert.equal(value.boxes.length, 12);
+  assert.equal(parseCaptureState(JSON.stringify(state({ portrait: true }))).portrait, true);
+  assert.throws(() => parseCaptureState(JSON.stringify(state({ portrait: 'yes' }))));
   for (const bad of [state({ generation: 1.5 }), state({ boxes: [1, 2, 3] }), state({ boxes: [1, 2, 3, 'x'] }),
     state({ view: { x: 0, y: 0, width: 0, height: 10 } }), state({ page: { width: 'a', height: 1 } }), state({ picture: { x: 0, y: 0, width: 0, height: 5 } }),
     state({ picture: undefined }), state({ full: 'yes' }), state({ more: undefined }), { generation: 1 }, null])

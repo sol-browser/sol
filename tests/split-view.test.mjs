@@ -2,7 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseSnapshotUpdate } from '../packages/browser-contracts/src/index.ts';
-import { dividerKey, dividerLabel, dividerStep, splitLanding, splitMembers, splitNamedMember, splitRowCompact, SPLIT_SEGMENT_MIN_WIDTH } from '../apps/browser-ui/src/split-model.ts';
+import { dividerKey, dividerLabel, dividerStep, splitLanding, splitMembers, splitNamedMember, splitRowCompact,
+  SPLIT_SEGMENT_MIN_WIDTH, visibleInspectors } from '../apps/browser-ui/src/split-model.ts';
+
+test('visible inspectors stay with their panes across focus, expansion and preview', () => {
+  const a = { id: 'a', devTools: { id: 21 } }, b = { id: 'b', devTools: { id: 35 } };
+  const snapshot = { devTools: a.devTools, splitView: { panes: [a, b], focused: 'a', expanded: '' } };
+  assert.deepEqual(visibleInspectors(snapshot), [a, b]);
+  snapshot.splitView.focused = 'b';
+  snapshot.devTools = b.devTools;
+  assert.deepEqual(visibleInspectors(snapshot), [a, b]);
+  snapshot.splitView.expanded = 'b';
+  assert.deepEqual(visibleInspectors(snapshot), [b]);
+  assert.deepEqual(visibleInspectors({ ...snapshot, linkPeek: {} }).map(v => v.devTools), [b.devTools]);
+  delete snapshot.splitView;
+  assert.deepEqual(visibleInspectors(snapshot), [snapshot]);
+});
 
 const source = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const node = (id, extra = {}) => ({ id, parentId: '', kind: 'tab', title: id, url: '', position: 0, pinned: false, expanded: true,

@@ -1,5 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { googleEditor } from '../apps/browser-ui/src/google-editor-icon.ts';
+
+test('the Google editor fallback distinguishes archived document types', () => {
+  for (const editor of ['document', 'spreadsheets', 'forms', 'presentation', 'drawings'])
+    assert.equal(googleEditor(`https://docs.google.com/${editor}/u/0/d/sample/edit`), editor);
+  assert.equal(googleEditor('https://docs.google.com/a/org.example/forms/d/sample/edit'), 'forms');
+  assert.equal(googleEditor('https://docs.google.com.example.test/forms/d/sample/edit'), undefined);
+  assert.equal(googleEditor('https://docs.google.com/forms.example/d/sample/edit'), undefined);
+});
 import { parseHistoryPage, groupByDay, dayLabel, host } from '../apps/browser-ui/src/history-model.ts';
 
 const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime();

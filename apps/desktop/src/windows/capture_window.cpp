@@ -352,10 +352,11 @@ CefRefPtr<CefWindow> CaptureWindow::parent() const {
   const auto state = state_.lock(); return state ? state->window : nullptr;
 }
 
-void CaptureWindow::Start() {
+void CaptureWindow::Start(bool portrait) {
   const auto state = state_.lock();
   if (!state || !state->window || !state->content || !state->ui_context || is_open() || snapping_) return;
   page_ = state->content;
+  portrait_ = portrait;
   finishing_ = full_failed_ = full_running_ = false; full_passes_ = 0; ++full_request_;
   Snap();
   state->Record("capture_window_started");
@@ -518,7 +519,8 @@ std::string CaptureWindow::Response() const {
     picture->SetDouble("width", shot_->pic_width); picture->SetDouble("height", shot_->pic_height);
     response->SetDictionary("picture", picture);
     response->SetBool("full", shot_->full);
-    response->SetBool("more", FullComing());
+    response->SetBool("more", !portrait_ && FullComing());
+    response->SetBool("portrait", portrait_);
     auto boxes = CefListValue::Create();
     size_t i = 0;
     for (const auto& box : shot_->boxes) for (const int v : box) boxes->SetInt(i++, v);
@@ -665,11 +667,38 @@ bool CaptureWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fra
   if (!state->workspace || state->workspace->WindowClosing()) { callback->Failure(409, "Browser is closing"); return true; }
   if (method == "capture.ready" && data->GetSize() == 1) {
     ready_ = true; callback->Success(Response()); Show();
+    if (portrait_) return true;
     // The whole page once the window covers it (a moment for it to be on screen).
     CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<CaptureWindow> weak) {
       if (const auto self = weak.lock()) self->StartFull();
     }, weak_from_this()), 120);
     return true;
+  }
+  if (portrait_ && method != "capture.cancel") {
+    const auto action = data->GetString("action").ToString();
+    const int palette = data->GetInt("palette"), padding = data->GetInt("padding");
+    if (method != "capture.portrait" || data->GetSize() != 4 || !shot_ || !ready_ || finishing_ ||
+        data->GetType("palette") != VTYPE_INT || palette < 0 || palette > 3 ||
+        data->GetType("padding") != VTYPE_INT || padding < 2 || padding > 24 ||
+        data->GetType("action") != VTYPE_STRING || (action != "copy" && action != "download")) {
+      callback->Failure(400, "Invalid portrait request"); return true;
+    }
+    finishing_ = true;
+    CefPostTask(TID_FILE_USER_BLOCKING, base::BindOnce([](std::weak_ptr<CaptureWindow> weak, std::shared_ptr<Shot> shot,
+        int palette, int padding, ScreenshotAction action) {
+      auto image = PortraitPng(shot->png, palette, padding);
+      CefPostTask(TID_UI, base::BindOnce([](std::weak_ptr<CaptureWindow> weak, std::shared_ptr<Shot> shot,
+          ScreenshotAction action, std::optional<std::string> image) {
+        const auto self = weak.lock();
+        if (!self || self->shot_ != shot || !self->finishing_) return;
+        if (const auto owner = self->state_.lock(); owner && owner->workspace) {
+          if (image) DeliverScreenshot(owner, std::move(*image), action, false, false);
+          else owner->workspace->Notify("Could not render the portrait.");
+        }
+        self->Done();
+      }, weak, shot, action, std::move(image)));
+    }, weak_from_this(), shot_, palette, padding, action == "copy" ? ScreenshotAction::Copy : ScreenshotAction::Save));
+    callback->Success(Response()); return true;
   }
   if (method == "capture.full" && data->GetSize() == 2 && data->GetType("after") == VTYPE_INT) {
     // Answers when a whole-page picture newer than |after| is there, or when none is coming.

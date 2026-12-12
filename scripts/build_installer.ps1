@@ -75,6 +75,7 @@ Copy-Item -LiteralPath (Join-Path $repoRoot 'third_party/cef/LICENSE.txt') -Dest
 Copy-Item -LiteralPath (Join-Path $repoRoot 'third_party/cef/CREDITS.html') -Destination (Join-Path $notices 'Chromium-CREDITS.html')
 # Velopack (setup, Update.exe, velopack_libc.dll) is MIT: its notice goes with every copy.
 Copy-Item -LiteralPath (Join-Path $repoRoot 'licenses/Velopack-LICENSE.txt') -Destination (Join-Path $notices 'Velopack-LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path $repoRoot 'licenses/WebView2-SDK-LICENSE.txt') -Destination (Join-Path $notices 'WebView2-SDK-LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $repoRoot 'licenses/translation') -Destination $notices -Recurse -Force
 # zstd (cloud sync) is BSD-3-Clause: its notice goes with every binary copy.
 Copy-Item -LiteralPath (Join-Path $repoRoot 'third_party/zstd/LICENSE') -Destination (Join-Path $notices 'zstd-LICENSE.txt')

@@ -60,7 +60,7 @@ struct Prepared {
 // tree keys) and the tree comes only from other PCs; if they have none, the
 // pass merges instead.
 // Record kinds this version reads and writes: profile/, space/, node/,
-// split/, password/, icon/. A record of any other kind came from a newer Sol;
+// split/, password/, icon/, icon-editor/. A record of any other kind came from a newer Sol;
 // Prepare carries it unchanged instead of treating it as deleted here.
 bool IsKnownRecordKey(std::string_view key);
 PassStatus Prepare(const LocalSync& local, const OpenedVault& vault, const Values& local_values, int64_t now_ms,

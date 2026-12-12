@@ -6,6 +6,7 @@
 #include "app/session.h"
 #include "site/boost_store.h"
 #include "windows/boosts.h"
+#include "windows/developer_mode.h"
 namespace red {
 namespace {
 struct Permission { const char* key; cef_content_setting_types_t type; bool can_ask; };
@@ -60,6 +61,10 @@ CefRefPtr<CefDictionaryValue> SiteInfo(const std::shared_ptr<State>& state) {
   }
   info->SetList("permissions", list);
   if (!origin.empty() && state->content) info->SetBool("autoPip", AutoPipEnabled(state, state->content));
+  // Developer mode for this site (windows/developer_mode.h), while the setting is on.
+  if (!origin.empty() && state->content && state->session && state->session->preferences &&
+      state->session->preferences->Get().developer_mode && !state->private_window)
+    info->SetBool("developer", DeveloperSiteEnabled(state->session->preferences->Get(), state->content->GetMainFrame()->GetURL().ToString()));
   if (const auto key = BoostKeyFromOrigin(origin); !key.empty() && state->session && state->session->boosts) {
     // The Boost of this exact host (a parent domain's Boost also applies but is edited on that domain).
     const auto* boost = state->session->boosts->Find(key);

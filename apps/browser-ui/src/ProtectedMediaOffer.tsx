@@ -47,6 +47,7 @@ export function ProtectedMediaOffer({ offer, opening }: { offer: ProtectedMediaO
   const errorText = (code: string) => t(`settings.protected.error.${errorKeys.find(key => key === code) ?? 'unavailable'}`);
   const service = offer.service;
   const installed = status.state === 'installed';
+  const system = status.engine === 'system';
   const failure = error || (status.state === 'failed' ? status.error : '');
 
   return <section className="pin-editor move-confirm install-confirm protected-offer" role="alertdialog" aria-modal="true"
@@ -65,7 +66,7 @@ export function ProtectedMediaOffer({ offer, opening }: { offer: ProtectedMediaO
         {!installed && <span className="experimental-tag">{t('settings.protected.experimental')}</span>}</h2>
     </header>
     {installed ? <p id="protected-offer-detail">{t('panel.protected.readyDetail', { service })}</p> : <>
-      <p id="protected-offer-detail">{t('panel.protected.detail', { service })}</p>
+      <p id="protected-offer-detail">{t(system ? 'panel.protected.detailSystem' : 'panel.protected.detail', { service })}</p>
       <p>{t('panel.protected.differs')}</p>
     </>}
     {status.state === 'downloading' && <div className="protected-offer-progress">
@@ -89,7 +90,8 @@ export function ProtectedMediaOffer({ offer, opening }: { offer: ProtectedMediaO
         <button type="button" onClick={close}>{t('panel.protected.later')}</button>
         <button type="submit" ref={focusOnMount} data-action="protected-install" disabled={sending || !status.available || status.manual}
           onClick={() => void run('protected.install')}>
-          {t(status.state === 'failed' ? 'settings.protected.retry' : 'settings.protected.install', { size: size(status.download) })}</button>
+          {system ? t('settings.protected.turnOn') :
+            t(status.state === 'failed' ? 'settings.protected.retry' : 'settings.protected.install', { size: size(status.download) })}</button>
       </>}
     </footer>
   </section>;

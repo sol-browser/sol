@@ -283,8 +283,8 @@ def main():
             db.execute("UPDATE spaces SET theme_palette=?, theme_noise=0 WHERE id=(SELECT active_space FROM state)",
                        ('2,3,380,66,0,0,100,30,850,27,120,850,62,240,850,37,90',))
         flag = f'--probe-sidebar-peek={host}' if host else '--probe-sidebar-peek'
-        # ~40 s of checks plus the folder picker's; 45 s left too little room.
-        directory, rows = run(url, [flag], allow_failure=True, profile=profile, timeout=60)
+        # The full native probe allows retries for Figma and each pin transition.
+        directory, rows = run(url, [flag], allow_failure=True, profile=profile, timeout=85)
         with sqlite3.connect(database) as db:
             saved_pin = db.execute("SELECT title,url FROM nodes WHERE id='11111111-1111-4111-8111-000000000008'").fetchone()
     finally:

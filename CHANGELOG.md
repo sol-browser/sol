@@ -17,6 +17,29 @@ One short line that sums up the release. Optional; the website shows it as the h
 New things first, smaller fixes under "### Fixes". Describe the result for the user, not the code.
 -->
 
+## 0.15.0 — 2026-12-13
+
+Spotify without a download, and a developer mode for the sites you build.
+
+- **Protected services without a download:** Spotify and other services that
+  need protected playback now play with Microsoft Edge's engine, which is part
+  of Windows. Nothing is downloaded: turn it on in Settings → Protected content
+  or when Sol offers it. If you installed the Streaming DRM helper, Sol
+  switches over automatically.
+- **Developer mode:** local sites such as localhost and 127.0.0.1 get a
+  toolbar above the page with the full address, Console, Network, Inspect,
+  screenshots and Portrait shots on a gradient background. These pages reload
+  without the cache and are never unloaded or archived. Site controls turn it
+  on for any other site; Settings → Tabs turns it off.
+
+### Fixes
+
+- In Split View, each pane keeps its own DevTools open while you work in the
+  other one.
+- Local sites on different ports no longer share one icon.
+- Google Docs, Sheets, Forms, Slides and Drawings each show their own icon,
+  also in History, imported bookmarks and on your other PCs.
+
 ## 0.14.0 — 2026-12-07
 
 The address bar in the sidebar, lighter menus and an engine security update.

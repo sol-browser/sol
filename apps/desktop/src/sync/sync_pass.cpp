@@ -1,5 +1,7 @@
 #include "sync/sync_pass.h"
 #include "import/formats/json_lite.h"
+#include "sync/sync_passwords.h"
+#include "sync/sync_tree.h"
 #include <system_error>
 
 namespace red::sync {
@@ -209,9 +211,7 @@ PassStatus Prepare(const LocalSync& local, const OpenedVault& vault, const Value
 }
 
 bool IsKnownRecordKey(std::string_view key) {
-  for (const std::string_view kind : {"profile/", "space/", "node/", "split/", "password/", "icon/"})
-    if (key.starts_with(kind)) return true;
-  return false;
+  return IsTreeKey(key) || IsPasswordKey(key) || IsIconKey(key);
 }
 
 bool ReadBaseValues(const LocalSync& local, const OpenedVault& vault, Values& out) {

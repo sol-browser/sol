@@ -9,6 +9,7 @@ import { Library } from './Library';
 import { Peek } from './Peek';
 import { SidebarResizer } from './SidebarResizer';
 import { AddressButton } from './AddressButton';
+import { DeveloperToolbar } from './DeveloperToolbar';
 import { AddressLoading } from './AddressLoading';
 import { NavigationButtons } from './NavigationButtons';
 import { usesSidebarAddress } from './sidebar-presentation';
@@ -36,6 +37,7 @@ import { Settings } from './Settings';
 import { installNativeInputFocus } from './native-input-focus';
 import { DownloadRing, DownloadsButton } from './Downloads';
 import { SplitView } from './SplitView';
+import { visibleInspectors } from './split-model';
 import { LinkPeek } from './LinkPeek';
 import { VenetianMask } from 'lucide-react';
 import { BoostEditor } from './BoostEditor';
@@ -403,12 +405,19 @@ function Shell() {
         select={section => void send({ method: 'library.setSection', section })} error={error}
         createSpace={() => void send({ method: 'space.startCreate' })} editSpace={anchor => openPanel('space', anchor)}
         openProfiles={() => void send({ method: 'settings.openProfiles' })} close={() => void send({ method: 'library.setOpen', open: false })} />}
-      {snapshot.splitView && <SplitView view={snapshot.splitView} nodes={snapshot.nodes ?? []} disabled={!ready || busy} command={send} action={action} />}
-      {snapshot.devTools && <DevToolsDock key={`${snapshot.devTools.id}-${snapshot.devTools.side}`} dock={snapshot.devTools} deviceEnabled={!!snapshot.devicePreview?.enabled} apply={apply} onError={setError} />}
-      {snapshot.devicePreview?.enabled && <DeviceToolbar key={snapshot.devicePreview.id} device={snapshot.devicePreview} apply={apply} onError={setError} />}
+      {snapshot.splitView && <SplitView view={snapshot.splitView} nodes={snapshot.nodes ?? []} disabled={!ready || busy} command={send} action={action}
+        developerBars={!snapshot.browserFullscreen && !snapshot.linkPeek && !little} searchEngine={snapshot.searchEngine} />}
+      {visibleInspectors(snapshot).flatMap(({ devTools, devicePreview }) => [
+        devTools && <DevToolsDock key={`dock-${devTools.id}-${devTools.side}`} dock={devTools}
+          deviceEnabled={!!devicePreview?.enabled} apply={apply} onError={setError} />,
+        devicePreview?.enabled && <DeviceToolbar key={`device-${devicePreview.id}`} device={devicePreview} apply={apply} onError={setError} />
+      ])}
       <section ref={webSlot} className="web-slot" aria-label={t('toolbar.websiteArea')} data-split={!!snapshot.splitView} style={snapshot.linkPeek?.composed ? {left:snapshot.linkPeek.area.x,top:snapshot.linkPeek.area.y,width:snapshot.linkPeek.area.width,height:snapshot.linkPeek.area.height,right:'auto',bottom:'auto'} : undefined}>{snapshot.activeCrashed && !snapshot.splitView ?
         <div className="empty-space page-failure" role="alert"><span className="empty-mark">r</span><h2>{t('toolbar.crash')}</h2><p>{t('toolbar.crashHint')}</p><button type="button" disabled={!ready} onClick={() => void send({ method: 'navigation.reload' })}>{t('toolbar.reloadPage')}</button></div> :
-        !snapshot.activeId && <EmptyStart snapshot={snapshot} load={url => send({ method: 'navigation.load', url })} activate={id => action({ method: 'tree.activate', id })} />}</section>
+        !snapshot.activeId && <EmptyStart snapshot={snapshot} load={url => send({ method: 'navigation.load', url })} activate={id => action({ method: 'tree.activate', id })} />}
+        {!snapshot.splitView && !snapshot.browserFullscreen && !snapshot.linkPeek && snapshot.developerPage && activeNode &&
+          <DeveloperToolbar node={activeNode} disabled={!ready || busy} command={send} searchEngine={snapshot.searchEngine} />}
+      </section>
       {snapshot.linkPeek && <LinkPeek peek={snapshot.linkPeek} command={send} />}
     </>}
   </main>;

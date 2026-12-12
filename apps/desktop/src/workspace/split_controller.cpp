@@ -208,6 +208,11 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::DescribeSplitView() const {
     row->SetBool("canGoBack",browser && browser->CanGoBack());
     row->SetBool("canGoForward",browser && browser->CanGoForward());
     row->SetBool("loading",browser && browser->IsLoading());
+    if (browser && state->devtools_dock && !HasLinkPeek()) {
+      const int target = browser->GetIdentifier();
+      if (auto dock = state->devtools_dock->Describe(target)) row->SetDictionary("devTools", dock);
+      if (auto device = state->devtools_dock->DescribeDevice(target)) row->SetDictionary("devicePreview", device);
+    }
     const auto border = state->embedded->SplitBorder(slot);
     char hex[8]{}; std::snprintf(hex,sizeof(hex),"#%02x%02x%02x",static_cast<unsigned>(GetRValue(border)),static_cast<unsigned>(GetGValue(border)),static_cast<unsigned>(GetBValue(border)));
     row->SetString("borderColor",hex);

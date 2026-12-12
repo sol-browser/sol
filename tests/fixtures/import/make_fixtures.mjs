@@ -155,6 +155,12 @@ function ico(images) {
     dir.writeUInt32LE(data.length, e + 8); dir.writeUInt32LE(offset, e + 12); offset += data.length; });
   return Buffer.concat([dir, ...images.map(([, data]) => data)]);
 }
+const scopedIcons = [
+  ['http://localhost:3000/', 'http://localhost:3000/icon.png', [210, 10, 20]],
+  ['http://localhost:5173/preview', 'http://localhost:5173/favicon.ico', [10, 210, 20]],
+  ['https://docs.google.com/spreadsheets/d/report/edit', 'https://ssl.gstatic.com/sheets/icon.png', [10, 20, 210]],
+  ['https://docs.google.com/forms/d/registration/edit', 'https://ssl.gstatic.com/forms/icon.png', [210, 20, 200]],
+];
 {
   const db = new DatabaseSync(join(chromium, 'Favicons'));
   db.exec('CREATE TABLE favicons (id INTEGER PRIMARY KEY, url LONGVARCHAR NOT NULL, icon_type INTEGER DEFAULT 1);' +
@@ -166,6 +172,14 @@ function ico(images) {
   bitmap.run(2, Buffer.from('not an image'), 16, 16);                                          // Refused
   bitmap.run(3, png(16, [0, 0, 200]), 16, 16);                                                 // Not imported (no tab/bookmark)
   db.prepare("INSERT INTO icon_mapping (page_url,icon_id) VALUES ('https://docs.example.test/',1),('https://tracker.example.test/?q=a&b=1',2),('https://other.example.test/',3)").run();
+  const favicon = db.prepare('INSERT INTO favicons VALUES (?, ?, 1)');
+  const mapping = db.prepare('INSERT INTO icon_mapping (page_url,icon_id) VALUES (?, ?)');
+  for (const [index, [page, icon, color]] of scopedIcons.entries()) {
+    const id = index + 4;
+    favicon.run(id, icon);
+    bitmap.run(id, png(32, color), 32, 32);
+    mapping.run(page, id);
+  }
   db.close();
 }
 {
@@ -177,6 +191,19 @@ function ico(images) {
   db.prepare("INSERT INTO moz_icons (id,icon_url,width,root,data) VALUES (2,'https://root.example.test/favicon.ico',16,1,?)").run(png(16, [7, 8, 9]));
   db.prepare("INSERT INTO moz_pages_w_icons VALUES (1,'https://zen.example.test/today',0)").run();
   db.prepare('INSERT INTO moz_icons_to_pages VALUES (1,1)').run();
+  const favicon = db.prepare('INSERT INTO moz_icons (id,icon_url,width,root,data) VALUES (?,?,?,?,?)');
+  const pageUrl = db.prepare('INSERT INTO moz_pages_w_icons VALUES (?, ?, 0)');
+  const mapping = db.prepare('INSERT INTO moz_icons_to_pages VALUES (?, ?)');
+  for (const [index, [page, icon, color]] of scopedIcons.entries()) {
+    const id = index + 3;
+    const rootIcon = index === 1;  // This local app has only an origin icon in Firefox.
+    favicon.run(id, icon, 32, Number(rootIcon), png(32, color));
+    if (!rootIcon) {
+      pageUrl.run(id, page);
+      mapping.run(id, id);
+    }
+  }
+  favicon.run(7, 'https://docs.google.com/presentation/favicon.ico', 32, 1, png(32, [1, 2, 3]));
   db.close();
 }
 firefoxProfile('firefox-primary', 'correct horse');

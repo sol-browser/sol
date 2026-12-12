@@ -50,11 +50,14 @@ CefRect EmbeddedContent::SplitCell(int slot) const {
 CefRect EmbeddedContent::LayoutArea(int id) const {
   if (fullscreen_id_ == id && id != -1) return FullClientBounds();
   if (IsLinkPeek(id)) return LinkPeekViewport();
-  if (!IsSplitPage(id)) return browser_fullscreen_ ? FullClientBounds() : WorkspacePhysicalBounds();
-  auto area = SplitCell(SplitSlot(id));
+  const bool split = IsSplitPage(id);
+  auto area = split ? SplitCell(SplitSlot(id)) : browser_fullscreen_ ? FullClientBounds() : WorkspacePhysicalBounds();
+  if (!split && !HasDeveloperBar(id)) return area;
   const auto state = state_.lock();
   const double scale = state && state->window ? state->window->GetDisplay()->GetDeviceScaleFactor() : 1.;
-  const int border = std::max(1,static_cast<int>(std::lround(scale))), header = static_cast<int>(std::lround(30*scale));
+  const int border = split ? std::max(1,static_cast<int>(std::lround(scale))) : 0;
+  // Space for the shell's pane header and DeveloperToolbar, above both the page and dock.
+  const int header = static_cast<int>(std::lround(((split ? 30 : 0) + (HasDeveloperBar(id) ? 40 : 0)) * scale));
   area.x += border; area.y += header; area.width = std::max(1,area.width-2*border); area.height = std::max(1,area.height-header-border);
   return area;
 }
@@ -63,6 +66,11 @@ void EmbeddedContent::SetSplitPages(std::vector<int> pages, const SplitNode& lay
                        std::any_of(pages.begin(), pages.end(), [](int id) { return id != -1; });
   if (!enabled) pages.clear();
   const bool changed = enabled != split_enabled_ || pages != split_pages_;
+  const bool grid = enabled && linked && LinkableSplitGrid(layout);
+  // Selection is not a geometry change. In particular, do not reapply the
+  // compositor clip on every native focus notification and selection reply.
+  if (!changed && enabled && layout == split_layout_ && grid == split_linked_ &&
+      expanded == split_expanded_ && crashed == split_crashed_ && split_clipped_.empty()) return;
   if (changed) {
     // Returning to a split cancels the pending single-page reveal.
     FinishPresentation(presentation_generation_, false, !enabled);
@@ -80,23 +88,53 @@ void EmbeddedContent::SetSplitPages(std::vector<int> pages, const SplitNode& lay
     split_clipped_.clear(); split_live_ = false;
   }
   split_enabled_ = enabled; split_pages_ = std::move(pages);
-  split_layout_ = enabled ? layout : SplitNode{}; split_linked_ = enabled && linked && LinkableSplitGrid(layout);
+  split_layout_ = enabled ? layout : SplitNode{}; split_linked_ = grid;
   split_expanded_ = enabled ? expanded : -1;
   split_crashed_ = crashed;
   if (enabled) LayoutSplit();
   else if (changed) { Resize(bounds_); RaiseActive(); }
 }
+bool EmbeddedContent::SplitPageVisible(int id) const {
+  return IsSplitPage(id) && !split_crashed_.contains(id) &&
+      (fullscreen_id_ == -1 || fullscreen_id_ == id) && (split_expanded_ == -1 || split_expanded_ == id);
+}
+bool EmbeddedContent::SplitStackIntact(HWND root) const {
+  const auto state = state_.lock();
+  if (!state || split_live_ || !split_clipped_.empty()) return false;
+  // Chrome raises a clicked child. The panes and their docks do not overlap,
+  // so any order between them is valid above the shell and below the sidebar.
+  std::set<HWND> children;
+  if (state->devtools_dock && !state->devtools_dock->CollectVisibleChildren(children)) return false;
+  for (const auto& [id, browser] : browsers_) {
+    const HWND child = browser->GetHost()->GetWindowHandle();
+    const bool visible = SplitPageVisible(id);
+    if (visible != !!IsWindowVisible(child)) return false;
+    if (!visible) continue;
+    RECT rect{};
+    if (!GetWindowRect(child, &rect)) return false;
+    POINT origin{rect.left, rect.top};
+    ScreenToClient(root, &origin);
+    if (PagePhysicalBounds(id) != CefRect(origin.x, origin.y, rect.right - rect.left, rect.bottom - rect.top)) return false;
+    children.insert(child);
+  }
+  return TopContentGroupIntact(root, std::move(children));
+}
 void EmbeddedContent::LayoutSplit() {
   if (HasLinkPeek()) { LayoutLinkPeek(); return; }
   const auto state = state_.lock(); if (!state || !state->window || !split_enabled_) return;
+  if (state->devtools_regression) state->Record("devtools_split_layout");
   const int active = state->content ? state->content->GetIdentifier() : -1;
-  if (state->devtools_dock) state->devtools_dock->Layout(LayoutArea(active),active,IsFullscreen());
+  if (state->devtools_dock) {
+    std::map<int, CefRect> areas;
+    for (const int id : split_pages_)
+      if (SplitPageVisible(id) && browsers_.contains(id)) areas.emplace(id, LayoutArea(id));
+    state->devtools_dock->Layout({}, active, IsFullscreen(), &areas);
+  }
   const HWND root = state->window->GetWindowHandle();
   HWND above = InlineSidebar();
   if (state->devtools_dock) above = state->devtools_dock->StackAfter(above);
   for (const auto& [id,browser] : browsers_) {
-    const bool shown = IsSplitPage(id) && !split_crashed_.contains(id) &&
-        (fullscreen_id_ == -1 || fullscreen_id_ == id) && (split_expanded_ == -1 || split_expanded_ == id);
+    const bool shown = SplitPageVisible(id);
     const auto handle = browser->GetHost()->GetWindowHandle();
     if (!shown) { if (IsWindowVisible(handle)) ShowWindow(handle,SW_HIDE); continue; }
     const auto target = PagePhysicalBounds(id);
@@ -125,6 +163,7 @@ void EmbeddedContent::UpdateSplitCorners() {
   UpdateLinkStatus();
   const auto state = state_.lock();
   if (!state || !state->window || !split_enabled_ || fullscreen_id_ != -1) { corners_.Hide(); return; }
+  split_focused_ = state->content ? state->content->GetIdentifier() : -1;
   std::vector<RECT> frames;
   std::vector<COLORREF> borders;
   for (int slot = 0; slot < static_cast<int>(split_pages_.size()); ++slot) {

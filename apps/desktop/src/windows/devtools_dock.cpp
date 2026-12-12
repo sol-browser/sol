@@ -17,12 +17,15 @@ namespace {
 constexpr int kHeader = 28, kDivider = 5;
 int DeviceToolbarHeight(const CefRect& page, float scale) { return std::lround((page.width / scale < 340 ? 88 : 60) * scale); }
 float Scale(const std::shared_ptr<State>& s) { return s->window->GetDisplay()->GetDeviceScaleFactor(); }
-void Place(HWND window, const CefRect& r, bool show) {
-  if (!window || !IsWindow(window)) return;
-  if (!show) { if (IsWindowVisible(window)) ShowWindow(window, SW_HIDE); return; }
+bool MatchesBounds(HWND window, const CefRect& r) {
   RECT now{}; GetWindowRect(window, &now);
   POINT origin{now.left, now.top}; ScreenToClient(GetParent(window), &origin);
-  if (origin.x != r.x || origin.y != r.y || now.right - now.left != r.width || now.bottom - now.top != r.height || !IsWindowVisible(window))
+  return origin.x == r.x && origin.y == r.y && now.right - now.left == r.width && now.bottom - now.top == r.height;
+}
+void Place(HWND window, const CefRect& r) {
+  if (!window || !IsWindow(window)) return;
+  if (r.IsEmpty()) { if (IsWindowVisible(window)) ShowWindow(window, SW_HIDE); return; }
+  if (!MatchesBounds(window, r) || !IsWindowVisible(window))
     SetWindowPos(window, nullptr, r.x, r.y, r.width, r.height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 CefRefPtr<CefDictionaryValue> Bounds(const CefRect& r, float scale) {
@@ -38,7 +41,8 @@ struct DevToolsDock::Entry {
   DevToolsSide last_dock=DevToolsSide::Right;
   int width = 420, height = 300;
   bool reopening = false;
-  CefRect header, divider;
+  CefRect area, header, divider;  // Empty area means the inspected page is hidden.
+  CefRect frontend_bounds;
   std::shared_ptr<DeviceEmulation> device;
   std::shared_ptr<DevToolsWindow> window;  // Separate window (side Window) once created.
   explicit Entry(DevToolsSide value) : side(value) {}
@@ -133,16 +137,29 @@ CefRect DevToolsDock::DeviceViewport(int target, const CefRect& area, double* pr
 CefRect DevToolsDock::PageBounds(int target, const CefRect& area) const {
   return DeviceViewport(target, DockedPageBounds(target, area));
 }
-void DevToolsDock::Layout(const CefRect& area, int active, bool fullscreen) {
-  bool changed = area_ != area || active_ != active || fullscreen_ != fullscreen;
-  area_ = area; active_ = active; fullscreen_ = fullscreen;
+void DevToolsDock::FocusPane(int target) {
+  if (target == active_) return;
+  const int previous = active_;
+  active_ = target;
+  for (const auto& [id, entry] : entries_)
+    if (entry->window && (id == previous || id == target)) entry->window->Publish();
+}
+void DevToolsDock::Layout(const CefRect& single, int active, bool fullscreen, const std::map<int, CefRect>* panes) {
+  bool changed = active_ != active || fullscreen_ != fullscreen;
+  active_ = active; fullscreen_ = fullscreen;
   auto s = state_.lock(); if (!s || !s->window) return;
   const int header = std::lround(kHeader * Scale(s));
   const int gap = std::max(1, static_cast<int>(std::lround(kDivider * Scale(s))));
   for (const auto& [target, entry] : entries_) {
     const auto frontend = s->browsers.find(entry->frontend);
     if (frontend == s->browsers.end()) continue;
-    if (target == active && entry->device) {
+    CefRect area;
+    if (panes) {
+      if (const auto pane = panes->find(target); pane != panes->end()) area = pane->second;
+    } else if (target == active) area = single;
+    changed |= entry->area != area;
+    entry->area = area;
+    if (!area.IsEmpty() && entry->device) {
       double zoom = 1;
       DeviceViewport(target, DockedPageBounds(target, area), &zoom);
       entry->device->Apply(zoom);
@@ -153,8 +170,8 @@ void DevToolsDock::Layout(const CefRect& area, int active, bool fullscreen) {
       continue;
     }
     const HWND hwnd = frontend->second->GetHost()->GetWindowHandle();
-    const bool show = target == active && !fullscreen && !entry->reopening;
-    if (!show) { Place(hwnd, {}, false); continue; }
+    const bool show = !area.IsEmpty() && !fullscreen && !entry->reopening;
+    if (!show) { entry->frontend_bounds = {}; Place(hwnd, {}); continue; }
     const auto page = DockedPageBounds(target, area);
     auto dock = area, divider = area;
     if (entry->side == DevToolsSide::Bottom) {
@@ -169,7 +186,8 @@ void DevToolsDock::Layout(const CefRect& area, int active, bool fullscreen) {
     const CefRect title(dock.x, dock.y, dock.width, std::min(header, dock.height));
     changed |= title != entry->header || divider != entry->divider;
     entry->header = title; entry->divider = divider;
-    Place(hwnd, CefRect(dock.x, dock.y + header, std::max(1, dock.width), std::max(1, dock.height - header)), true);
+    entry->frontend_bounds = CefRect(dock.x, dock.y + header, std::max(1, dock.width), std::max(1, dock.height - header));
+    Place(hwnd, entry->frontend_bounds);
   }
   // Publish after the caller commits its active page. No recursive layouts or
   // privileged bridge in DevTools: the existing trusted Shell paints controls
@@ -191,39 +209,73 @@ void DevToolsDock::Relayout() {
     s->embedded->Relayout(); s->embedded->QueueRaise(); s->workspace->Refresh();
   }
 }
+bool DevToolsDock::CollectVisibleChildren(std::set<HWND>& children) const {
+  const auto state = state_.lock();
+  if (!state) return false;
+  for (const auto& [target, entry] : entries_) {
+    if (entry->side == DevToolsSide::Window) continue;
+    const auto frontend = state->browsers.find(entry->frontend);
+    if (frontend == state->browsers.end()) continue;
+    const HWND child = frontend->second->GetHost()->GetWindowHandle();
+    const bool visible = !entry->frontend_bounds.IsEmpty();
+    if (visible != !!IsWindowVisible(child) || (visible && !MatchesBounds(child, entry->frontend_bounds))) return false;
+    if (visible) children.insert(child);
+  }
+  return true;
+}
 HWND DevToolsDock::StackAfter(HWND above) const {
   const auto state = state_.lock();
-  const auto active = entries_.find(active_);
-  if (!state || !state->window || fullscreen_ || active == entries_.end() ||
-      active->second->side == DevToolsSide::Window || active->second->reopening) return above;
-  const auto frontend = state->browsers.find(active->second->frontend);
-  if (frontend == state->browsers.end()) return above;
-  const HWND root = state->window->GetWindowHandle(), child = frontend->second->GetHost()->GetWindowHandle();
-  if (IsIconic(root) || !IsWindowVisible(child) || GetAncestor(child, GA_PARENT) != root) return above;
-  // The same stack pass places the site windows below the dock. Leaving the
-  // inspector in the old z-order lets Alloy's full-client input child cover it.
-  if (GetWindow(child, GW_HWNDPREV) != above &&
-      !SetWindowPos(child, above ? above : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)) return above;
-  return child;
+  if (!state || !state->window || fullscreen_) return above;
+  const HWND root = state->window->GetWindowHandle();
+  if (IsIconic(root)) return above;
+  // Stable target order, independent of keyboard focus. Keep every inspector
+  // above the full-client shell input child, below the floating sidebar.
+  for (const auto& [target, entry] : entries_) {
+    if (entry->area.IsEmpty() || entry->side == DevToolsSide::Window || entry->reopening) continue;
+    const auto frontend = state->browsers.find(entry->frontend);
+    if (frontend == state->browsers.end()) continue;
+    const HWND child = frontend->second->GetHost()->GetWindowHandle();
+    if (!IsWindowVisible(child) || GetAncestor(child, GA_PARENT) != root) continue;
+    if (GetWindow(child, GW_HWNDPREV) != above) {
+      if (!SetWindowPos(child, above ? above : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)) continue;
+      if (state->devtools_regression) state->Record("devtools_native_restack");
+    }
+    above = child;
+  }
+  return above;
 }
-CefRefPtr<CefDictionaryValue> DevToolsDock::Describe() const {
-  auto s = state_.lock(); const auto at = entries_.find(active_);
+CefRefPtr<CefDictionaryValue> DevToolsDock::Describe(int target) const {
+  if (target == -1) target = active_;
+  auto s = state_.lock(); const auto at = entries_.find(target);
   if (!s || !s->window || fullscreen_ || at == entries_.end()) return nullptr;
   const auto& entry = *at->second;
-  if (entry.frontend == -1 || entry.reopening) return nullptr;
+  if (entry.frontend == -1 || entry.reopening || entry.area.IsEmpty()) return nullptr;
   auto result = CefDictionaryValue::Create(); result->SetInt("id", entry.frontend);
   result->SetString("side", entry.side==DevToolsSide::Window ? "window" : entry.side == DevToolsSide::Bottom ? "bottom" : entry.side == DevToolsSide::Left ? "left" : "right");
   const float scale = Scale(s);
-  const auto page = DockedPageBounds(active_, area_);
+  const auto page = DockedPageBounds(target, entry.area);
   if (entry.side==DevToolsSide::Window) return nullptr;  // Its controls are in its own window.
-  result->SetInt("extent", std::lround(((entry.side == DevToolsSide::Bottom ? area_.height - page.height : area_.width - page.width) / scale) - kDivider));
+  result->SetInt("extent", std::lround(((entry.side == DevToolsSide::Bottom ? entry.area.height - page.height : entry.area.width - page.width) / scale) - kDivider));
   result->SetDictionary("header", Bounds(entry.header, scale)); result->SetDictionary("divider", Bounds(entry.divider, scale));
   return result;
 }
+int DevToolsDock::VisibleTarget(int frontend) const {
+  const auto s = state_.lock();
+  if (!s || fullscreen_ || !s->content || s->content->GetIdentifier() != active_) return -1;
+  const auto binding = s->devtools_targets.find(frontend);
+  if (binding == s->devtools_targets.end()) return -1;
+  const int target = binding->second;
+  const auto at = entries_.find(target);
+  if (at == entries_.end() || at->second->frontend != frontend || at->second->reopening ||
+      at->second->area.IsEmpty() || !s->browsers.contains(target)) return -1;
+  if (target != active_ && (!s->embedded || !s->embedded->IsSplitPage(target))) return -1;
+  return target;
+}
 bool DevToolsDock::Control(int frontend, const std::string& action) {
-  auto s = state_.lock(); const auto at = entries_.find(active_);
-  if (!s || !s->content || s->content->GetIdentifier() != active_ || at == entries_.end() || at->second->frontend != frontend) return false;
-  if (action == "device") return ToggleDevice(active_);
+  const int target = VisibleTarget(frontend);
+  auto s = state_.lock(); const auto at = entries_.find(target);
+  if (!s || at == entries_.end()) return false;
+  if (action == "device") return ToggleDevice(target);
   if (action == "focus") {
     if (fullscreen_ || !at->second->device || !at->second->device->config().enabled || at->second->reopening) return false;
     // Re-focusing a native widget during pointerdown can discard Blink's
@@ -235,8 +287,9 @@ bool DevToolsDock::Control(int frontend, const std::string& action) {
     }
     return true;
   }
-  if (action == "close") ClosePageDevTools(s, active_);
-  else SetSide(active_, action == "bottom" ? DevToolsSide::Bottom : action == "left" ? DevToolsSide::Left : action == "window" ? DevToolsSide::Window : DevToolsSide::Right);
+  if (at->second->side == DevToolsSide::Window) return false;
+  if (action == "close") ClosePageDevTools(s, target);
+  else SetSide(target, action == "bottom" ? DevToolsSide::Bottom : action == "left" ? DevToolsSide::Left : action == "window" ? DevToolsSide::Window : DevToolsSide::Right);
   return true;
 }
 bool DevToolsDock::ControlTarget(int target, const std::string& action) {
@@ -257,8 +310,8 @@ bool DevToolsDock::DeviceEnabled(int target) const {
   return at != entries_.end() && at->second->device && at->second->device->config().enabled;
 }
 bool DevToolsDock::Resize(int frontend, int extent, bool live) {
-  const auto at = entries_.find(active_); auto s = state_.lock();
-  if (!s || !s->content || s->content->GetIdentifier() != active_ || fullscreen_ || at == entries_.end() || at->second->frontend != frontend) return false;
+  const auto at = entries_.find(VisibleTarget(frontend)); auto s = state_.lock();
+  if (!s || at == entries_.end()) return false;
   auto& entry = *at->second;
   if (entry.side == DevToolsSide::Window || entry.reopening) return false;
   (entry.side == DevToolsSide::Bottom ? entry.height : entry.width) = extent;
@@ -270,8 +323,8 @@ bool DevToolsDock::Resize(int frontend, int extent, bool live) {
   return true;
 }
 bool DevToolsDock::Hovered(int frontend) const {
-  const auto at = entries_.find(active_); auto s = state_.lock();
-  if (!s || !s->window || fullscreen_ || at == entries_.end() || at->second->frontend != frontend) return false;
+  const auto at = entries_.find(VisibleTarget(frontend)); auto s = state_.lock();
+  if (!s || !s->window || at == entries_.end() || at->second->side == DevToolsSide::Window) return false;
   POINT point{}; const HWND root = s->window->GetWindowHandle();
   if (!GetCursorPos(&point) || GetAncestor(WindowFromPoint(point), GA_ROOT) != root || !ScreenToClient(root, &point)) return false;
   const auto& r = at->second->divider;
@@ -279,26 +332,28 @@ bool DevToolsDock::Hovered(int frontend) const {
   return PtInRect(&rect, point) != FALSE;
 }
 bool DevToolsDock::SetDevice(int frontend, const DeviceConfig& config) {
-  auto s = state_.lock(); const auto at = entries_.find(active_);
-  if (!s || !s->content || fullscreen_ || s->content->GetIdentifier() != active_ || at == entries_.end() ||
-      at->second->frontend != frontend || at->second->reopening) return false;
+  const int target = VisibleTarget(frontend);
+  auto s = state_.lock(); const auto at = entries_.find(target);
+  if (!s || at == entries_.end()) return false;
   auto& entry = *at->second;
-  if (!entry.device) entry.device = std::make_shared<DeviceEmulation>(state_, s->content);
+  if (!entry.device) entry.device = std::make_shared<DeviceEmulation>(state_, s->browsers.at(target));
   entry.device->Set(config); Relayout(); return true;
 }
 bool DevToolsDock::ToggleDevice(int target) {
-  const auto at = entries_.find(target); if (at == entries_.end() || target != active_) return false;
+  const auto at = entries_.find(target); if (at == entries_.end()) return false;
   auto config = at->second->device ? at->second->device->config() : DeviceConfig{};
   config.enabled = !config.enabled; return SetDevice(at->second->frontend, config);
 }
-CefRefPtr<CefDictionaryValue> DevToolsDock::DescribeDevice() const {
-  auto s = state_.lock(); const auto at = entries_.find(active_);
+CefRefPtr<CefDictionaryValue> DevToolsDock::DescribeDevice(int target) const {
+  if (target == -1) target = active_;
+  auto s = state_.lock(); const auto at = entries_.find(target);
   if (!s || !s->window || fullscreen_ || at == entries_.end() || at->second->frontend == -1 || at->second->reopening) return nullptr;
   const auto& entry = *at->second;
+  if (entry.area.IsEmpty()) return nullptr;
   const auto config = entry.device ? entry.device->config() : DeviceConfig{};
-  const float scale = Scale(s); const auto area = DockedPageBounds(active_, area_);
+  const float scale = Scale(s); const auto area = DockedPageBounds(target, entry.area);
   auto toolbar = area; toolbar.height = DeviceToolbarHeight(area, scale);
-  const auto viewport = DeviceViewport(active_, area);
+  const auto viewport = DeviceViewport(target, area);
   auto result = CefDictionaryValue::Create(); result->SetInt("id", entry.frontend);
   result->SetBool("enabled", config.enabled); result->SetInt("width", config.width); result->SetInt("height", config.height);
   result->SetDouble("dpr", config.dpr); result->SetDouble("scale", config.scale);

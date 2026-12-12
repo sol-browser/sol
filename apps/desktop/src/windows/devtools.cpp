@@ -1,6 +1,7 @@
 #include "app/session.h"
 #include "windows/devtools.h"
 #include "windows/devtools_dock.h"
+#include "windows/developer_mode.h"
 #include "navigation/shortcuts.h"
 #include "workspace/controller.h"
 #include "windows/window_close.h"
@@ -45,6 +46,9 @@ class InspectorClient final : public CefClient, public CefLifeSpanHandler, publi
     if (auto s = state_.lock()) {
       s->browsers[browser->GetIdentifier()] = browser;
       s->devtools_targets[browser->GetIdentifier()] = target_;
+      // The new browser can still report !IsLoading() before the first
+      // document starts. Keep the latest requested panel until OnLoadEnd.
+      s->devtools_panel_requests.try_emplace(target_, "");
       auto d = CefDictionaryValue::Create(); d->SetInt("browser_id", browser->GetIdentifier()); d->SetInt("target_id", target_);
       const auto hwnd = browser->GetHost()->GetWindowHandle();
       docked_ = s->window && GetParent(hwnd) == s->window->GetWindowHandle();
@@ -59,11 +63,13 @@ class InspectorClient final : public CefClient, public CefLifeSpanHandler, publi
     if (frame->IsMain()) if (auto s = state_.lock()) {
       auto d = CefDictionaryValue::Create(); d->SetInt("browser_id", browser->GetIdentifier());
       d->SetInt("target_id", target_); d->SetInt("http_status", status); s->Record("devtools_loaded", d);
+      RunDevToolsPanelRequest(s, browser, target_);  // Console, Network or Inspect asked for before it loaded.
     }
   }
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
     if (auto s = state_.lock()) {
       const auto id = browser->GetIdentifier(); s->devtools_targets.erase(id); s->browsers.erase(id);
+      s->devtools_panel_requests.erase(target_);
       if (docked_) s->docked_devtools_closed_ms = GetTickCount64();
       if (s->devtools_dock) s->devtools_dock->Detached(target_, id);
       auto d = CefDictionaryValue::Create(); d->SetInt("browser_id", id); d->SetInt("target_id", target_);

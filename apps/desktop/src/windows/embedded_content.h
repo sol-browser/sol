@@ -28,6 +28,8 @@ class EmbeddedContent {
   // Chrome so its screen-space anchors (e.g. Save password) follow that move.
   void NotifyWindowMoved();
   void Relayout();  // Dock placement changed without changing the workspace.
+  void SetDeveloperPages(std::set<int> pages);
+  bool HasDeveloperBar(int id) const { return developer_pages_.contains(id) && !IsFullscreen(); }
   // Repaints the page corners after the workspace background changed (theme).
   void RefreshCorners() { UpdateCorners(); }
   void RefreshTheme();
@@ -205,6 +207,9 @@ class EmbeddedContent {
   CefRect PagePhysicalBounds(int id) const;
   CefRect LayoutArea(int id) const;
   void LayoutSplit();
+  bool SplitPageVisible(int id) const;
+  bool SplitStackIntact(HWND root) const;
+  bool TopContentGroupIntact(HWND root, std::set<HWND> children) const;
   void Shape(HWND handle) const;
   void LayoutLinkPeek();
   void ShapeLinkPeek(HWND handle) const;
@@ -221,6 +226,7 @@ class EmbeddedContent {
   // (node ID, history page) -> client.
   std::function<CefRefPtr<CefClient>(const std::string&, bool)> client_factory_;
   std::map<int, CefRefPtr<CefBrowser>> browsers_;
+  std::set<int> developer_pages_;
   HWINEVENTHOOK stacking_hook_ = nullptr;
   bool raise_pending_ = false;
   int crash_presented_ = -1;
@@ -234,6 +240,7 @@ class EmbeddedContent {
   std::vector<int> split_pages_;
   SplitNode split_layout_;
   int split_expanded_ = -1;
+  int split_focused_ = -1;
   std::set<int> split_crashed_;
   PageCorners corners_;
   bool link_status_available_ = false;

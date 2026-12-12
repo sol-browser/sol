@@ -54,5 +54,28 @@ int main() {
   check(other_icon && other_icon != fallback, "same-host icons in different profiles have distinct resource URLs");
   check(other_icon && !cache.PngForPath(other_icon->substr(std::string("sol://ui").size())),
         "another profile's icon URL never resolves to this profile's bytes");
+  const auto vite = red::FaviconKey("localhost", "http", "5173");
+  const auto local = red::FaviconKey("localhost", "http", "3000");
+  const auto secure = red::FaviconKey("localhost", "https", "3000");
+  cache.Seed("localhost", "stale-sol-icon");
+  cache.Seed(vite, "sol-development-icon");
+  cache.StartDocument(3, local);
+  check(!cache.PageUrl(3) && !cache.Url(local), "a different local port never inherits a legacy or another origin's icon");
+  cache.Complete(3, *cache.Begin(3, "local-favicon"), local, "local-icon");
+  check(cache.PageUrl(3) == cache.Url(local) && !cache.Url(secure), "the live favicon is cached for its exact local origin");
+  check(red::FaviconKey("localhost", "http", "") == red::FaviconKey("localhost", "http", "80") &&
+        red::FaviconKey("[::1]", "https", "") == "loopback:https:ipv6:443", "canonical local default ports and IPv6");
+  const auto sheets = red::FaviconKey("docs.google.com", "https", "", "/spreadsheets/d/sample/edit");
+  const auto forms = red::FaviconKey("docs.google.com", "https", "", "/forms/u/1/d/sample/edit");
+  const auto docs = red::FaviconKey("docs.google.com", "https", "", "/a/org.example/document/d/sample/edit");
+  check(sheets == "google:spreadsheets" && forms == "google:forms" && docs == "google:document",
+        "Google editor paths choose independent site icons");
+  cache.Seed("docs.google.com", "old-shared-icon");
+  cache.Seed(sheets, "sheet-icon");
+  cache.StartDocument(4, forms);
+  check(!cache.PageUrl(4) && !cache.Url(docs), "Docs and Forms do not inherit the first icon for docs.google.com");
+  cache.Complete(4, *cache.Begin(4, "forms-favicon"), forms, "form-icon");
+  check(cache.PageUrl(4) == cache.Url(forms) && cache.PageUrl(4) != cache.Url(sheets),
+        "a site's real icon is available as fallback for that editor only");
   return failures ? 1 : 0;
 }

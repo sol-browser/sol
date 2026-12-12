@@ -17,7 +17,7 @@ class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
 
   class Builder {
    public:
-    Builder();
+    explicit Builder(std::shared_ptr<FaviconCache> favicons = nullptr);
     void Add(const std::string& label, const std::string& icon, std::function<void()> action, const std::string& shortcut = "",
              bool enabled = true, bool checked = false, const std::string& image = "", const std::string& key = "",
              Selection selection = Selection::RestoreFocus);
@@ -32,6 +32,7 @@ class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
     std::vector<MenuRow> Rows() const;
     std::shared_ptr<std::map<std::string, Action>> actions_;
     std::shared_ptr<int> next_;
+    std::shared_ptr<FaviconCache> favicons_;
     std::vector<Entry> entries_;
   };
 
@@ -49,6 +50,8 @@ class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
     std::string key, label;
     CefRect bounds;
     bool enabled, separator, checked, submenu, ellipsized, shortcut_fits;
+    std::string image;
+    bool image_loaded;
   };
   std::vector<ProbeRow> ProbeRows(int level);
   void ProbeHover(int level, int row);
@@ -97,6 +100,7 @@ class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
   std::array<Level, kLevels> levels_;
   std::vector<MenuRow> rows_;
   std::map<std::string, Action> actions_;
+  std::shared_ptr<FaviconCache> favicons_;
   std::function<void()> dismissed_;
   CefRefPtr<CefWindow> return_to_;
   HWND native_return_to_ = nullptr;

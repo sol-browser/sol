@@ -1,5 +1,6 @@
 #pragma once
 #include "history/favicon_request.h"
+#include "history/favicon_key.h"
 #include <charconv>
 #include <atomic>
 #include <memory>
@@ -116,15 +117,4 @@ class FaviconCache {
   std::map<std::string, Site> sites_;
   std::map<int, Page> pages_;
 };
-// Lower-case DNS host as used for cache keys; empty for anything else.
-inline std::string FaviconHost(const std::string& host) {
-  if (host.empty() || host.size() > 253) return "";
-  std::string out;
-  for (const char c : host) {
-    const char lower = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
-    if (!((lower >= 'a' && lower <= 'z') || (lower >= '0' && lower <= '9') || lower == '.' || lower == '-')) return "";
-    out.push_back(lower);
-  }
-  return out;
-}
 }  // namespace red

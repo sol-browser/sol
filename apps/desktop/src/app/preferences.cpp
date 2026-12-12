@@ -4,6 +4,7 @@
 #include "navigation/shortcut_settings.h"
 #include "translation/model_catalog.h"
 #include "translation/page_translation_model.h"
+#include "web_url.h"
 #include <sqlite3.h>
 #include <windows.h>
 #include <algorithm>
@@ -121,6 +122,30 @@ bool Decode(const std::string& json, Preferences& value) {
   if (data->HasKey("preloadOnHover")) {
     if (data->GetType("preloadOnHover") != VTYPE_BOOL) return false;
     value.preload_on_hover = data->GetBool("preloadOnHover");
+  }
+  if (data->HasKey("developerMode")) {
+    if (data->GetType("developerMode") != VTYPE_BOOL) return false;
+    value.developer_mode = data->GetBool("developerMode");
+  }
+  if (data->HasKey("developerSites")) {
+    if (data->GetType("developerSites") != VTYPE_DICTIONARY) return false;
+    const auto sites = data->GetDictionary("developerSites");
+    CefDictionaryValue::KeyList keys;
+    if (!sites->GetKeys(keys) || keys.size() > 500) return false;
+    for (const auto& key : keys) {
+      const auto host = key.ToString();
+      const bool valid_host = !host.empty() && host.size() <= 255 &&
+          std::all_of(host.begin(), host.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '[' || c == ']' || c == ':'; });
+      if (!valid_host) {
+        CefURLParts parts;
+        if (host.size() > 269 || !HasWebScheme(host) ||
+            !CefParseURL(key, parts) || !parts.host.length || parts.username.length || parts.password.length ||
+            CefString(&parts.spec).ToString() != host + "/" || CefString(&parts.path) != "/" ||
+            parts.query.length || parts.fragment.length) return false;
+      }
+      if (sites->GetType(key) != VTYPE_BOOL) return false;
+      value.developer_sites[host] = sites->GetBool(key);
+    }
   }
   if (data->HasKey("contentBlocker")) {
     if (data->GetType("contentBlocker") != VTYPE_BOOL) return false;
@@ -309,6 +334,10 @@ CefRefPtr<CefDictionaryValue> BrowserPreferences::ToDictionary(const Preferences
   data->SetBool("sidebarAddressBar", value.sidebar_address_bar);
   data->SetBool("spaceShortcutsAlt", value.space_shortcuts_alt);
   data->SetBool("preloadOnHover", value.preload_on_hover);
+  data->SetBool("developerMode", value.developer_mode);
+  auto developer_sites = CefDictionaryValue::Create();
+  for (const auto& [host, enabled] : value.developer_sites) developer_sites->SetBool(host, enabled);
+  data->SetDictionary("developerSites", developer_sites);
   data->SetBool("contentBlocker", value.content_blocker);
   data->SetBool("littleSolLinks", value.little_sol_links);
   if (!value.link_routing.fallback.empty()) data->SetDictionary("linkRouting", DescribeLinkRouting(value.link_routing));

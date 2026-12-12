@@ -22,6 +22,8 @@ try {
     if ($LASTEXITCODE) { throw 'Sync library setup failed' }
     python scripts/fetch_velopack.py
     if ($LASTEXITCODE) { throw 'Velopack setup failed' }
+    python scripts/fetch_webview2_sdk.py
+    if ($LASTEXITCODE) { throw 'WebView2 SDK setup failed' }
     python scripts/fetch_translation_engine.py
     if ($LASTEXITCODE) { throw 'Translation engine setup failed' }
     python scripts/fetch_ublock.py
@@ -39,7 +41,7 @@ try {
         $uiCode = $LASTEXITCODE
         $ErrorActionPreference = 'Stop'
         if ($uiCode) { throw 'UI build failed' }
-        & node --experimental-strip-types --test ../../tests/contracts.test.mjs ../../tests/welcome.test.mjs ../../tests/welcome-sound.test.mjs ../../tests/sidebar.test.mjs ../../tests/split-view.test.mjs ../../tests/navigation.test.mjs ../../tests/command-model.test.mjs ../../tests/site-search.test.mjs ../../tests/downloads.test.mjs ../../tests/site.test.mjs ../../tests/history.test.mjs ../../tests/downloads-page.test.mjs ../../tests/theme.test.mjs ../../tests/favicon-color.test.mjs ../../tests/release-notes.test.mjs ../../tests/snapshot-sharing.test.mjs ../../tests/devtools-window.test.mjs ../../tests/update-window.test.mjs ../../tests/capture-overlay.test.mjs ../../tests/settings-snapshot.test.mjs ../../tests/extension-install.test.mjs ../../tests/blocker-settings.test.mjs ../../tests/protected-media.test.mjs ../../tests/auto-archive.test.mjs ../../tests/device.test.mjs ../../tests/emoji-picker.test.mjs ../../tests/folder-icons.test.mjs ../../tests/import.test.mjs ../../tests/orbit.test.mjs ../../tests/palette.test.mjs ../../tests/space-icon.test.mjs ../../tests/theme-preview.test.mjs
+        & node --experimental-strip-types --test ../../tests/contracts.test.mjs ../../tests/welcome.test.mjs ../../tests/welcome-sound.test.mjs ../../tests/sidebar.test.mjs ../../tests/split-view.test.mjs ../../tests/navigation.test.mjs ../../tests/command-model.test.mjs ../../tests/site-search.test.mjs ../../tests/downloads.test.mjs ../../tests/site.test.mjs ../../tests/history.test.mjs ../../tests/downloads-page.test.mjs ../../tests/theme.test.mjs ../../tests/favicon-color.test.mjs ../../tests/release-notes.test.mjs ../../tests/snapshot-sharing.test.mjs ../../tests/devtools-window.test.mjs ../../tests/update-window.test.mjs ../../tests/capture-overlay.test.mjs ../../tests/settings-snapshot.test.mjs ../../tests/extension-install.test.mjs ../../tests/blocker-settings.test.mjs ../../tests/protected-media.test.mjs ../../tests/development-page.test.mjs ../../tests/auto-archive.test.mjs ../../tests/device.test.mjs ../../tests/emoji-picker.test.mjs ../../tests/folder-icons.test.mjs ../../tests/import.test.mjs ../../tests/orbit.test.mjs ../../tests/palette.test.mjs ../../tests/space-icon.test.mjs ../../tests/theme-preview.test.mjs
         if ($LASTEXITCODE) { throw 'Protocol tests failed' }
         & node --experimental-strip-types --test ../../tests/interface-language.test.mjs
         if ($LASTEXITCODE) { throw 'Localization tests failed' }

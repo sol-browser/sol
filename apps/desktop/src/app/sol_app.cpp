@@ -232,7 +232,7 @@ class App final : public CefApp, public CefBrowserProcessHandler, public CefRend
 #endif
     // Probe only: a probe window covered by another app (unattended runs) must
     // not count as hidden, which stops frames and requestAnimationFrame.
-    if (type.empty() && state_->probe && !command->HasSwitch("probe-window-transfer")) {
+    if (type.empty() && state_->probe && !command->HasSwitch("probe-window-transfer") && !command->HasSwitch("probe-video-frames")) {
       const auto existing = command->GetSwitchValue("disable-features").ToString();
       command->AppendSwitchWithValue("disable-features", existing.empty() ? "CalculateNativeWinOcclusion" : existing + ",CalculateNativeWinOcclusion");
     }

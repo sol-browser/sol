@@ -182,11 +182,22 @@ void ProtectedMediaInstaller::Prepare() {
     std::error_code remove;
     if (leftover || stale) fs::remove_all(it->path(), remove);
   }
-  if (!runtime.empty() && runtime != Pinned(base_)) Install();
+  // With the system engine the helper is no longer updated; it stays until the person turns protected tabs off.
+  const auto host = host_.lock();
+  if (!runtime.empty() && runtime != Pinned(base_) && !(host && host->SystemEngine())) Install();
 }
 
 bool ProtectedMediaInstaller::Install() {
   if (phase_ == Phase::Downloading || phase_ == Phase::Installing || phase_ == Phase::Removing) return false;
+  // The system engine needs no download: turning it on is the person's opt-in.
+  if (const auto host = host_.lock(); host && host->SystemEngine()) {
+    error_.clear();
+    percent_ = 0;
+    if (!host->SetSystemEngineEnabled(true)) { Fail("disk"); return false; }
+    phase_ = Phase::Installed;
+    host->RetryFailed();
+    return true;
+  }
   if (ProtectedMediaComplete(base_) || ProtectedMediaComplete(Pinned(base_))) return false;
   error_.clear();
   percent_ = 0;
@@ -249,7 +260,10 @@ bool ProtectedMediaInstaller::Remove(const fs::path& data) {
   if (phase_ == Phase::Installing || phase_ == Phase::Removing || ProtectedMediaComplete(base_)) return false;
   Cancel();
   HANDLE process = nullptr;
-  if (const auto host = host_.lock()) process = host->Shutdown();
+  const auto host = host_.lock();
+  // Turned off first, so no protected tab opens again while the data goes.
+  if (host && host->SystemEngine() && !host->SetSystemEngineEnabled(false)) { Fail("disk"); return false; }
+  if (host) process = host->Shutdown();
   phase_ = Phase::Removing;
   error_.clear();
   std::thread([folder = base_, data, process, weak = weak_from_this()] {
@@ -257,7 +271,8 @@ bool ProtectedMediaInstaller::Remove(const fs::path& data) {
       WaitForSingleObject(process, 15000);
       CloseHandle(process);
     }
-    // Its renderer and GPU processes can outlive the main one by a moment.
+    // Its renderer and GPU processes can outlive the main one by a moment. Also
+    // with the system engine: a helper installed before stays until now.
     bool ok = false;
     for (int attempt = 0; attempt < 20 && !ok; ++attempt) {
       ok = RemoveVersions(folder);
@@ -278,6 +293,21 @@ bool ProtectedMediaInstaller::Remove(const fs::path& data) {
 
 CefRefPtr<CefDictionaryValue> ProtectedMediaInstaller::Status() const {
   auto status = CefDictionaryValue::Create();
+  if (const auto host = host_.lock(); host && host->SystemEngine()) {
+    const char* state = phase_ == Phase::Removing ? "removing" : phase_ == Phase::Failed ? "failed" :
+        host->SystemEngineEnabled() ? "installed" : "absent";
+    status->SetString("state", state);
+    status->SetString("engine", "system");
+    status->SetInt("percent", 0);
+    status->SetString("error", phase_ == Phase::Failed ? error_ : "");
+    status->SetBool("manual", false);
+    status->SetBool("outdated", false);
+    status->SetBool("available", true);
+    status->SetDouble("download", 0);
+    status->SetDouble("installed", 0);
+    return status;
+  }
+  status->SetString("engine", "helper");
   const bool manual = ProtectedMediaComplete(base_);
   const auto runtime = ProtectedMediaRuntime(base_, release::kId);
   const char* state = "absent";

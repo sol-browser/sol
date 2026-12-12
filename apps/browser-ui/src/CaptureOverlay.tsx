@@ -185,6 +185,7 @@ export function CaptureOverlay() {
   }, [phase, rect]);
 
   if (!frame || !view) return <main className="capture" />;
+  if (frame.portrait) return <Portrait frame={frame} cancel={cancel} />;
   const drawn = rect ? toWindow(view, k, rect) : null;
   const picture = toWindow(view, k, { l: frame.picture.x, t: frame.picture.y, r: frame.picture.x + frame.picture.width,
     b: frame.picture.y + frame.picture.height });
@@ -277,5 +278,40 @@ export function CaptureOverlay() {
       <button type="button" className="capture-act capture-go" onClick={() => finish('rect', 'download', rect)}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7L8 10.5 11.5 7M3 13.5h10" /></svg>{t('capture.download')}</button>
     </div>}
+  </main>;
+}
+
+// Same palettes and short-edge proportions as PortraitPng. The renderer only
+// sends two small integers, never a file path or arbitrary image bytes.
+const backgrounds = ['#d4e8ff, #b997ed', '#ffdfad, #f190aa', '#b5f5da, #78abdb', '#425271, #19192c']
+  .map(stops => 'linear-gradient(135deg, ' + stops + ')');
+
+function Portrait({ frame, cancel }: { frame: CaptureState; cancel: () => void }) {
+  const t = useMessages();
+  const [palette, choose] = useState(0);
+  const [padding, adjust] = useState(12);
+  const [busy, setBusy] = useState(false);
+  const { width, height } = frame.view;
+  const edge = Math.min(width, height), pad = edge * padding / 100;
+  const save = (action: 'copy' | 'download') => {
+    setBusy(true);
+    void query({ method: 'capture.portrait', action, palette, padding }).catch(() => setBusy(false));
+  };
+  return <main className="portrait">
+    <section aria-label={t('developer.portrait')}>
+      <div style={{ background: backgrounds[palette], aspectRatio: (width + pad * 2) / (height + pad * 2),
+        width: `min(94cqw, ${94 * (width + pad * 2) / (height + pad * 2)}cqh)` }}>
+        <img src={`sol://ui/capture-frame-${frame.generation}.png`} alt="" draggable={false}
+          style={{ width: width / (width + pad * 2) * 100 + '%', borderRadius: `${edge / width * 100 / 60}% / ${edge / height * 100 / 60}%` }} />
+      </div>
+    </section>
+    <footer>
+      {backgrounds.map((background, i) => <button key={i} className="portrait-color" style={{ background }}
+        aria-pressed={i === palette} aria-label={t('developer.background', { number: i + 1 })} onClick={() => choose(i)} />)}
+      <input type="range" min={2} max={24} value={padding} onChange={e => adjust(e.target.valueAsNumber)} aria-label={t('developer.padding')} />
+      <button onClick={cancel} disabled={busy}>{t('common.cancel')}</button>
+      <button onClick={() => save('copy')} disabled={busy}>{t('capture.copy')}</button>
+      <button onClick={() => save('download')} disabled={busy}>{t('capture.download')}</button>
+    </footer>
   </main>;
 }

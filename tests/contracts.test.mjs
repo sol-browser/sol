@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSnapshot, parseSnapshotUpdate, parseArchive, parseSidebarMenuChoice, parseSettingsSnapshot, parseSelectionTranslation, DEFAULT_THEME } from '../packages/browser-contracts/src/index.ts';
+import { isFaviconUrl, parseSnapshot, parseSnapshotUpdate, parseArchive, parseSidebarMenuChoice, parseSettingsSnapshot, parseSelectionTranslation, DEFAULT_THEME } from '../packages/browser-contracts/src/index.ts';
 const folder = '11111111-1111-4111-8111-111111111111';
 const tab = '22222222-2222-4222-8222-222222222222';
+test('loopback icons use versioned keys scoped to the local origin', () => {
+  for (const key of ['loopback:http:localhost:3000', 'loopback:http:127.0.0.1:5173', 'loopback:https:ipv6:443', 'google:forms'])
+    assert.ok(isFaviconUrl(`sol://ui/favicon/${key}/v3`));
+  for (const key of ['loopback:file:localhost:0', 'loopback:http:example.com:3000', 'loopback:http:localhost:../', '../localhost'])
+    assert.ok(!isFaviconUrl(`sol://ui/favicon/${key}/v3`));
+});
 test('Space actions validate profile and export destinations',()=>{
   for(const [action,targetId] of [['setProfile','default'],['setProfile',tab],['exportSpace',folder],['newProfile',''],['deleteSpace','']])
     assert.equal(parseSidebarMenuChoice(JSON.stringify({action,targetId})).targetId,targetId);
@@ -177,6 +183,15 @@ test('split navigation state belongs to each pane and requires boolean flags', (
   assert.equal(parsed.panes[1].canGoBack,false);
   assert.equal(parsed.panes[0].loading,false);
   assert.equal(parsed.panes[1].loading,true);
+  const docked = structuredClone(value);
+  const left = docked.splitView.panes[0];
+  left.devTools = { id: 22, side: 'right', extent: 230, header: left.bounds, divider: left.bounds };
+  assert.equal(parseSnapshot(JSON.stringify(docked)).splitView.panes[0].devTools.id, 22);
+  left.devicePreview = { enabled: true };
+  assert.throws(() => parseSnapshot(JSON.stringify(docked)));
+  delete left.devicePreview;
+  left.devTools.side = 'invalid';
+  assert.throws(() => parseSnapshot(JSON.stringify(docked)));
   for (const key of ['canGoBack','canGoForward','loading']) {
     const malformed = structuredClone(value); malformed.splitView.panes[1][key] = 'false';
     assert.throws(() => parseSnapshot(JSON.stringify(malformed)));

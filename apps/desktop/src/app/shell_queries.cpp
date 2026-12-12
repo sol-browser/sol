@@ -590,6 +590,10 @@ bool Client::OnQuery(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
       return true;
     }
     if (persistent) { callback->Failure(400, "Only subscriptions may persist"); return true; }
+    if (state_->workspace && method == "developer.action") {
+      queries_->pending[query_id] = callback;
+      state_->workspace->DeveloperAction(dict, AsyncReply(query_id)); return true;
+    }
     if (state_->workspace && red::IsTreeMethod(method)) {
       queries_->pending[query_id] = callback;
       state_->workspace->Handle(dict, AsyncReply(query_id)); return true;
@@ -637,7 +641,7 @@ bool Client::OnQuery(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
       content->GetMainFrame()->LoadURL(url);
     } else if (method == "navigation.back") content->GoBack();
     else if (method == "navigation.forward") content->GoForward();
-    else if (method == "navigation.reload") content->Reload();
+    else if (method == "navigation.reload") { if (state_->workspace) state_->workspace->Reload(); else content->Reload(); }
     else if (method == "navigation.stop") content->StopLoad();
     if (method != "browser.getSnapshot") {
       ++state_->revision;

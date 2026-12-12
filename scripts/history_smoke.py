@@ -1,13 +1,15 @@
 """History and download persistence through actual CEF, across a restart.
 
 Run 1 (--probe-history=record): visit /alpha and /beta, download notes.txt,
-remove "Alpha page" through the real history popover.
+check the favicon in the tab history menu, and remove "Alpha page" through
+the real history popover.
 Run 2 (same profile, --probe-history=restart): "Beta page" persisted, "Alpha
 page" stays removed, the finished download is still saved (page only), then
 "Clear history: All time" through the popover empties history.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import sqlite3
 import threading
 import uuid
 from smoke import ROOT, run
@@ -16,17 +18,26 @@ PAGES = {'/alpha': 'Alpha page', '/beta': 'Beta page', '/start': 'Start page'}
 
 
 def main():
+    source = ROOT / 'tests' / 'fixtures' / 'import' / 'chromium' / 'Favicons'
+    with sqlite3.connect(source.as_uri() + '?mode=ro', uri=True) as db:
+        icon = db.execute('SELECT image_data FROM favicon_bitmaps WHERE icon_id=1 AND width=32').fetchone()[0]
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args): pass
         def do_GET(self):
-            if self.path == '/notes.txt':
+            if self.path == '/favicon.ico':
+                body = icon
+                self.send_response(200)
+                self.send_header('Content-Type', 'image/png')
+            elif self.path == '/notes.txt':
                 body = b'history smoke notes\n'
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/plain')
                 self.send_header('Content-Disposition', 'attachment; filename="notes.txt"')
             else:
                 title = PAGES.get(self.path, 'Fixture')
-                body = f"<!doctype html><html lang='en'><title>{title}</title><h1>{title}</h1>".encode()
+                body = (f"<!doctype html><html lang='en'><title>{title}</title>"
+                        f"<link rel='icon' href='/favicon.ico'><h1>{title}</h1>").encode()
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.send_header('Cache-Control', 'no-store')
@@ -45,8 +56,11 @@ def main():
         server.shutdown(); server.server_close()
     steps = lambda rows: [r['details']['step'] for r in rows if r['event'] == 'history_probe_step']
     restored = next((r['details']['names'] for r in rows2 if r['event'] == 'downloads_saved_at_start'), [])
+    menu_icon = next((r['details'] for r in rows1 if r['event'] == 'history_tab_menu_icon'), {})
+    scoped_prefix = f'sol://ui/favicon/loopback:http:127.0.0.1:{server.server_port}/v'
     checks = {
         'recorded_visits': 'recorded' in steps(rows1),
+        'scoped_tab_history_icon': menu_icon.get('loaded') is True and menu_icon.get('image', '').startswith(scoped_prefix),
         'removed_through_popover': 'removed_through_popover' in steps(rows1),
         'download_finished': any(r['event'] == 'download_state' and r['details']['state'] == 'complete' for r in rows1),
         'run1_passed': any(r['event'] == 'probe_result' and r['details']['pass'] for r in rows1),

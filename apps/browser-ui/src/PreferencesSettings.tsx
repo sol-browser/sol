@@ -50,6 +50,13 @@ export function PreferencesSettings({ section, preferences: prefs, keyboard, dis
         onChange={() => void save({ method: 'settings.set', key: 'preloadOnHover', value: !(prefs?.preloadOnHover ?? true) })} />
     </div>
   </section><section className="settings-card">
+    <h2>{t('settings.preference.developerHeading')}</h2>
+    <div className="settings-option-list">
+      <SettingsToggle title={t('settings.preference.developerMode')} description={t('settings.preference.developerModeDetail')}
+        checked={prefs?.developerMode ?? true} disabled={disabled}
+        onChange={() => void save({ method: 'settings.set', key: 'developerMode', value: !(prefs?.developerMode ?? true) })} />
+    </div>
+  </section><section className="settings-card">
     <h2>{t('settings.preference.pipHeading')}</h2>
     <div className="settings-option-list">
       <SettingsToggle title={t('settings.preference.autoPip')} description={t('settings.preference.autoPipDetail')}

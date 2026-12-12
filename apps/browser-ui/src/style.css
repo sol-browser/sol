@@ -212,6 +212,9 @@ html:has(.devtools-window-header), html:has(.devtools-window-header) body { back
 .tree-row[data-kind="folder"][data-drop-inside="true"] { background:color-mix(in oklch,var(--accent) 15%,transparent); }
 .tree-row[data-kind="folder"][data-drop-inside="true"] .folder-icon { color:var(--accent); opacity:1; }
 .node-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-row[data-developer][data-active="true"]::before { outline:2px dashed color-mix(in srgb,var(--accent) 72%, transparent); outline-offset:-2px; }
+.developer-tab-label { display:grid; min-width:0; line-height:15px; }
+.developer-tab-label small { font:10px/12px Consolas,monospace; opacity:.78; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
 .folder-icon { display: block; flex: 0 0 24px; width: 24px; height: 24px; overflow: visible; color: inherit; }
 .folder-icon path { transition: d 280ms cubic-bezier(.22, 1, .36, 1); }
 /* docs/folder-icons.md: the back in the Space's colour, the outline and glyph in the text colour. */

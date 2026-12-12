@@ -1,6 +1,15 @@
-import type { SplitDividerInfo, TreeNode } from '../../../packages/browser-contracts/src';
+import type { Snapshot, SplitDividerInfo, TreeNode } from '../../../packages/browser-contracts/src';
 
 /** Pure Split View helpers for the shell (docs/split-view.md); native code owns the layout itself. */
+
+// Coordinates are window-relative. In a split, the root values describe
+// only the focused target for shortcuts and must not duplicate its header.
+export function visibleInspectors(snapshot: Snapshot): Pick<Snapshot, 'devTools' | 'devicePreview'>[] {
+  const view = snapshot.splitView;
+  if (!view || snapshot.linkPeek) return [snapshot];
+  return view.panes.filter(pane => (!view.expanded || view.expanded === pane.id) &&
+    (pane.devTools || pane.devicePreview?.enabled));
+}
 
 /** A divider's stable identity within one layout: its container path and gap index. */
 export function dividerKey(divider: Pick<SplitDividerInfo, 'path' | 'index' | 'cross'>): string {

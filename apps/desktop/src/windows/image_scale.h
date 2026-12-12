@@ -3,6 +3,7 @@
 #include <string>
 
 namespace red {
+std::optional<std::string> PortraitPng(const std::string& encoded, int palette, int padding);
 // Small Windows Imaging Component helpers for page pictures. Any thread; each call initialises COM for
 // its own use. Inputs and outputs are encoded image bytes (PNG or JPEG), never pixels.
 //

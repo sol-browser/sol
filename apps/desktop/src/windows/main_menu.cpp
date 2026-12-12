@@ -18,6 +18,7 @@
 #include "include/cef_id_mappers.h"
 #include "workspace/controller.h"
 #include "windows/update_window.h"
+#include "windows/developer_mode.h"
 
 namespace red {
 namespace {
@@ -232,8 +233,9 @@ void ShowMainMenu(const std::shared_ptr<State>& state, const CefRect& anchor) {
   }
 
   auto& developer = menu.Submenu(label(InterfaceMessage::MenuDeveloper), "code");
-  developer.Add(label(InterfaceMessage::MenuDeveloperTools), "code", shortcut(Shortcut::DevTools), Chord(labels, "devTools"),
-      state->content != nullptr && !state->workspace->ActiveProtectedMedia());
+  // DevTools, its Console, Network and Inspect, and developer mode for this site (windows/developer_mode.h).
+  AddDeveloperItems(developer, state);
+  developer.Separator();
   developer.Add(label(InterfaceMessage::MenuReloadBypass), "reload", shortcut(Shortcut::ReloadBypass), Chord(labels, "reloadBypass"), state->content != nullptr);
   menu.Separator();
 

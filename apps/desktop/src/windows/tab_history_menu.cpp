@@ -1,4 +1,5 @@
 #include "windows/tab_history_menu.h"
+#include "app/browsing_profiles.h"
 #include "app/session.h"
 #include "interface_strings.h"
 #include "web_url.h"
@@ -6,8 +7,8 @@
 #include <string>
 #include <vector>
 #include "include/cef_navigation_entry.h"
-#include "include/cef_parser.h"
 #include "history/favicon_cache.h"
+#include "history/favicon_url.h"
 #include "windows/menu_popup.h"
 #include "workspace/controller.h"
 
@@ -54,7 +55,9 @@ void ShowTabHistoryMenu(const std::shared_ptr<State>& state, CefRefPtr<CefBrowse
   if (!state->menu_popup) state->menu_popup = std::make_shared<MenuPopup>(state);
   const std::weak_ptr<State> weak = state;
   const int page_id = page->GetIdentifier();
-  MenuPopup::Builder menu;
+  const auto profile = ProfileForBrowser(state, page);
+  const auto icons = profile ? profile->favicons : state->favicons;
+  MenuPopup::Builder menu(icons);
   // Newest at the top, at most 24 rows, centred on the current entry when longer.
   std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) { return a.index > b.index; });
   constexpr size_t kRows = 24;
@@ -66,9 +69,8 @@ void ShowTabHistoryMenu(const std::shared_ptr<State>& state, CefRefPtr<CefBrowse
   for (size_t i = first; i < entries.size() && i < first + kRows; ++i) {
     const auto& entry = entries[i];
     std::string image;
-    CefURLParts parts;
-    if (state->favicons && Website(entry.url) && CefParseURL(entry.url, parts) && parts.host.length)
-      if (const auto icon = state->favicons->Url(FaviconHost(CefString(&parts.host).ToString()))) image = *icon;
+    if (icons && Website(entry.url))
+      if (const auto icon = icons->Url(FaviconKeyForCefUrl(entry.url))) image = *icon;
     const int offset = entry.index - current;
     menu.Add(Label(entry), "tabs", [weak, page_id, offset] {
       const auto s = weak.lock();

@@ -5,7 +5,9 @@
 #include "navigation/shortcuts.h"
 #include "trust_policy.h"
 #include "windows/command_bar.h"
+#include "windows/menu_popup.h"
 #include "windows/panel_popup.h"
+#include "windows/tab_history_menu.h"
 namespace red {
 namespace {
 void Fail(const std::shared_ptr<State>& state, const char* step) {
@@ -124,7 +126,19 @@ void OnHistoryProbeLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowse
       });
     } else if (url.ends_with("/beta") && state->history_phase == 1) {
       state->history_phase = 2;
-      Later(state, 600, [](const std::shared_ptr<State>& s) {
+      Later(state, 600, [page](const std::shared_ptr<State>& s) {
+        if (!s->window || !page->IsValid()) return;
+        ShowTabHistoryMenu(s, page, CefRect(16, 16, 1, 1));
+        if (s->menu_popup) {
+          for (const auto& row : s->menu_popup->ProbeRows(0)) {
+            if (row.label != "Alpha page") continue;
+            auto data = CefDictionaryValue::Create();
+            data->SetString("image", row.image);
+            data->SetBool("loaded", row.image_loaded);
+            s->Record("history_tab_menu_icon", data);
+          }
+          s->menu_popup->Close(false);
+        }
         ExpectTitles(s, {"Alpha page", "Beta page"}, {}, "recorded", [](const std::shared_ptr<State>& s) {
           OpenHistoryAndClick(s, R"CSS(.history-row:has(.history-open[title$="/alpha"]) .history-delete)CSS");
           Later(s, 1200, [](const std::shared_ptr<State>& s) {

@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <thread>
+#include <utility>
 #include "include/base/cef_callback.h"
 #include "include/cef_command_line.h"
 #include "include/cef_devtools_message_observer.h"
@@ -564,24 +565,40 @@ void CheckWhatsAppPin(const std::shared_ptr<State>& state) {
 }
 class PinnedHintHover final : public CefDevToolsMessageObserver {
  public:
+  PinnedHintHover(std::weak_ptr<State> state, Step done) : state_(std::move(state)), done_(done) {}
   int query = 0;
+  void Finish() {
+    if (const auto state = state_.lock(); state && done_)
+      Later(state, 0, std::exchange(done_, nullptr));
+  }
   void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser, int id, bool success, const void* bytes, size_t size) override {
-    if (id != query || !success) return;
+    if (id == completion_) { Finish(); return; }
+    if (id != query) return;
+    if (!success) { Finish(); return; }
     const auto json = CefParseJSON(std::string(static_cast<const char*>(bytes), size), JSON_PARSER_RFC);
     const auto result = json && json->GetType() == VTYPE_DICTIONARY ? json->GetDictionary()->GetDictionary("result") : nullptr;
     const auto point = result ? result->GetDictionary("value") : nullptr;
-    if (!point) return;
+    if (!point) { Finish(); return; }
     const auto mouse = CefDictionaryValue::Create();
     mouse->SetString("type", "mouseMoved");
+    mouse->SetInt("x", 0); mouse->SetInt("y", 0);
+    browser->GetHost()->ExecuteDevToolsMethod(0, "Input.dispatchMouseEvent", mouse);
     mouse->SetInt("x", point->GetInt("x")); mouse->SetInt("y", point->GetInt("y"));
     browser->GetHost()->ExecuteDevToolsMethod(0, "Input.dispatchMouseEvent", mouse);
+    auto wait = CefDictionaryValue::Create();
+    wait->SetString("expression", "window.solPinnedHintDone");
+    wait->SetBool("awaitPromise", true);
+    completion_ = browser->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", wait);
   }
  private:
+  std::weak_ptr<State> state_;
+  Step done_;
+  int completion_ = -1;
   IMPLEMENT_REFCOUNTING(PinnedHintHover);
 };
-void CheckPinnedHint(const std::shared_ptr<State>& s, bool floating) {
+void CheckPinnedHint(const std::shared_ptr<State>& s, bool floating, Step done) {
   const auto host = s->browsers.find(floating ? s->peek_id : s->shell_id);
-  if (host == s->browsers.end()) return;
+  if (host == s->browsers.end()) { done(s); return; }
   const auto snapshot = s->workspace->Snapshot();
   const auto nodes = snapshot->GetList("nodes");
   for (size_t i = 0; nodes && i < nodes->GetSize(); ++i) {
@@ -592,66 +609,94 @@ void CheckPinnedHint(const std::shared_ptr<State>& s, bool floating) {
     auto command = CefDictionaryValue::Create();
     command->SetString("method", "tree.activate"); command->SetString("id", id);
     command->SetDouble("expectedRevision", snapshot->GetDouble("treeRevision"));
-    s->workspace->Handle(command, [weak = std::weak_ptr<State>(s), host = host->second, id, home, floating](int code, const std::string&, CefRefPtr<CefDictionaryValue>) {
-      if (code) return;
+    s->workspace->Handle(command, [weak = std::weak_ptr<State>(s), host = host->second, id, home, floating, done](int code, const std::string&, CefRefPtr<CefDictionaryValue>) {
+      if (code) { if (auto state = weak.lock()) done(state); return; }
       CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, CefRefPtr<CefBrowser> host,
-          std::string id, std::string home, bool floating) {
+          std::string id, std::string home, bool floating, Step done) {
         const auto state = weak.lock();
-        if (!state || !host->IsValid()) return;
+        if (!state) return;
         const auto page = state->workspace->LiveBrowser(id);
-        if (!page) return;
+        if (!page || !host->IsValid()) { done(state); return; }
         page->GetMainFrame()->LoadURL(home.substr(0, home.rfind('/')) + "/pinned-away");
         auto pin_id = CefValue::Create(); pin_id->SetString(id);
         const std::string script = std::string("(async(floating,id)=>{") + R"JS(
           const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-          const wait=async check=>{for(let i=0;i<25;i++){const result=await check();if(result)return result;await pause(40);}};
-          const row=await wait(()=>document.querySelector(`[data-node-id="${CSS.escape(id)}"] .tree-row[data-pinned-away=true]`));
-          if(!row)return null;
+          const wait=async (check,ms)=>{const deadline=performance.now()+ms;do {
+            const result=await check();if(result)return result;await pause(40);
+          }while(performance.now()<deadline);};
+          const row=await wait(()=>document.querySelector(`[data-node-id="${CSS.escape(id)}"] .tree-row[data-pinned-away=true]`),7500);
+          if(!row){
+            console.info('RED_PEEK:'+JSON.stringify({pinnedHint:floating?'floating':'docked',error:'Pin away state did not render'}));
+            return null;
+          }
           const icon=row.querySelector('.node-icon'), title=row.querySelector('.node-title'), hint=row.querySelector('.pinned-reset-hint');
           row.scrollIntoView({block:'nearest'});
           const titleY=title.getBoundingClientRect().top, height=row.getBoundingClientRect().height;
           const hidden=getComputedStyle(hint).opacity==='0'&&getComputedStyle(icon).backgroundColor==='rgba(0, 0, 0, 0)';
-          icon.addEventListener('pointerenter',async event=>{
-            await pause(220);
-            const shown=event.isTrusted&&icon.matches(':hover')&&getComputedStyle(hint).opacity==='1'&&hint.textContent.trim().length>0;
-            const lifted=titleY-title.getBoundingClientRect().top>=4;
-            const sameHeight=height===row.getBoundingClientRect().height;
-            const arrowCursor=getComputedStyle(icon).cursor==='default';
-            const root=document.documentElement, theme=root.getAttribute('data-theme');
-            icon.style.transition='none';
-            root.dataset.theme='light';
-            const light=getComputedStyle(icon).backgroundColor;
-            root.dataset.theme='dark';
-            const dark=getComputedStyle(icon).backgroundColor;
-            if(theme===null)root.removeAttribute('data-theme');else root.setAttribute('data-theme',theme);
-            icon.style.removeProperty('transition');
-            const iconHeight=icon.getBoundingClientRect().height;
-            const highlight=iconHeight>=height-2&&light==='rgba(0, 0, 0, 0.09)'&&dark==='rgba(255, 255, 255, 0.14)';
-            icon.click();
-            const atHome=!!await wait(async()=>{
-              if(row.dataset.pinnedAway!=='false'||row.querySelector('.pinned-reset-hint'))return false;
-              const snapshot=await new Promise(resolve=>window.cefQuery({request:'{"method":"browser.getSnapshot"}',persistent:false,
-                onSuccess:raw=>resolve(JSON.parse(raw)),onFailure:()=>resolve(null)}));
-              const pin=snapshot?.nodes.find(n=>n.id===id);
-              return snapshot?.activeId===id&&pin?.currentUrl===pin?.url&&pin?.url.endsWith('/pinned-saved');
-            });
-            console.info('RED_PEEK:'+JSON.stringify({pinnedHint:floating?'floating':'docked',hidden,shown,lifted,sameHeight,arrowCursor,highlight,atHome,light,dark,height,iconHeight}));
-          },{once:true});
+          window.solPinnedHintDone=new Promise(done=>{
+            const abort=new AbortController();
+            const expire=setTimeout(()=>{
+              abort.abort();
+              console.info('RED_PEEK:'+JSON.stringify({pinnedHint:floating?'floating':'docked',error:'Pin hover timed out'}));
+              done();
+            },4500);
+            icon.addEventListener('pointerenter',async event=>{
+              await pause(220);
+              const shown=event.isTrusted&&icon.matches(':hover')&&getComputedStyle(hint).opacity==='1'&&hint.textContent.trim().length>0;
+              const lifted=titleY-title.getBoundingClientRect().top>=4;
+              const sameHeight=height===row.getBoundingClientRect().height;
+              const arrowCursor=getComputedStyle(icon).cursor==='default';
+              const root=document.documentElement, theme=root.getAttribute('data-theme');
+              icon.style.transition='none';
+              root.dataset.theme='light';
+              const light=getComputedStyle(icon).backgroundColor;
+              root.dataset.theme='dark';
+              const dark=getComputedStyle(icon).backgroundColor;
+              if(theme===null)root.removeAttribute('data-theme');else root.setAttribute('data-theme',theme);
+              icon.style.removeProperty('transition');
+              const iconHeight=icon.getBoundingClientRect().height;
+              const highlight=iconHeight>=height-2&&light==='rgba(0, 0, 0, 0.09)'&&dark==='rgba(255, 255, 255, 0.14)';
+              icon.click();
+              const atHome=!!await wait(async()=>{
+                if(row.dataset.pinnedAway!=='false'||row.querySelector('.pinned-reset-hint'))return false;
+                const snapshot=await new Promise(resolve=>window.cefQuery({request:'{"method":"browser.getSnapshot"}',persistent:false,
+                  onSuccess:raw=>resolve(JSON.parse(raw)),onFailure:()=>resolve(null)}));
+                const pin=snapshot?.nodes.find(n=>n.id===id);
+                return snapshot?.activeId===id&&pin?.currentUrl===pin?.url&&pin?.url.endsWith('/pinned-saved');
+              },3000);
+              console.info('RED_PEEK:'+JSON.stringify({pinnedHint:floating?'floating':'docked',hidden,shown,lifted,sameHeight,arrowCursor,highlight,atHome,light,dark,height,iconHeight}));
+              clearTimeout(expire);done();
+            },{once:true,signal:abort.signal});
+          });
           const box=icon.getBoundingClientRect();
           return {x:Math.round(box.x+box.width/2),y:Math.round(box.y+box.height/2)};
         })()JS" + (floating ? "true," : "false,") + CefWriteJSON(pin_id, JSON_WRITER_DEFAULT).ToString() + ")";
-        CefRefPtr<PinnedHintHover> observer = new PinnedHintHover;
+        CefRefPtr<PinnedHintHover> observer = new PinnedHintHover(state, done);
         const auto registration = host->GetHost()->AddDevToolsMessageObserver(observer);
         auto params = CefDictionaryValue::Create(); params->SetString("expression", script);
         params->SetBool("awaitPromise", true); params->SetBool("returnByValue", true);
         observer->query = host->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
-        CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefRegistration>) {}, registration), 1600);
-      }, weak, host, id, home, floating), 300);
+        CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefRegistration>, CefRefPtr<PinnedHintHover> observer) {
+          observer->Finish();
+        }, registration, observer), 12500);
+      }, weak, host, id, home, floating, done), 300);
     });
     return;
   }
+  done(s);
 }
 void CheckLibraryHost(const std::shared_ptr<State>& state, bool floating);
+void StartLibraryChecks(const std::shared_ptr<State>& state) {
+  state->workspace->SetSidebarVisible(true);
+  Later(state, 300, [](const std::shared_ptr<State>& s) { CheckLibraryHost(s, false); });
+  Later(state, 2000, [](const std::shared_ptr<State>& s) { s->workspace->SetSidebarVisible(false); s->sidebar_peek->Show(); });
+  Later(state, 2900, [](const std::shared_ptr<State>& s) { CheckLibraryHost(s, true); });
+}
+void StartFloatingPinnedHint(const std::shared_ptr<State>& state) {
+  state->workspace->SetSidebarVisible(false);
+  state->sidebar_peek->Show();
+  Later(state, 600, [](const std::shared_ptr<State>& s) { CheckPinnedHint(s, true, &StartLibraryChecks); });
+}
 void FinishFigmaCreate(std::weak_ptr<State> weak, std::string node, size_t count, std::shared_ptr<POINT> cursor, int retries) {
   const auto s = weak.lock();
   if (!s) return;
@@ -675,17 +720,7 @@ void FinishFigmaCreate(std::weak_ptr<State> weak, std::string node, size_t count
   s->Record("figma_create_in_pin", result);
   s->panel_popup->Hide(false); s->sidebar_peek->Hide(); s->workspace->SetSidebarVisible(true);
   SetCursorPos(cursor->x, cursor->y);
-  Later(s, 400, [](const std::shared_ptr<State>& s) { CheckPinnedHint(s, false); });
-  Later(s, 1900, [](const std::shared_ptr<State>& s) {
-    s->workspace->SetSidebarVisible(false);
-    s->sidebar_peek->Show();
-  });
-  Later(s, 2500, [](const std::shared_ptr<State>& s) { CheckPinnedHint(s, true); });
-  // Library last, after these tab switches: each check records 1.3 s
-  // after it starts (open, close, glide) and must keep the same page.
-  Later(s, 4300, [](const std::shared_ptr<State>& s) { s->workspace->SetSidebarVisible(true); CheckLibraryHost(s, false); });
-  Later(s, 6000, [](const std::shared_ptr<State>& s) { s->workspace->SetSidebarVisible(false); s->sidebar_peek->Show(); });
-  Later(s, 6900, [](const std::shared_ptr<State>& s) { CheckLibraryHost(s, true); });
+  Later(s, 400, [](const std::shared_ptr<State>& s) { CheckPinnedHint(s, false, &StartFloatingPinnedHint); });
 }
 void CheckFigmaCreate(std::weak_ptr<State> weak, Hover invoke, std::shared_ptr<POINT> cursor) {
   const auto s=weak.lock(); if(!s)return;
@@ -705,7 +740,7 @@ void CheckFigmaCreate(std::weak_ptr<State> weak, Hover invoke, std::shared_ptr<P
       frame->ExecuteJavaScript("document.querySelector('[data-action=\"createFigma\"]')?.click()",frame->GetURL(),0);
     }
     CefPostDelayedTask(TID_UI, base::BindOnce(&FinishFigmaCreate,
-        std::move(weak), std::move(node), count, std::move(cursor), 15), 1200);
+        std::move(weak), std::move(node), count, std::move(cursor), 120), 1200);
   },weak,node,nodes->GetSize(),cursor),350);
 }
 void CheckFloating(std::weak_ptr<State> weak, Hover invoke, std::shared_ptr<POINT> cursor) {

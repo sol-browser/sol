@@ -5,7 +5,9 @@ import { useMessages } from './i18n';
 import { protectedMediaStatus, type ProtectedMediaStatus } from './protected-media-model';
 
 // Settings → Streaming DRM, experimental (docs/codecs.md#protected-content-install).
-// The helper is optional: nothing is downloaded until the person asks for it.
+// Optional either way: with Windows' WebView2 Runtime (engine 'system') the person
+// turns it on and nothing is downloaded; otherwise the helper is downloaded only
+// when the person asks for it.
 const errorKeys = ['network', 'integrity', 'disk', 'unpack', 'inUse', 'busy', 'unavailable'] as const;
 
 function call(command: object): Promise<ProtectedMediaStatus> {
@@ -59,11 +61,14 @@ export function ProtectedMediaSettings({ ready }: { ready: boolean }) {
     .format(Math.round(bytes / 1e6));
   const disabled = !ready || busy;
   const state = status?.state;
+  const system = status?.engine === 'system';
 
   const points = [
-    { icon: Layers, title: 'settings.protected.how', detail: 'settings.protected.howDetail' },
+    { icon: Layers, title: system ? 'settings.protected.howSystem' : 'settings.protected.how',
+      detail: system ? 'settings.protected.howSystemDetail' : 'settings.protected.howDetail' },
     { icon: KeyRound, title: 'settings.protected.differs', detail: 'settings.protected.differsDetail' },
-    { icon: ShieldCheck, title: 'settings.protected.privacy', detail: 'settings.protected.privacyDetail' },
+    { icon: ShieldCheck, title: 'settings.protected.privacy',
+      detail: system ? 'settings.protected.privacySystemDetail' : 'settings.protected.privacyDetail' },
   ] as const;
 
   let action;
@@ -82,23 +87,29 @@ export function ProtectedMediaSettings({ ready }: { ready: boolean }) {
     action = <p className="settings-note" role="status" data-protected-media={state}>{t(`settings.protected.${state}`)}</p>;
   else if (state === 'installed') action = <>
     <div className="settings-card-actions">
-      <span className="settings-badge" data-protected-media="installed"><Check size={13} />{t('settings.protected.installed')}</span>
+      <span className="settings-badge" data-protected-media="installed"><Check size={13} />
+        {t(system ? 'settings.protected.on' : 'settings.protected.installed')}</span>
       {!confirmRemove && <button type="button" className="settings-text" data-action="protected-remove" disabled={disabled}
-        onClick={() => { setRemoveData(false); setConfirmRemove(true); }}>{t('settings.protected.remove')}</button>}
+        onClick={() => { setRemoveData(false); setConfirmRemove(true); }}>{t(system ? 'settings.protected.turnOff' : 'settings.protected.remove')}</button>}
     </div>
     {status.outdated && <p className="settings-note">{t('settings.protected.outdated')}</p>}
     {confirmRemove && <div className="protected-remove" data-protected-media="confirm-remove">
-      <p>{t('settings.protected.removeDetail', { size: megabytes(status.installed) })}</p>
+      <p>{system ? t('settings.protected.turnOffDetail') : t('settings.protected.removeDetail', { size: megabytes(status.installed) })}</p>
       <label className="protected-check"><input type="checkbox" checked={removeData} disabled={disabled}
         onChange={event => setRemoveData(event.target.checked)} />{t('settings.protected.removeData')}</label>
       <div className="settings-card-actions">
         <button type="button" className="settings-secondary" data-action="protected-remove-confirm" disabled={disabled}
           onClick={() => void run({ method: 'settings.protectedMedia.remove', data: removeData }).then(() => setConfirmRemove(false))}>
-          <Trash2 size={14} />{t('settings.protected.removeConfirm')}</button>
+          <Trash2 size={14} />{t(system ? 'settings.protected.turnOffConfirm' : 'settings.protected.removeConfirm')}</button>
         <button type="button" className="settings-text" disabled={disabled} onClick={() => setConfirmRemove(false)}>{t('settings.protected.cancel')}</button>
       </div>
     </div>}
   </>;
+  else if (system) action = <div className="settings-card-actions">
+    <button type="button" className="settings-primary" data-action="protected-install" disabled={disabled}
+      onClick={() => void run({ method: 'settings.protectedMedia.install' })}>
+      <MonitorPlay size={15} />{t('settings.protected.turnOn')}</button>
+  </div>;
   else action = <div className="settings-card-actions">
     <button type="button" className="settings-primary" data-action="protected-install" disabled={disabled || !status.available}
       onClick={() => void run({ method: 'settings.protectedMedia.install' })}>
@@ -113,7 +124,8 @@ export function ProtectedMediaSettings({ ready }: { ready: boolean }) {
         <span className="settings-card-icon"><MonitorPlay size={22} strokeWidth={1.6} /></span>
         <h2 id="protected-media-heading">{t('settings.protected.title')}</h2>
       </div>
-      <p>{t(state === 'installed' || status?.manual ? 'settings.protected.detailInstalled' : 'settings.protected.detail')}</p>
+      <p>{t(system ? (state === 'installed' ? 'settings.protected.detailSystemOn' : 'settings.protected.detailSystem') :
+        state === 'installed' || status?.manual ? 'settings.protected.detailInstalled' : 'settings.protected.detail')}</p>
       <p className="settings-note">{t('settings.protected.experimentalDetail')}</p>
       {action}
       {status?.state === 'failed' && status.error && <p className="settings-error" role="alert">{errorText(status.error)}</p>}

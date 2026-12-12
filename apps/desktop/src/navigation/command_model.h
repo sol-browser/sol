@@ -21,6 +21,14 @@ struct CommandSnapshot {
   std::map<std::string, std::string, std::less<>> shortcuts;
   IntegrationSettings integrations;
   bool suggestions = true, standalone = false, closing = false, back = false, forward = false;
+  bool private_window = false;
+  // Returned by value with a std::map inside: explicit noexcept moves (Sonar S5018).
+  CommandSnapshot() = default;
+  CommandSnapshot(const CommandSnapshot&) = default;
+  CommandSnapshot(CommandSnapshot&&) noexcept = default;
+  CommandSnapshot& operator=(const CommandSnapshot&) = default;
+  CommandSnapshot& operator=(CommandSnapshot&&) noexcept = default;
+  ~CommandSnapshot() = default;
 };
 struct CommandVisit { std::string url, title; };
 struct CommandOptions {

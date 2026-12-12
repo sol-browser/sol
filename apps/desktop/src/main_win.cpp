@@ -76,16 +76,16 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
           !profile.parent_path().filename().wstring().starts_with(L"manual-input-") || profile.parent_path().parent_path().filename()!=L"artifacts") return 11;
     }
   }
-  wchar_t module[MAX_PATH];
-  const auto length = GetModuleFileNameW(nullptr, module, MAX_PATH);
+  wchar_t executable[MAX_PATH];
+  const auto length = GetModuleFileNameW(nullptr, executable, MAX_PATH);
   if (!length || length == MAX_PATH) return 12;
-  const auto directory = fs::path(module).parent_path();
+  const auto directory = fs::path(executable).parent_path();
   if (!command->HasSwitch("type") && command->HasSwitch("make-default-browser")) {
     std::string error;
     return red::OpenDefaultBrowserSettings(nullptr, error) ? 0 : 20;
   }
   // The installed Sol (Velopack or Inno), not a development build.
-  const bool installed = !command->HasSwitch("type") && _wcsicmp(module, red::InstalledBrowserPath().c_str()) == 0;
+  const bool installed = !command->HasSwitch("type") && _wcsicmp(executable, red::InstalledBrowserPath().c_str()) == 0;
   if (installed) SetCurrentProcessExplicitAppUserModelID(probe?L"SolBrowser.Probe":red::kBrowserAppId);
   // Start menu shortcut and Default Apps offer for this install (Velopack's
   // own shortcuts are off: they cannot pass --workspace).
@@ -104,6 +104,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
   state->site_probe = command->HasSwitch("probe-site-settings");
   state->tab_actions_probe = command->HasSwitch("probe-tab-actions");
   state->audible_probe = command->HasSwitch("probe-audible");
+  state->video_frames_probe = command->HasSwitch("probe-video-frames");
   state->web_audio_probe = command->HasSwitch("probe-web-audio");
   state->web_audio_selector = command->GetSwitchValue("probe-web-audio").ToString();
   // Embedded in a single-quoted script string.
@@ -202,7 +203,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
   if (state->lifecycle_probe && state->lifecycle_mode != "full" && state->lifecycle_mode != "restore" && state->lifecycle_mode != "hold" && state->lifecycle_mode != "manual") return 11;
   state->workspace_probe = command->HasSwitch("probe-workspace") || state->organization_probe || state->browsing_probe;
   // The installed Sol is always the workspace browser; Velopack starts it with no arguments.
-  state->workspace_mode = installed || command->HasSwitch("workspace") || state->workspace_probe || state->lifecycle_probe || state->downloads_probe || state->fullscreen_probe || !state->permissions_probe.empty() || state->site_probe || !state->history_probe.empty() || state->tab_actions_probe || state->audible_probe || state->web_audio_probe || state->downloads_page_probe || state->extension_popup_probe || !state->protocols_probe.empty() || state->close_motion_probe || state->sidebar_peek_probe || state->sidebar_perf_probe || state->pip_probe || state->split_probe || state->capture_mute_probe || state->theme_probe || state->spaces_probe || !state->ua_brand_probe.empty() || state->boost_probe || state->menu_probe || state->private_probe || state->little_probe || state->pin_probe || state->link_headers_probe || !state->import_probe.empty();
+  state->workspace_mode = installed || command->HasSwitch("workspace") || state->workspace_probe || state->lifecycle_probe || state->downloads_probe || state->fullscreen_probe || !state->permissions_probe.empty() || state->site_probe || !state->history_probe.empty() || state->tab_actions_probe || state->audible_probe || state->video_frames_probe || state->web_audio_probe || state->downloads_page_probe || state->extension_popup_probe || !state->protocols_probe.empty() || state->close_motion_probe || state->sidebar_peek_probe || state->sidebar_perf_probe || state->pip_probe || state->split_probe || state->capture_mute_probe || state->theme_probe || state->spaces_probe || !state->ua_brand_probe.empty() || state->boost_probe || state->menu_probe || state->private_probe || state->little_probe || state->pin_probe || state->link_headers_probe || !state->import_probe.empty();
   state->probe_tabs = state->probe_tabs || state->native_tabs_reference || state->embedded_tabs_probe;
   auto url = command->HasSwitch("probe-url") ? command->GetSwitchValue("probe-url").ToString() : "https://example.com";
   state->initial_url = url;

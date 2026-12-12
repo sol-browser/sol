@@ -30,7 +30,7 @@ def probe(exe: Path, profile: Path, report: Path, spec: str) -> dict:
 
 
 def favicon_hosts(profile: Path) -> set[str]:
-    """Hosts with a stored site icon in Sol's own history database."""
+    """Cache keys with a stored site icon in Sol's own history databases."""
     hosts: set[str] = set()
     for db in (profile / 'BrowserData').glob('*.sqlite3'):
         with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as c:
@@ -72,6 +72,18 @@ def main() -> int:
     for name in ('Bookmarks', 'History', 'Favicons'): shutil.copy(FIXTURES / 'chromium' / name, synth / 'Default')
     shutil.copytree(FIXTURES / 'chromium' / 'Sessions', synth / 'Default' / 'Sessions')
     (synth / 'Default' / 'Preferences').write_text('{}')
+    bookmarks_path = synth / 'Default' / 'Bookmarks'
+    bookmarks = json.loads(bookmarks_path.read_text(encoding='utf-8'))
+    scoped_icons = {
+        'http://localhost:3000/': 'loopback:http:localhost:3000',
+        'http://localhost:5173/preview': 'loopback:http:localhost:5173',
+        'https://docs.google.com/spreadsheets/d/report/edit': 'google:spreadsheets',
+        'https://docs.google.com/forms/d/registration/edit': 'google:forms',
+    }
+    bookmarks['roots']['bookmark_bar']['children'].extend(
+        {'type': 'url', 'id': str(i), 'name': key, 'url': url}
+        for i, (url, key) in enumerate(scoped_icons.items(), 10))
+    bookmarks_path.write_text(json.dumps(bookmarks), encoding='utf-8')
     recent = (int(time.time() * 1000) - 3600_000 + 11644473600000) * 1000
     with sqlite3.connect(synth / 'Default' / 'History') as db:
         db.execute('UPDATE visits SET visit_time=?+id*60000000 WHERE url!=3', (recent,))
@@ -79,9 +91,11 @@ def main() -> int:
     spec = f'chrome|{synth / "Default"}|tabs,bookmarks,history,passwords'
     first = probe(exe, out / 'profileB', out / 'b1.jsonl', spec)
     r = first.get('report', {})
-    checks['chrome_tree'] = r.get('tabs') == 2 and r.get('bookmarks') == 3 and r.get('spaces') == 1
+    checks['chrome_tree'] = r.get('tabs') == 2 and r.get('bookmarks') == 3 + len(scoped_icons) and r.get('spaces') == 1
     checks['chrome_history'] = (r.get('history') or 0) >= 1
-    checks['chrome_favicons'] = r.get('favicons') == 1 and favicon_hosts(out / 'profileB') >= {'docs.example.test'}
+    keys = favicon_hosts(out / 'profileB')
+    checks['chrome_favicons'] = r.get('favicons') == 1 + len(scoped_icons) and 'docs.example.test' in keys
+    checks['chrome_favicons_keep_scopes'] = keys >= set(scoped_icons.values()) and not keys & {'localhost', 'docs.google.com'}
     checks['chrome_passwords_added_2'] = r.get('passwords', {}).get('added') == 2 and not r.get('errors')
 
     again = probe(exe, out / 'profileB', out / 'b2.jsonl', spec).get('report', {})

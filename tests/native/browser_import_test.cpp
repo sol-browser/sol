@@ -1,5 +1,6 @@
 // Parsers for other browsers' profiles, against synthetic fixtures made by
 // tests/fixtures/import/make_fixtures.mjs (no real profile data).
+#include "history/favicon_key.h"
 #include "import/formats/arc_sidebar.h"
 #include "import/formats/chromium_profile.h"
 #include "import/formats/favicons.h"
@@ -178,7 +179,15 @@ int wmain(int argc, wchar_t** argv) {
     Check(!ParseBookmarksHtml("<html></html>").error.empty(), "non-bookmark HTML refused");
   }
   {  // Site icons.
-    Check(UrlHost("https://Docs.Example.test:8443/a?b") == "docs.example.test" && UrlHost("https://u@x.test/").empty() && UrlHost("ftp://x.test/").empty(), "icon hosts");
+    using red::FaviconKeyFromWebUrl;
+    Check(FaviconKeyFromWebUrl("https://Docs.Example.test:8443/a?b") == "docs.example.test" &&
+          FaviconKeyFromWebUrl("https://u@x.test/").empty() &&
+          FaviconKeyFromWebUrl("ftp://x.test/").empty(), "icon cache keys for regular URLs");
+    Check(FaviconKeyFromWebUrl("http://[::1]:3000/") == "loopback:http:ipv6:3000" &&
+          FaviconKeyFromWebUrl("http://LOCALHOST/") == "loopback:http:localhost:80" &&
+          FaviconKeyFromWebUrl("http://localhost:65536/").empty() &&
+          FaviconKeyFromWebUrl("https://docs.google.com/a/example.test/forms?q=1") == "google:forms",
+          "icon keys use the local origin or Google editor");
     const auto chrome = ReadChromiumFavicons(kFixtures / "chromium" / "Favicons", {"docs.example.test", "tracker.example.test"});
     Check(chrome.size() == 1 && chrome.contains("docs.example.test"), "Chromium icons: only requested hosts, PNG only");
     const auto docs = chrome.find("docs.example.test");
@@ -189,6 +198,18 @@ int wmain(int argc, wchar_t** argv) {
     Check(ico != zen.end() && ico->second.starts_with("\x89PNG") && ico->second.find("IHDR\0\0\0\x20", 0, 8) != std::string::npos, "PNG extracted from ICO, 32 px");
     Check(!IconPng("GIF89a").has_value() && !IconPng(std::string("\0\0\1\0\1\0", 6)).has_value(), "unsupported icon bytes refused");
     Check(ReadChromiumFavicons(kFixtures / "chromium" / "missing", {"docs.example.test"}).empty(), "absent icon DB");
+    const std::set<std::string> scoped = {"loopback:http:localhost:3000", "loopback:http:localhost:5173",
+                                         "google:spreadsheets", "google:forms", "google:presentation"};
+    const auto chrome_scoped = ReadChromiumFavicons(kFixtures / "chromium" / "Favicons", scoped);
+    const auto zen_scoped = ReadFirefoxFavicons(kFixtures / "firefox" / "favicons.sqlite", scoped);
+    Check(chrome_scoped.size() == 4 && chrome_scoped == zen_scoped,
+          "Chromium and Firefox import the same four scoped icons; unmapped Google icon is skipped");
+    std::set<std::string> distinct;
+    for (const auto& [key, png] : chrome_scoped) {
+      Check(scoped.contains(key), "imported icon uses the requested cache key");
+      distinct.insert(png);
+    }
+    Check(distinct.size() == 4, "separate local apps and Google editors keep their own PNGs");
   }
   {
     const auto path = kFixtures / "arc";

@@ -14,22 +14,20 @@ namespace red::sync {
 Values TreeValues(const TreeSnapshot& tree);
 bool IsTreeKey(std::string_view key);
 
-// icon/<host>: the site icon (PNG, base64) of synced Pinned and Favorites, so
-// a new PC shows them before their pages are opened (docs/sync.md).
+// icon/<host> and icon-editor/<editor>: cached PNGs of synced Pinned and
+// Favorites, so a new PC shows them before opening the pages (docs/sync.md).
 bool IsIconKey(std::string_view key);
-std::string IconKeyHost(std::string_view key);  // "" if not a valid icon key.
-// The host whose icon a page shows: the lowercase DNS host of an http(s)
-// address, as the favicon cache keys it; "" for anything else.
-std::string SyncedIconHost(std::string_view url);
-// Hosts of synced pages (Pinned and Favorites, not archived), each with the
-// browsing profiles whose Spaces show it.
-std::map<std::string, std::set<std::string>> SyncedIconHosts(const TreeSnapshot& tree);
-// Adds this PC's icon records for |hosts| to |out|. A host whose icon is
+std::string IconCacheKey(std::string_view record);  // "" if unsupported or invalid.
+std::string SyncedIconKey(std::string_view url);
+// Icon keys of synced pages and the browsing profiles that display them.
+// Loopback icons stay on the computer that loaded them.
+std::map<std::string, std::set<std::string>> SyncedIconKeys(const TreeSnapshot& tree);
+// Adds this PC's icon records for |keys| to |out|. A key whose icon is
 // already in |base| keeps that record unchanged: an icon travels once, so two
 // PCs holding different versions never send theirs back and forth. Otherwise
-// this PC's PNG from |pngs|, if valid. Hosts no synced page shows get no
-// record, so theirs are removed.
-void AddIconValues(const std::map<std::string, std::set<std::string>>& hosts, const std::map<std::string, std::string>& pngs,
+// this PC's PNG from |pngs|, if valid. An existing shared Google Docs record
+// can still travel for older Sol versions while an editor is pinned.
+void AddIconValues(const std::map<std::string, std::set<std::string>>& keys, const std::map<std::string, std::string>& pngs,
                    const Values& base, Values& out);
 // The PNG of an icon record; false unless it is a PNG of at most 16 KiB.
 bool ParseIconValue(std::string_view value, std::string& png);

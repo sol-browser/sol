@@ -370,6 +370,11 @@ export function Panel() {
         saved.catch(e => setError(e instanceof Error ? e.message : String(e)));
         return saved;
       }}
+      developer={value => {
+        const saved = call({ method: 'site.developer', origin: payload.site!.origin, value });
+        saved.catch(e => setError(e instanceof Error ? e.message : String(e)));
+        return saved;
+      }}
       reload={() => run({ method: 'site.reload' })} /> :
     payload?.kind === 'archive' ? <section className="popover archive-popover" aria-label={t('sidebar.archive.title')}>
       <header><h2>{t('sidebar.archive')}</h2>{archived.length > 0 && <span className="popover-count">{archived.length}</span>}</header>

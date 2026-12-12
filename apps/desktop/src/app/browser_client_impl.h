@@ -178,7 +178,8 @@ class Client final : public CefClient, public CefLifeSpanHandler,
   static LRESULT CALLBACK PageEdgeMessage(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR);
   // Chrome creates and replaces the page's inner windows itself (the content
   // window); each layout change covers the current ones.
-  static void WatchPageEdges(HWND page);
+  static void WatchPageEdges(HWND page, UINT_PTR id);
+  static void OnPagePointerDown(HWND window, int id);
   static LRESULT CALLBACK PageWindowMessage(HWND window, UINT message, WPARAM wparam, LPARAM lparam,
                                              UINT_PTR id, DWORD_PTR);
   struct Queries {

@@ -6,6 +6,8 @@ export type SitePermission = { key: PermissionKey; value: SiteValue };
 export type SiteInfo = { origin: string; media: { camera: boolean; microphone: boolean }; permissions: SitePermission[];
   /** Automatic Picture-in-Picture for this site (its own switch, else the profile default). */
   autoPip?: boolean;
+  /** Developer mode for this site (absent while the setting is off or on non-web pages). */
+  developer?: boolean;
   /** This host's Boost (edited in the Boost window); absent on pages that cannot have one. */
   boost?: SiteBoost };
 export type SiteBoost = { host: string; enabled: boolean; active: boolean };
@@ -37,6 +39,7 @@ export function parseSiteInfo(value: unknown): SiteInfo {
   });
   if (!value.origin && permissions.length) throw new Error('Permissions without a site');
   if (value.autoPip !== undefined && typeof value.autoPip !== 'boolean') throw new Error('Invalid picture-in-picture setting');
+  if (value.developer !== undefined && typeof value.developer !== 'boolean') throw new Error('Invalid developer mode setting');
   let boost: SiteBoost | undefined;
   if (value.boost !== undefined) {
     const b = value.boost;
@@ -45,7 +48,8 @@ export function parseSiteInfo(value: unknown): SiteInfo {
     boost = { host: b.host, enabled: b.enabled, active: b.active };
   }
   return { origin: value.origin, media: { camera: value.media.camera, microphone: value.media.microphone }, permissions,
-    ...(typeof value.autoPip === 'boolean' ? { autoPip: value.autoPip } : {}), ...(boost ? { boost } : {}) };
+    ...(typeof value.autoPip === 'boolean' ? { autoPip: value.autoPip } : {}),
+    ...(typeof value.developer === 'boolean' ? { developer: value.developer } : {}), ...(boost ? { boost } : {}) };
 }
 
 export function siteHost(origin: string) {

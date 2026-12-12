@@ -219,11 +219,15 @@ void AddArcBookmarks(ImportData& out, const importer::TreeInput& input, const st
   }
   out.bookmarks = bookmarks.bookmarks;
 }
-// Hosts of the imported tabs/bookmarks (icons for other sites are not read).
-std::set<std::string> TreeHosts(const TreeSnapshot& tree) {
-  std::set<std::string> hosts;
-  for (const auto& n : tree.nodes) if (!n.folder) if (auto host = importer::UrlHost(n.url); !host.empty() && hosts.size() < kMaxImportIcons) hosts.insert(std::move(host));
-  return hosts;
+// Only the icon keys used by imported tabs and bookmarks are read.
+std::set<std::string> TreeIconKeys(const TreeSnapshot& tree) {
+  std::set<std::string> keys;
+  for (const auto& node : tree.nodes) {
+    if (node.folder) continue;
+    if (auto key = FaviconKeyFromWebUrl(node.url); !key.empty()) keys.insert(std::move(key));
+    if (keys.size() == kMaxImportIcons) break;
+  }
+  return keys;
 }
 
 bool ArcProfileDirectory(const std::string& name) {
@@ -246,28 +250,28 @@ void ReadArcFavicons(ImportData& out, const std::filesystem::path& arc, const st
   for (const auto& node : out.tree.nodes) nodes.emplace(node.id, &node);
   for (const auto& space : out.tree.spaces) space_profiles.emplace(space.id, space.profile);
   for (const auto& entry : out.arc_profile_directories) ++directory_owners[entry.second];
-  std::map<std::string, std::set<std::string>> hosts;
+  std::map<std::string, std::set<std::string>> keys_by_profile;
   size_t count = 0;
   for (const auto& node : out.tree.nodes) {
     if (node.folder) continue;
-    auto host = importer::UrlHost(node.url);
-    if (host.empty()) continue;
+    auto key = FaviconKeyFromWebUrl(node.url);
+    if (key.empty()) continue;
     const auto* root = &node;
     while (!root->parent.empty()) root = nodes.at(root->parent);
     const auto& profile = root->favorite ? root->profile : space_profiles.at(root->space);
-    auto& requested = hosts[profile];
+    auto& requested = keys_by_profile[profile];
     if (count < kMaxImportIcons) {
-      if (requested.insert(host).second) ++count;
-    } else if (!requested.contains(host)) continue;
+      if (requested.insert(key).second) ++count;
+    } else if (!requested.contains(key)) continue;
     if (!(node.archived ? have_archive_cache : have_sidebar_cache)) continue;
     const auto item = out.arc_favicon_items.find(node.id);
     if (item == out.arc_favicon_items.end()) continue;
     auto& icons = out.arc_favicons[profile];
-    if (icons.contains(host)) continue;
+    if (icons.contains(key)) continue;
     if (auto png = importer::ReadArcItemFavicon(node.archived ? archive_cache : sidebar_cache, item->second))
-      icons.emplace(std::move(host), std::move(*png));
+      icons.emplace(std::move(key), std::move(*png));
   }
-  for (auto& [profile, requested] : hosts) {
+  for (auto& [profile, requested] : keys_by_profile) {
     if (profile == "default") {
       out.favicons = importer::ReadChromiumFavicons(selected / "Favicons", requested);
       continue;
@@ -277,7 +281,7 @@ void ReadArcFavicons(ImportData& out, const std::filesystem::path& arc, const st
     // profiles can refer to the same local basename, which is ambiguous.
     if (!ArcProfileDirectory(directory) || directory_owners.at(directory) != 1) continue;
     auto& icons = out.arc_favicons[profile];
-    std::erase_if(requested, [&](const auto& host) { return icons.contains(host); });
+    std::erase_if(requested, [&](const auto& key) { return icons.contains(key); });
     if (requested.empty()) continue;
     const auto expected = arc_root / "User Data" / directory / "Favicons";
     if (!std::filesystem::is_regular_file(expected, ec)) continue;
@@ -299,7 +303,7 @@ std::shared_ptr<ImportData> ReadSource(const Candidate& c, Types types, std::str
       if (!zen.error.empty()) out->notes.push_back("Zen tabs and history: " + zen.error);
       if (types.tabs && zen.error.empty()) {
         out->tree = std::move(zen.tree); out->tabs = zen.tabs; out->bookmarks = zen.bookmarks; out->spaces = static_cast<int>(out->tree.spaces.size());
-        out->favicons = importer::ReadFirefoxFavicons(c.path / "favicons.sqlite", TreeHosts(out->tree));
+        out->favicons = importer::ReadFirefoxFavicons(c.path / "favicons.sqlite", TreeIconKeys(out->tree));
       }
       if (types.history) out->history = std::move(zen.history);
       if (types.cookies) { out->cookies = std::move(zen.cookies); out->skipped_cookies = zen.skipped_cookies; }
@@ -343,7 +347,7 @@ std::shared_ptr<ImportData> ReadSource(const Candidate& c, Types types, std::str
   else if (types.tabs || types.bookmarks) UseTree(*out, importer::BuildImportTree(tree));
   if (!out->error.empty()) return out;
   if (!sidebar.empty()) ReadArcFavicons(*out, sidebar.parent_path(), profile);
-  else out->favicons = importer::ReadChromiumFavicons(profile / "Favicons", TreeHosts(out->tree));
+  else out->favicons = importer::ReadChromiumFavicons(profile / "Favicons", TreeIconKeys(out->tree));
   if (types.history) {
     auto history = importer::ReadChromiumHistory(profile / "History", NowMs() - kHistoryWindowMs, 50000);
     if (!history.error.empty()) out->notes.push_back("History: " + history.error);
@@ -506,8 +510,7 @@ class BrowserImport : public std::enable_shared_from_this<BrowserImport> {
     auto s = weak_state.lock();
     if (destination) {
       int added = 0;
-      for (auto& [host, png] : data->favicons) {
-        const auto key = FaviconHost(host);
+      for (const auto& [key, png] : data->favicons) {
         if (key.empty() || !destination->favicons->Seed(key, png)) continue;  // Sol's own fallback wins.
         destination->history->SaveFavicon(key, png);
         ++added;

@@ -101,6 +101,8 @@ struct State {
   std::map<int, CefRefPtr<CefBrowser>> browsers;
   std::set<int> popup_browsers;
   std::map<int, int> devtools_targets;  // Frontend browser ID -> inspected page ID.
+  // Developer mode: a DevTools panel to show once that page's new frontend has loaded (windows/developer_mode.h).
+  std::map<int, std::string> devtools_panel_requests;
   // When a docked DevTools frontend last closed (GetTickCount64). CEF sends the
   // root window a close request when a docked frontend closes itself after its
   // renderer crashed; WindowClose ignores requests that follow it closely.
@@ -192,6 +194,9 @@ struct State {
   bool tab_actions_probe = false, tab_actions_checks = false;
   int tab_actions_phase = 0;
   bool audible_probe = false, audible_checks = false;
+  bool video_frames_probe = false, video_frames_started = false, video_frames_done = false;
+  CefRefPtr<CefBrowser> video_frames_page;
+  HWND video_frames_cover = nullptr;
   bool web_audio_probe = false, web_audio_checks = false, web_audio_silent = false;
   int web_audio_phase = 0;
   std::string web_audio_selector;  // Live mode: the spinner to press and drag.

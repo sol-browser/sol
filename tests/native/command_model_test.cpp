@@ -154,6 +154,23 @@ bool HistoryHostLeads() {
       !InlineCommandCompletion({}, "staging", &rows[1]);
 }
 bool EdgeCases() {
+  auto command_context = CefDictionaryValue::Create();
+  command_context->SetString("activeId", "test-tab");
+  auto tabs = CefListValue::Create();
+  auto tab = CefDictionaryValue::Create();
+  tab->SetString("id", "test-tab");
+  tab->SetString("kind", "tab");
+  tab->SetString("url", "https://example.com/");
+  tab->SetBool("live", true);
+  tabs->SetDictionary(0, tab);
+  command_context->SetList("nodes", tabs);
+  const auto developer_actions = [&] {
+    return CommandRows(ReadCommandSnapshot(command_context), "developer mode", false, "", {}, {}, {.actions_only = true});
+  };
+  if (std::ranges::none_of(developer_actions(), [](const auto& row) { return row.target == "developerSite"; })) return false;
+  command_context->SetBool("privateWindow", true);
+  if (std::ranges::any_of(developer_actions(), [](const auto& row) { return row.target == "developerSite"; })) return false;
+
   const auto address = ResolveCommandInput("https://[2001:db8::1]:443/a");
   if (!address || address->url != "https://[2001:db8::1]/a") return false;
   const auto file = ResolveCommandInput("\"C:\\files\\new #1.pdf\"");

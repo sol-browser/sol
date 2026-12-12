@@ -1,6 +1,7 @@
 #include "history/history_commands.h"
 #include <chrono>
 #include "history/favicon_cache.h"
+#include "history/favicon_url.h"
 #include "history/history_service.h"
 #include "app/preferences.h"
 #include "app/session.h"
@@ -26,10 +27,8 @@ std::string VisitsJson(const std::vector<Visit>& visits, bool more, bool hour12,
     auto row = CefDictionaryValue::Create();
     row->SetDouble("id", static_cast<double>(visit.id)); row->SetString("url", visit.url);
     row->SetString("title", visit.title.substr(0, 400)); row->SetDouble("visitedAt", static_cast<double>(visit.visited_at));
-    // Cached site icon (sol://ui/favicon/...), when one was seen for the host.
-    CefURLParts parts;
-    if (favicons && CefParseURL(visit.url, parts) && parts.host.length)
-      if (const auto icon = favicons->Url(FaviconHost(CefString(&parts.host).ToString()))) row->SetString("favicon", *icon);
+    if (favicons)
+      if (const auto icon = favicons->Url(FaviconKeyForCefUrl(visit.url))) row->SetString("favicon", *icon);
     list->SetDictionary(list->GetSize(), row);
   }
   auto result = CefDictionaryValue::Create(); result->SetList("visits", list); result->SetBool("more", more); result->SetBool("hour12", hour12);

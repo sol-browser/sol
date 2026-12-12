@@ -487,6 +487,8 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
       next.sidebar_address_bar = data->GetBool("value"); valid = true;
     } else if (key == "preloadOnHover" && data->GetType("value") == VTYPE_BOOL) {
       next.preload_on_hover = data->GetBool("value"); valid = true;
+    } else if (key == "developerMode" && data->GetType("value") == VTYPE_BOOL) {
+      next.developer_mode = data->GetBool("value"); valid = true;
     } else if (key == "contentBlocker" && data->GetType("value") == VTYPE_BOOL) {
       next.content_blocker = data->GetBool("value"); valid = true;
     } else if (key == "littleSolLinks" && data->GetType("value") == VTYPE_BOOL) {

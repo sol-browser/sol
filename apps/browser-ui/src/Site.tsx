@@ -9,9 +9,10 @@ const ICONS: Record<PermissionKey, IconName> = {
 type View = 'main' | 'permissions';
 
 /** Arc-style site popover: share, extensions, then connection and permissions behind "Secure". */
-export function SitePanel({ site, extensions, details, changed, set, reset, reload, autoPip, command, blocker, setBlocker, extensionsAvailable }: { site: SiteInfo; extensions: SiteExtension[]; details: number;
+export function SitePanel({ site, extensions, details, changed, set, reset, reload, autoPip, developer, command, blocker, setBlocker, extensionsAvailable }: { site: SiteInfo; extensions: SiteExtension[]; details: number;
     blocker?: SiteBlocker; setBlocker: (enabled: boolean) => void; extensionsAvailable: boolean;
     changed: boolean; set: (key: PermissionKey, value: SiteValue) => void; reset: () => void; reload: () => void; autoPip: (value: boolean) => Promise<unknown>;
+    developer: (value: boolean) => Promise<unknown>;
     command: (request: object) => void }) {
   const t = useMessages();
   const [view, setView] = useState<View>('main');
@@ -19,6 +20,8 @@ export function SitePanel({ site, extensions, details, changed, set, reset, relo
   // and a failed save puts it back.
   const [pip, setPip] = useState(site.autoPip);
   useEffect(() => setPip(site.autoPip), [site.autoPip]);
+  const [dev, setDev] = useState(site.developer);
+  useEffect(() => setDev(site.developer), [site.developer]);
   // "All Site Settings" in the native "…" menu opens the permissions view.
   const seen = useRef(details);
   useEffect(() => { if (details !== seen.current) { seen.current = details; setView('permissions'); } }, [details]);
@@ -95,6 +98,12 @@ export function SitePanel({ site, extensions, details, changed, set, reset, relo
       <label className="site-switch"><span>{t('site.autoPip')}</span>
         <input type="checkbox" role="switch" checked={pip ?? false} aria-label={t('site.autoPip')}
           onChange={event => { const value = event.target.checked; setPip(value); autoPip(value).catch(() => setPip(site.autoPip)); }} /></label>
+    </div>}
+    {/* Developer mode for this site (windows/developer_mode.h): local sites start on, others off. */}
+    {site.origin && site.developer !== undefined && <div className="site-group site-developer">
+      <label className="site-switch"><span>{t('site.developer')}</span>
+        <input type="checkbox" role="switch" checked={dev ?? false} aria-label={t('site.developer')}
+          onChange={event => { const value = event.target.checked; setDev(value); developer(value).catch(() => setDev(site.developer)); }} /></label>
     </div>}
     {/* Boost: per-site restyling, edited in its own window (windows/boost_window.cpp). */}
     {site.boost && <div className="site-group site-boost">

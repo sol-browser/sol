@@ -3,6 +3,8 @@ import { useMessages } from './i18n';
 import { Icon } from './Icon';
 import { focusOnMount } from './focus-on-mount';
 import { extensionHue } from './downloads-model';
+import { GoogleEditorMark } from './SiteMark';
+import { googleEditor } from './google-editor-icon';
 import { CLEAR_LABELS, dayLabel, dayTime, groupByDay, host, parseHistoryDays, parseHistoryPage, timeLabel,
   type ClearRange, type HistoryDay, type VisitRow } from './history-model';
 import './history-page.css';
@@ -190,5 +192,7 @@ function shortUrl(url: string) {
 export function SiteIcon({ visit, title }: { visit: VisitRow; title: string }) {
   const [broken, setBroken] = useState(false);
   if (visit.favicon && !broken) return <span className="hp-favicon"><img src={visit.favicon} alt="" draggable={false} onError={() => setBroken(true)} /></span>;
+  const editor = googleEditor(visit.url);
+  if (editor) return <span className="hp-favicon"><GoogleEditorMark editor={editor} /></span>;
   return <span className="hp-mark" style={{ '--mark-hue': extensionHue(host(visit.url)) } as CSSProperties}>{title.trim().charAt(0).toUpperCase() || '·'}</span>;
 }

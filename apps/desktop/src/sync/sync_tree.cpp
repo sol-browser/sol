@@ -1,7 +1,7 @@
 #include "sync/sync_tree.h"
+#include "history/favicon_key.h"
 #include "import/formats/json_lite.h"
 #include "sync/sync_crypto.h"
-#include "web_url.h"
 #include "workspace/split_layout.h"
 #include <algorithm>
 #include <climits>
@@ -144,50 +144,60 @@ bool IsTreeKey(std::string_view key) {
 
 namespace {
 constexpr std::string_view kIcon = "icon/";
+constexpr std::string_view kEditorIcon = "icon-editor/", kGoogle = "google:";
+constexpr char kLegacyDocsIcon[] = "icon/docs.google.com";
 constexpr size_t kMaxIconBytes = 16 * 1024, kMaxIcons = 500;
 bool IsPng(std::string_view png) {
   return png.size() > 8 && png.size() <= kMaxIconBytes && png.starts_with(std::string_view("\x89PNG\r\n\x1a\n", 8));
 }
+bool IsLoopbackHost(std::string_view host) {
+  if (host.ends_with('.')) host.remove_suffix(1);
+  return host == "localhost" || host.ends_with(".localhost") ||
+         (host.starts_with("127.") && std::ranges::all_of(host, [](char c) { return c == '.' || (c >= '0' && c <= '9'); }));
+}
 }  // namespace
 
-bool IsIconKey(std::string_view key) { return key.starts_with(kIcon); }
-std::string IconKeyHost(std::string_view key) {
-  if (!IsIconKey(key)) return "";
-  const auto host = key.substr(kIcon.size());
-  return SyncedIconHost("https://" + std::string(host) + "/") == host ? std::string(host) : "";
+bool IsIconKey(std::string_view key) {
+  return key.starts_with(kIcon) || (key.starts_with(kEditorIcon) && IsGoogleEditor(key.substr(kEditorIcon.size())));
 }
-std::string SyncedIconHost(std::string_view url) {
-  const auto scheme = WebSchemeLength(url);
-  if (!scheme) return "";
-  auto host = url.substr(scheme);
-  host = host.substr(0, host.find_first_of("/?#"));
-  if (host.find('@') != std::string_view::npos) return "";
-  if (const auto port = host.rfind(':'); port != std::string_view::npos) host = host.substr(0, port);
-  if (host.empty() || host.size() > 253) return "";
-  std::string out;
-  for (const char c : host) {
-    const char lower = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-    if (!((lower >= 'a' && lower <= 'z') || (lower >= '0' && lower <= '9') || lower == '.' || lower == '-')) return "";
-    out.push_back(lower);
+std::string IconCacheKey(std::string_view record) {
+  if (record.starts_with(kIcon)) {
+    const auto host = record.substr(kIcon.size());
+    const auto canonical = FaviconHost(host);
+    return canonical == host && !IsLoopbackHost(host) ? canonical : std::string{};
   }
-  return out;
+  if (record.starts_with(kEditorIcon)) {
+    const auto editor = record.substr(kEditorIcon.size());
+    if (IsGoogleEditor(editor)) return std::string(kGoogle) + std::string(editor);
+  }
+  return {};
 }
-std::map<std::string, std::set<std::string>> SyncedIconHosts(const TreeSnapshot& tree) {
-  std::map<std::string, std::set<std::string>> hosts;
+std::string SyncedIconKey(std::string_view url) {
+  auto key = FaviconKeyFromWebUrl(url);
+  if (key.starts_with("loopback:") || IsLoopbackHost(key)) return {};
+  return key;
+}
+std::map<std::string, std::set<std::string>> SyncedIconKeys(const TreeSnapshot& tree) {
+  std::map<std::string, std::set<std::string>> keys;
   for (const auto& node : tree.nodes) {
     if (node.folder || node.archived || !(node.pinned || node.favorite)) continue;
-    if (auto host = SyncedIconHost(node.url); !host.empty() && (hosts.size() < kMaxIcons || hosts.contains(host)))
-      hosts[host].insert(BrowsingProfileId(tree, node.id));
+    if (auto key = SyncedIconKey(node.url); !key.empty() && (keys.size() < kMaxIcons || keys.contains(key)))
+      keys[key].insert(BrowsingProfileId(tree, node.id));
   }
-  return hosts;
+  return keys;
 }
-void AddIconValues(const std::map<std::string, std::set<std::string>>& hosts, const std::map<std::string, std::string>& pngs,
+void AddIconValues(const std::map<std::string, std::set<std::string>>& keys, const std::map<std::string, std::string>& pngs,
                    const Values& base, Values& out) {
-  for (const auto& [host, profiles] : hosts) {
-    const auto key = std::string(kIcon) + host;
-    if (const auto known = base.find(key); known != base.end()) { out.emplace(key, known->second); continue; }
-    if (const auto png = pngs.find(host); png != pngs.end() && IsPng(png->second)) out.emplace(key, Base64Encode(png->second));
+  for (const auto& [key, profiles] : keys) {
+    const bool editor = key.starts_with(kGoogle);
+    const auto record = editor ? std::string(kEditorIcon) + key.substr(kGoogle.size()) : std::string(kIcon) + key;
+    if (const auto known = base.find(record); known != base.end()) out.emplace(*known);
+    else if (const auto png = pngs.find(key); png != pngs.end() && IsPng(png->second))
+      out.emplace(record, Base64Encode(png->second));
   }
+  if (const auto legacy = base.find(kLegacyDocsIcon); legacy != base.end() &&
+      std::ranges::any_of(keys, [](const auto& item) { return item.first.starts_with(kGoogle); }))
+    out.emplace(*legacy);
 }
 bool ParseIconValue(std::string_view value, std::string& png) {
   return value.size() <= kMaxIconBytes * 2 && Base64Decode(value, png) && IsPng(png);

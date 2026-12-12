@@ -92,6 +92,7 @@ std::vector<ActionRow> Actions(const CommandSnapshot& snapshot, const CommandTab
   if (snapshot.closing || !options.include_actions) return {};
   std::vector<ActionRow> actions;
   for (const auto& action : kCommandActions) {
+    if (action.name == "developerSite" && snapshot.private_window) continue;
     if (!CommandAvailable(action.shortcut, current && current->live, snapshot.standalone, snapshot.back, snapshot.forward)) continue;
     if (!CommandDocumentUrl(action.name).empty() && EnabledDocumentUrl(action.name, "googleDocs", snapshot.integrations).empty()) continue;
     const bool unpin = action.shortcut == Shortcut::Pin && current && current->pinned;
@@ -183,6 +184,7 @@ CommandSnapshot ReadCommandSnapshot(CefRefPtr<CefDictionaryValue> value) {
   if (value->HasKey("searchEngine")) snapshot.engine = value->GetString("searchEngine");
   snapshot.suggestions = !value->HasKey("searchSuggestions") || value->GetBool("searchSuggestions");
   snapshot.standalone = value->GetString("windowKind") == "standalone";
+  snapshot.private_window = value->GetBool("privateWindow");
   snapshot.closing = value->GetBool("windowClosing");
   snapshot.back = value->GetBool("canGoBack");
   snapshot.forward = value->GetBool("canGoForward");

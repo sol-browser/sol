@@ -1,5 +1,7 @@
 #include "integrations/protected_media_host.h"
+#include "integrations/protected_media_internal.h"
 #include "integrations/protected_media_layout.h"
+#include "integrations/protected_media_policy.h"
 #include "integrations/protected_media_release.h"
 
 #include <objbase.h>
@@ -7,6 +9,7 @@
 #include <sddl.h>
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <chrono>
 #include <cmath>
 #include <initializer_list>
@@ -18,7 +21,36 @@
 #include "include/wrapper/cef_closure_task.h"
 
 namespace red {
+namespace protected_media_detail {
+// The canonical host of an https URL without credentials on the default port, else empty.
+std::string WebHost(const std::string& url) {
+  CefURLParts p;
+  if (url.size() > 4096 || !CefParseURL(url, p) || CefString(&p.scheme) != "https" ||
+      !(CefString(&p.port).empty() || CefString(&p.port) == "443") || p.username.length || p.password.length) return {};
+  return CefString(&p.host).ToString();
+}
+// A page that opens in the helper for |service|.
+bool PlayerHost(const ProtectedMediaService& service, std::string_view host) {
+  return !host.empty() && (host == service.player_host || ProtectedMediaHostListed(host, service.other_hosts));
+}
+void ShapeSurface(ProtectedMediaHost::Tab& tab, const RECT& bounds) {
+  if (bounds.right <= 0 || bounds.bottom <= 0) return;
+  const int diameter = MulDiv(tab.corner_radius * 2, GetDpiForWindow(tab.parent), 96);
+  if (tab.applied_diameter == diameter && (!diameter ||
+      (tab.shaped_size.cx == bounds.right && tab.shaped_size.cy == bounds.bottom))) return;
+  const HRGN region = diameter > 0 ? CreateRoundRectRgn(0, 0, bounds.right + 1, bounds.bottom + 1, diameter, diameter) : nullptr;
+  if (diameter > 0 && !region) return;
+  if (SetWindowRgn(tab.child, region, TRUE)) {
+    tab.applied_diameter = diameter;
+    tab.shaped_size = {bounds.right, bounds.bottom};
+  } else if (region) DeleteObject(region);
+}
+}  // namespace protected_media_detail
+
 namespace {
+using protected_media_detail::PlayerHost;
+using protected_media_detail::ShapeSurface;
+using protected_media_detail::WebHost;
 constexpr wchar_t kExecutable[] = L"SolProtectedMedia.exe";
 // Hosts were read from each service's public pages in the browser pane on
 // 2026-11-23 (docs/implementation-plan.md); Tidal's are unverified (HTTP 403 there).
@@ -56,20 +88,9 @@ constexpr ProtectedMediaService kServices[] = {
      "listen.tidal.com", "/", "audio", false, ""},
 };
 
-// The canonical host of an https URL without credentials on the default port, else empty.
-std::string WebHost(const std::string& url) {
-  CefURLParts p;
-  if (url.size() > 4096 || !CefParseURL(url, p) || CefString(&p.scheme) != "https" ||
-      !(CefString(&p.port).empty() || CefString(&p.port) == "443") || p.username.length || p.password.length) return {};
-  return CefString(&p.host).ToString();
-}
 bool OnOrigin(const std::string& url, const char* host) {
   const auto found = WebHost(url);
   return !found.empty() && found == host;
-}
-// A page that opens in the helper for |service|.
-bool PlayerHost(const ProtectedMediaService& service, std::string_view host) {
-  return !host.empty() && (host == service.player_host || ProtectedMediaHostListed(host, service.other_hosts));
 }
 bool OnPlayer(const ProtectedMediaService& service, const std::string& url) { return PlayerHost(service, WebHost(url)); }
 const ProtectedMediaService* ServiceForHost(std::string_view host) {
@@ -112,19 +133,6 @@ CefRefPtr<CefDictionaryValue> Describe(const ProtectedMediaService& service) {
   }
   value->SetDictionary("controls", controls);
   return value;
-}
-
-void ShapeSurface(ProtectedMediaHost::Tab& tab, const RECT& bounds) {
-  if (bounds.right <= 0 || bounds.bottom <= 0) return;
-  const int diameter = MulDiv(tab.corner_radius * 2, GetDpiForWindow(tab.parent), 96);
-  if (tab.applied_diameter == diameter && (!diameter ||
-      (tab.shaped_size.cx == bounds.right && tab.shaped_size.cy == bounds.bottom))) return;
-  const HRGN region = diameter > 0 ? CreateRoundRectRgn(0, 0, bounds.right + 1, bounds.bottom + 1, diameter, diameter) : nullptr;
-  if (diameter > 0 && !region) return;
-  if (SetWindowRgn(tab.child, region, TRUE)) {
-    tab.applied_diameter = diameter;
-    tab.shaped_size = {bounds.right, bounds.bottom};
-  } else if (region) DeleteObject(region);
 }
 
 std::wstring UserSid() {
@@ -223,17 +231,32 @@ LRESULT CALLBACK ForwardWheel(int code, WPARAM removed, LPARAM data) {
   return CallNextHookEx(nullptr, code, removed, data);
 }
 
+// The system engine plays protected tabs when Windows' WebView2 Runtime is
+// present, unless SOL_PROTECTED_MEDIA_ENGINE=ecs asks for the helper.
+bool UseSystemEngine() {
+  char* value = nullptr;
+  size_t length = 0;
+  bool helper = false;
+  if (_dupenv_s(&value, &length, "SOL_PROTECTED_MEDIA_ENGINE") == 0 && value) {
+    helper = std::string_view(value) == "ecs";
+    free(value);
+  }
+  return !helper && WebView2RuntimeAvailable();
+}
+std::filesystem::path SystemEngineMarker(const std::filesystem::path& base) { return base / L"webview2.enabled"; }
+
 double Number(CefRefPtr<CefDictionaryValue> data, const char* key) {
   return data->GetType(key) == VTYPE_INT ? data->GetInt(key) :
       data->GetType(key) == VTYPE_DOUBLE ? data->GetDouble(key) : -1;
 }
 
 // Window-level actions a protected tab hands back to Sol. Page actions (print,
-// DevTools, picture-in-picture, capture, fullscreen, stop) stay with the player.
-bool IsPlayerShortcut(const std::string& action) {
+// DevTools, picture-in-picture, capture, stop) stay with the player.
+bool IsPlayerShortcut(const std::string& action, bool system_engine) {
   const auto shortcut = ShortcutNamed(action);
   if (!shortcut) return false;
   switch (*shortcut) {
+    case Shortcut::Fullscreen: return system_engine;
     case Shortcut::Address: case Shortcut::NewTab: case Shortcut::CloseTab:
     case Shortcut::RecentTab: case Shortcut::RecentTabBack: case Shortcut::NextTab: case Shortcut::PreviousTab:
     case Shortcut::Reload: case Shortcut::ReloadBypass: case Shortcut::Back: case Shortcut::Forward:
@@ -290,7 +313,9 @@ bool IsProtectedMediaSiteUrl(const std::string& url) {
 }
 
 ProtectedMediaHost::ProtectedMediaHost(std::filesystem::path base, std::filesystem::path storage)
-    : base_(std::move(base)), storage_(std::move(storage)) {
+    : base_(std::move(base)), storage_(std::move(storage)), system_engine_(UseSystemEngine()) {
+  // Someone who installed the helper already chose protected tabs: keep them on with the system engine.
+  if (system_engine_ && !SystemEngineEnabled() && !Runtime().empty()) SetSystemEngineEnabled(true);
   Hosts().push_back(this);
   if (!WheelHook()) WheelHook() = SetWindowsHookExW(WH_GETMESSAGE, ForwardWheel, nullptr, GetCurrentThreadId());
 }
@@ -301,11 +326,14 @@ ProtectedMediaHost::~ProtectedMediaHost() {
 }
 
 HWND ProtectedMediaHost::SurfaceAt(POINT point) const {
-  if (!pid_) return nullptr;
+  if (!pid_ && !webview2_) return nullptr;
   const HWND target = WindowFromPoint(point);
-  DWORD owner = 0;
-  GetWindowThreadProcessId(target, &owner);
-  if (!target || owner != pid_) return nullptr;
+  if (!target) return nullptr;
+  if (!system_engine_) {
+    DWORD owner = 0;
+    GetWindowThreadProcessId(target, &owner);
+    if (owner != pid_) return nullptr;
+  }
   for (const auto& [id, tab] : tabs_)
     if (tab.child && IsWindowVisible(tab.child) && (target == tab.child || IsChild(tab.child, target))) return target;
   return nullptr;
@@ -326,9 +354,29 @@ void ProtectedMediaHost::RetryFailed() {
 std::filesystem::path ProtectedMediaHost::Runtime() const {
   return ProtectedMediaRuntime(base_, protected_media_release::kId);
 }
-bool ProtectedMediaHost::Available() const { return !Runtime().empty(); }
+bool ProtectedMediaHost::Available() const { return system_engine_ ? SystemEngineEnabled() : !Runtime().empty(); }
+bool ProtectedMediaHost::SystemEngineEnabled() const {
+  std::error_code error;
+  return system_engine_ && std::filesystem::is_regular_file(SystemEngineMarker(base_), error);
+}
+bool ProtectedMediaHost::SetSystemEngineEnabled(bool enabled) {
+  if (!system_engine_) return false;
+  std::error_code error;
+  const auto marker = SystemEngineMarker(base_);
+  if (!enabled) return std::filesystem::remove(marker, error) || !error;
+  std::filesystem::create_directories(base_, error);
+  const HANDLE file = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) return false;
+  CloseHandle(file);
+  return true;
+}
 
 HANDLE ProtectedMediaHost::Shutdown() {
+  if (system_engine_) {
+    const HANDLE process = ShutdownWebView2();
+    Fail();
+    return process;
+  }
   if (!process_) return nullptr;
   HANDLE process = nullptr;
   if (!DuplicateHandle(GetCurrentProcess(), process_, GetCurrentProcess(), &process, SYNCHRONIZE, FALSE, 0)) process = nullptr;
@@ -343,6 +391,7 @@ void ProtectedMediaHost::Fail() {
     tab.loading = false; tab.failed = true; tab.child = nullptr; tab.media = nullptr;
     tab.committed = false; tab.back = false; tab.forward = false;
     tab.audible = tab.muted = false;
+    if (const auto fullscreen = tab.fullscreen) callbacks.push_back([fullscreen] { fullscreen(false); });
     callbacks.push_back(tab.changed);
   }
   for (const auto& callback : callbacks) if (callback) callback();
@@ -389,6 +438,7 @@ bool ProtectedMediaHost::Start() {
 }
 
 void ProtectedMediaHost::Reset() {
+  ResetWebView2();
   if (pipe_ != INVALID_HANDLE_VALUE) CloseHandle(pipe_);
   if (process_) CloseHandle(process_);
   pipe_ = INVALID_HANDLE_VALUE;
@@ -400,13 +450,20 @@ void ProtectedMediaHost::Reset() {
 }
 
 void ProtectedMediaHost::Open(int id, HWND parent, std::string profile, std::string url, std::function<void()> changed,
-                       std::function<void(const std::string&)> shortcut, std::function<void(const std::string&)> external) {
+                       std::function<void(const std::string&)> shortcut, std::function<void(const std::string&)> external,
+                       std::function<void(bool)> fullscreen) {
   const auto* service = ProtectedMediaForUrl(url);
   if (!service) return;
   url = ProtectedMediaPlayerUrl(url);  // The helper accepts only the player host.
   auto& tab = tabs_[id];
   tab = {.parent = parent, .service = service, .profile = std::move(profile), .initial_url = url, .url = std::move(url),
-      .changed = std::move(changed), .shortcut = std::move(shortcut), .external = std::move(external)};
+      .changed = std::move(changed), .shortcut = std::move(shortcut), .external = std::move(external),
+      .fullscreen = std::move(fullscreen)};
+  if (system_engine_) {
+    if (!SystemEngineEnabled()) { tab.failed = true; tab.loading = false; return; }
+    OpenWebView2(id);
+    return;
+  }
   if (!Start()) { tab.failed = true; tab.loading = false; return; }
   if (connected_) OpenRemote(id, tab);
 }
@@ -435,7 +492,7 @@ void ProtectedMediaHost::OpenRemote(int id, const Tab& tab) {
 }
 
 void ProtectedMediaHost::SetShortcuts(std::vector<Key> keys) {
-  std::erase_if(keys, [](const Key& key) { return !IsPlayerShortcut(key.action) || DomCode(key.key).empty(); });
+  std::erase_if(keys, [this](const Key& key) { return !IsPlayerShortcut(key.action, system_engine_) || DomCode(key.key).empty(); });
   const auto same = [](const Key& a, const Key& b) {
     return a.action == b.action && a.key == b.key && a.ctrl == b.ctrl && a.shift == b.shift && a.alt == b.alt;
   };
@@ -464,6 +521,7 @@ void ProtectedMediaHost::SendShortcuts() {
 bool ProtectedMediaHost::Control(int id, const std::string& action, double value) {
   const auto tab = tabs_.find(id);
   if (tab == tabs_.end()) return false;
+  if (system_engine_) return ControlWebView2(id, action, value);
   if (action == "reload" && tab->second.failed && !tab->second.child) {
     tab->second.failed = false;
     tab->second.loading = true;
@@ -481,14 +539,20 @@ bool ProtectedMediaHost::Control(int id, const std::string& action, double value
 
 void ProtectedMediaHost::Close(int id) {
   if (tabs_.contains(id)) {
-    Control(id, "close");
+    if (system_engine_) CloseWebView2(id);
+    else Control(id, "close");
     tabs_.erase(id);
   }
 }
 
 void ProtectedMediaHost::SetCornerRadius(int id, int radius) {
   const auto it = tabs_.find(id);
-  if (it != tabs_.end()) it->second.corner_radius = radius;
+  if (it == tabs_.end() || it->second.corner_radius == radius) return;
+  it->second.corner_radius = radius;
+  if (system_engine_ && it->second.child) {
+    RECT bounds{};
+    if (GetClientRect(it->second.child, &bounds)) ShapeSurface(it->second, bounds);
+  }
 }
 
 void ProtectedMediaHost::Poll() {
@@ -551,7 +615,10 @@ void ProtectedMediaHost::Poll() {
 void ProtectedMediaHost::Message(const std::string& line) {
   const auto value = CefParseJSON(line, JSON_PARSER_RFC);
   if (!value || value->GetType() != VTYPE_DICTIONARY) return;
-  const auto message = value->GetDictionary();
+  Handle(value->GetDictionary());
+}
+
+void ProtectedMediaHost::Handle(CefRefPtr<CefDictionaryValue> message) {
   const auto id = message->GetInt("id");
   const auto item = tabs_.find(id);
   if (item == tabs_.end()) return;
@@ -583,7 +650,10 @@ void ProtectedMediaHost::Message(const std::string& line) {
   } else if (event == "navigation") {
     const auto url = message->GetString("url").ToString();
     const auto host = WebHost(url);
-    if (!PlayerHost(*tab.service, host) && !ProtectedMediaHostListed(host, tab.service->sign_in_hosts)) return;
+    const bool sign_in = system_engine_ && message->GetBool("signIn") && std::string_view(tab.service->id) == "spotify" &&
+        !host.empty() && url == "https://" + host + "/";
+    if (!sign_in && !PlayerHost(*tab.service, host) && !ProtectedMediaHostListed(host, tab.service->sign_in_hosts)) return;
+    tab.sign_in = sign_in;
     tab.url = url;
     tab.committed = true;
     tab.back = message->GetBool("back"); tab.forward = message->GetBool("forward");
@@ -642,7 +712,8 @@ void ProtectedMediaHost::Message(const std::string& line) {
     return;
   } else if (event == "shortcut") {
     const auto action = message->GetString("action").ToString();
-    if (tab.shortcut && IsPlayerShortcut(action) && OwnsFocus(tab.child, tab.parent)) {
+    // The system engine reports keys from its own focused surface, in this process.
+    if (tab.shortcut && IsPlayerShortcut(action, system_engine_) && (system_engine_ || OwnsFocus(tab.child, tab.parent))) {
       const auto shortcut = tab.shortcut;
       shortcut(action);
     }
@@ -651,6 +722,7 @@ void ProtectedMediaHost::Message(const std::string& line) {
     tab.loading = false; tab.failed = true; tab.media = nullptr;
     tab.audible = tab.muted = false;
     if (event == "closed") tab.child = nullptr;
+    if (const auto fullscreen = tab.fullscreen) fullscreen(false);
   } else if (event != "refresh") return;
   const auto changed = tab.changed;
   if (changed) changed();

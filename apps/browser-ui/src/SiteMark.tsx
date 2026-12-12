@@ -1,5 +1,6 @@
 import type { TreeNode } from '../../../packages/browser-contracts/src';
 import { fileIconKind, type FileIconKind } from './file-icon-model';
+import { googleEditor, type GoogleEditor } from './google-editor-icon';
 import { Icon } from './Icon';
 
 const artwork = {
@@ -16,17 +17,32 @@ const artwork = {
   file: { color: '#697184', glyph: 'M6.3 12.4h6.3' },
 } satisfies Record<FileIconKind, { color: string; glyph: string }>;
 
+const editorArtwork = {
+  document: { color: '#2865ca', glyph: artwork.text.glyph },
+  spreadsheets: { color: '#168455', glyph: artwork.table.glyph },
+  forms: { color: '#7651b4', glyph: 'M6 10h1m3 0h3M6 12.5h1m3 0h3M6 15h1m3 0h3' },
+  presentation: { color: '#a86b13', glyph: 'M6 10h7v5H6z' },
+  drawings: { color: '#ba4737', glyph: 'M6 14.5l2-4 2 4H6zm7 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z' },
+} satisfies Record<GoogleEditor, { color: string; glyph: string }>;
+
+function DocumentMark({ color, glyph, file }: { color: string; glyph: string; file?: FileIconKind }) {
+  return <svg className="site-mark" viewBox="0 0 20 20" width="18" height="18" data-file-icon={file}
+    aria-hidden="true" focusable="false">
+    <path fill={color} d="M5 1.5h6.5L16 6v10.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z" />
+    <path fill="white" opacity=".42" d="M11.5 1.5V5a1 1 0 0 0 1 1H16Z" />
+    <path d={glyph} fill="none" stroke="white" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
+}
+
+export function GoogleEditorMark({ editor }: { editor: GoogleEditor }) {
+  return <DocumentMark {...editorArtwork[editor]} />;
+}
+
 export function SiteMark({ node }: { node: Pick<TreeNode, 'url' | 'currentUrl' | 'live' | 'favicon'> }) {
   const kind = fileIconKind(node);
-  if (kind) {
-    const { color, glyph } = artwork[kind];
-    return <svg className="site-mark" viewBox="0 0 20 20" width="18" height="18" data-file-icon={kind}
-      aria-hidden="true" focusable="false">
-      <path fill={color} d="M5 1.5h6.5L16 6v10.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z" />
-      <path fill="white" opacity=".42" d="M11.5 1.5V5a1 1 0 0 0 1 1H16Z" />
-      <path d={glyph} fill="none" stroke="white" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>;
-  }
+  if (kind) return <DocumentMark {...artwork[kind]} file={kind} />;
   if (node.favicon) return <img className="site-mark favicon" src={node.favicon} alt="" draggable={false} />;
+  const editor = googleEditor(node.live && node.currentUrl && node.currentUrl !== 'about:blank' ? node.currentUrl : node.url);
+  if (editor) return <GoogleEditorMark editor={editor} />;
   return <Icon name="globe" className="site-mark fallback-site-icon" />;
 }

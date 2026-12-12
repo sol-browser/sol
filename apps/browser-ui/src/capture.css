@@ -29,3 +29,14 @@
 .capture .capture-go { background: #f9ca30; color: #1a1408; font-weight: 600; }
 .capture .capture-go:hover { background: #ffd652; }
 @media (prefers-reduced-motion: reduce) { .capture-selection.glide, .capture-size.glide { transition: none; } }
+
+.portrait { position:absolute; inset:0; background:#181821; color:#fff; display:grid; grid-template-rows:minmax(0,1fr) auto; }
+.portrait section { display:grid; place-items:center; container-type:size; }
+.portrait section div { display:grid; place-items:center; border-radius:5px; overflow:hidden; }
+.portrait footer { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px; padding:10px; }
+.portrait button { background:#ffffff19; color:inherit; border:0; border-radius:7px; font:500 13px "Segoe UI",sans-serif; padding:7px 12px; }
+.portrait button:hover { outline:1px solid #ffffff90; }
+.portrait button:last-child { background:#c7b5fe; color:#241b35; }
+.portrait .portrait-color { width:22px; height:22px; padding:0; border-radius:50%; }
+.portrait button[aria-pressed="true"] { outline:2px solid white; outline-offset:2px; }
+.portrait input { width:100px; accent-color:#c7b5fe; }

@@ -42,9 +42,9 @@ struct PassJob {
   std::string error;               // Settings message key.
   int passwords = 0, records = 0;
   bool wrote = false;
-  // Site icons of synced Pinned and Favorites: host -> browsing profiles, and
+  // Site icons of synced Pinned and Favorites: cache key -> browsing profiles, and
   // the PNGs this PC has for them (read on the UI thread before the pass).
-  std::map<std::string, std::set<std::string>> icon_hosts;
+  std::map<std::string, std::set<std::string>> icon_keys;
   std::map<std::string, std::string> icon_pngs;
 };
 
@@ -195,13 +195,13 @@ void SyncService::RunPass() {
   auto job = std::make_shared<PassJob>();
   job->tree = session->workspace->tree;
   for (const auto& profile : job->tree.profiles) job->profiles.push_back(profile.id);
-  job->icon_hosts = SyncedIconHosts(job->tree);
+  job->icon_keys = SyncedIconKeys(job->tree);
   if (session->profiles)
-    for (const auto& [host, profiles] : job->icon_hosts)
+    for (const auto& [key, profiles] : job->icon_keys)
       for (const auto& id : profiles) {
         // Favicons only: the profile's Chromium side (and its extensions) stays asleep.
         const auto data = session->profiles->Data(MainWindow(), id);
-        if (const auto png = data && data->favicons ? data->favicons->FallbackPng(host) : std::nullopt) { job->icon_pngs.emplace(host, *png); break; }
+        if (const auto png = data && data->favicons ? data->favicons->FallbackPng(key) : std::nullopt) { job->icon_pngs.emplace(key, *png); break; }
       }
   running_ = true;
   Notify();
@@ -225,9 +225,9 @@ void SyncService::RunPass() {
             const auto prefix = "password/" + profile + "/";
             for (const auto& [key, value] : base) if (key.starts_with(prefix)) values.emplace(key, value);
           }
-          // Icons: an icon already synced keeps its record; new hosts send this PC's.
-          if (!job->icon_hosts.empty() && !base_read) base_read = ReadBaseValues(worker->local, worker->vault, base);
-          AddIconValues(job->icon_hosts, job->icon_pngs, base, values);
+          // A synced icon keeps its record; new keys send this PC's PNG.
+          if (!job->icon_keys.empty() && !base_read) base_read = ReadBaseValues(worker->local, worker->vault, base);
+          AddIconValues(job->icon_keys, job->icon_pngs, base, values);
           job->icon_pngs.clear();
           WipeValues(base);
           job->status = Prepare(worker->local, worker->vault, values, NowMs(), &IsTreeKey, job->prepared);
@@ -324,29 +324,46 @@ void SyncService::Applied(std::shared_ptr<PassJob> job) {
   });
 }
 
-// Received site icons go into each browsing profile that shows the host (all
-// profiles if none does yet): its icon store and cache, never replacing an
-// icon the profile already has. Not tracked as failed: a record stays in the
-// folder, and a profile that lacks the icon gets it with a later pass.
+// Fill the caches of profiles showing synced pages from the live records.
+// A later pass can fill a profile whose page or history store became available
+// after the record first arrived.
 void SyncService::ApplyIcons(const PassJob& job, const std::shared_ptr<red::State>& window) {
   const auto session = session_.lock();
   if (!session || !session->profiles) return;
-  const auto hosts = SyncedIconHosts(session->workspace->tree);
-  std::map<std::string, std::map<std::string, std::string>> by_profile;
-  std::string png;
-  for (const auto& [key, value] : job.prepared.changes.upsert) {
-    const auto host = IconKeyHost(key);
-    if (host.empty() || !ParseIconValue(value, png)) continue;
-    const auto found = hosts.find(host);
-    if (found != hosts.end()) for (const auto& id : found->second) by_profile[id][host] = png;
-    else for (const auto& id : job.profiles) by_profile[id][host] = png;
+  const auto keys = SyncedIconKeys(session->workspace->tree);
+  struct PendingIcons {
+    std::optional<BrowsingProfileData> profile;
+    std::map<std::string, std::string> icons;
+  };
+  std::map<std::string, PendingIcons> by_profile;
+  for (const auto& [record, value] : job.prepared.live) {
+    const auto key = IconCacheKey(record);
+    if (key.empty()) continue;
+    const auto found = keys.find(key);
+    // Keep the existing fallback for newly received host records.
+    if (found == keys.end() && (key.starts_with("google:") || !job.prepared.changes.upsert.contains(record))) continue;
+    std::string png;
+    const auto queue_for = [&](const auto& profile_ids) {
+      for (const auto& id : profile_ids) {
+        const auto [entry, inserted] = by_profile.try_emplace(id);
+        auto& pending = entry->second;
+        if (inserted) pending.profile = session->profiles->Data(window, id);  // History and favicons only.
+        const auto& profile = pending.profile;
+        if (!profile || !profile->history || !profile->favicons || profile->favicons->Url(key)) continue;
+        // Decode once, on behalf of the first profile that needs this PNG.
+        if (png.empty() && !ParseIconValue(value, png)) break;
+        pending.icons.emplace(key, png);
+      }
+    };
+    if (found != keys.end()) queue_for(found->second);
+    else queue_for(job.profiles);
   }
-  for (auto& [id, icons] : by_profile) {
-    const auto profile = session->profiles->Data(window, id);  // History and favicons only.
-    if (!profile || !profile->history || !profile->favicons) continue;
+  for (auto& [id, pending] : by_profile) {
+    auto& [profile, icons] = pending;
+    if (icons.empty()) continue;
     profile->history->ImportFavicons(std::move(icons), [cache = profile->favicons, weak = session_](std::optional<std::map<std::string, std::string>> saved) {
       if (!saved || saved->empty()) return;
-      for (const auto& [host, icon] : *saved) cache->Seed(host, icon);
+      for (const auto& [key, icon] : *saved) cache->Seed(key, icon);
       if (const auto live = weak.lock())
         // Any sidebar may show this profile's icons (another profile's Favorites and Spaces).
         for (const auto& state : live->Windows()) if (state->workspace) state->workspace->Refresh();

@@ -1,13 +1,18 @@
 #include "experiments/devtools_probe.h"
+#include "experiments/focus_probe.h"
 #include "windows/devtools.h"
 #include "windows/devtools_dock.h"
 #include "windows/devtools_window.h"
+#include "windows/capture_window.h"
+#include "windows/developer_mode.h"
 #include "windows/embedded_content.h"
 #include "experiments/shell_capture.h"
+#include "trust_policy.h"
 #include "workspace/controller.h"
 #include "windows/focus.h"
 #include "history/favicon_cache.h"
 #include "include/cef_devtools_message_observer.h"
+#include "include/cef_command_line.h"
 #include "include/cef_parser.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
@@ -52,6 +57,28 @@ void Evaluate(CefRefPtr<CefBrowser> page, const std::string& expression, bool aw
   p->SetBool("returnByValue", true); p->SetBool("userGesture", true); p->SetBool("awaitPromise", await_promise);
   page->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", p);
 }
+void SaveProbePortrait(std::weak_ptr<State> weak, int attempts) {
+  const auto state = weak.lock();
+  if (!state || !state->window) return;
+  const auto browser = state->capture_window ? state->capture_window->browser() : nullptr;
+  const auto frame = browser && browser->IsValid() ? browser->GetMainFrame() : nullptr;
+  if (!frame || frame->GetURL().ToString() != kCaptureUrl) {
+    if (attempts > 0)
+      CefPostDelayedTask(TID_UI, base::BindOnce(&SaveProbePortrait, weak, attempts - 1), 50);
+    return;
+  }
+  Evaluate(browser, R"JS((async () => {
+    for (let attempt = 0; attempt < 50; ++attempt) {
+      const preview = document.querySelector('.portrait section img');
+      const button = document.querySelector('.portrait footer button:last-child');
+      if (preview?.naturalWidth && button && !button.disabled) {
+        button.click();
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+  })())JS", true);
+}
 CefRefPtr<CefBrowser> Shell(const std::shared_ptr<State>& s) {
   const auto it=s->browsers.find(s->shell_id);
   return it==s->browsers.end() ? nullptr : it->second;
@@ -76,6 +103,15 @@ void TestDockInput(const std::shared_ptr<State>& state, std::string phase) {
   if (found == state->browsers.end()) return;
   const auto frontend = found->second;
   const HWND root = state->window->GetWindowHandle();
+  const auto url = state->content ? state->content->GetMainFrame()->GetURL().ToString() : std::string{};
+  if (GetForegroundWindow() != root && url.starts_with("http://127.0.0.1:") &&
+      !(GetWindowLongPtrW(root, GWL_EXSTYLE) & WS_EX_TOPMOST) &&
+      SetWindowPos(root, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE)) {
+    CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, HWND root) {
+      if (const auto s = weak.lock(); s && s->window && s->window->GetWindowHandle() == root)
+        SetWindowPos(root, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+    }, std::weak_ptr<State>(state), root), 300);
+  }
   const HWND handle = frontend->GetHost()->GetWindowHandle();
   RECT rect{};
   if (!GetWindowRect(handle, &rect)) return;
@@ -151,6 +187,36 @@ CefRefPtr<CefRegistration> TraceDevToolsProbe(const std::shared_ptr<State>& stat
   page->GetHost()->ExecuteDevToolsMethod(0, "Network.setCacheDisabled", p);
   return registration;
 }
+static bool ClickLocalProbePage(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page) {
+  if (!page || (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return false;
+  const auto url = page->GetMainFrame()->GetURL().ToString();
+  if (!url.starts_with("http://127.0.0.1:") && !url.starts_with("http://localhost:")) return false;
+  const HWND root = state->window->GetWindowHandle();
+  constexpr UINT stack_only = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+  // Windows may leave another Sol window in front of a background runner.
+  // Raise only this loopback fixture and still check the exact recipient.
+  const bool raise = GetForegroundWindow() != root && !(GetWindowLongPtrW(root, GWL_EXSTYLE) & WS_EX_TOPMOST);
+  if (raise && !SetWindowPos(root, HWND_TOPMOST, 0, 0, 0, 0, stack_only)) return false;
+  const HWND child = page->GetHost()->GetWindowHandle();
+  RECT bounds{};
+  if (!GetWindowRect(child, &bounds)) {
+    if (raise) SetWindowPos(root, HWND_NOTOPMOST, 0, 0, 0, 0, stack_only);
+    return false;
+  }
+  POINT center{(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2}, previous{};
+  const HWND hit = WindowFromPoint(center);
+  if ((hit != child && !IsChild(child, hit)) || !GetCursorPos(&previous) || !SetCursorPos(center.x, center.y)) {
+    if (raise) SetWindowPos(root, HWND_NOTOPMOST, 0, 0, 0, 0, stack_only);
+    return false;
+  }
+  state->window->SendMouseEvents(MBT_LEFT, true, true);
+  CefPostDelayedTask(TID_UI, base::BindOnce([](POINT center, POINT previous, HWND root, bool raise) {
+    if (raise) SetWindowPos(root, HWND_NOTOPMOST, 0, 0, 0, 0, stack_only);
+    POINT cursor{};
+    if (GetCursorPos(&cursor) && cursor.x == center.x && cursor.y == center.y) SetCursorPos(previous.x, previous.y);
+  }, center, previous, root, raise), 100);
+  return true;
+}
 void StartDevToolsProbe(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page) {
   using Step=std::function<void(std::shared_ptr<State>,CefRefPtr<CefBrowser>)>;
   auto at = [&](int ms, Step fn) {
@@ -158,9 +224,319 @@ void StartDevToolsProbe(const std::shared_ptr<State>& state, CefRefPtr<CefBrowse
       if (auto s = weak.lock(); s && s->window && page->IsValid()) fn(s, page);
     }, std::move(fn), std::weak_ptr<State>(state), page), ms);
   };
-  at(100, [](auto s, auto page) { ShowPageDevTools(s, page); });
   const auto shell_registration=Shell(state)->GetHost()->AddDevToolsMessageObserver(new Observer(state));
   at(25000,[shell_registration](auto,auto) {});
+  if (state->probe && state->workspace && state->workspace->DevelopmentPage(page->GetMainFrame()->GetURL().ToString())) {
+    // scripts/developer_toolbar_smoke.py. Exercise the real shell, its
+    // authenticated commands, the capture host and DevTools frontend.
+    const auto mode = CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-developer-mode");
+    const bool clicks = mode == "clicks";
+    if (mode == "dock-clicks") {
+      at(900, [](auto s, auto page) {
+        SetWindowPos(s->window->GetWindowHandle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        if (GetForegroundWindow() != s->window->GetWindowHandle()) ClickLocalProbePage(s, page);
+        ShowPageDevTools(s, page);
+        Evaluate(page, "window.solProbeClicks=0;addEventListener('click',e=>{if(e.isTrusted)++window.solProbeClicks})");
+      });
+      at(3500, [](auto s, auto page) {
+        Evaluate(page, "window.solProbeClicks=0");
+        s->Record("dock_clicks_start");
+      });
+      for (int index = 0; index < 10; ++index) {
+        at(3600 + index * 150, [](auto s, auto page) {
+          if (ClickLocalProbePage(s, page)) s->Record("dock_page_click");
+        });
+        for (int frame = 0; frame < 6; ++frame) {
+          at(3605 + index * 150 + frame * 17, [](auto s, auto page) {
+            if (GetForegroundWindow() != s->window->GetWindowHandle()) return;
+            const auto dock = s->devtools_dock->Describe();
+            if (!dock || !s->browsers.contains(dock->GetInt("id"))) return;
+            const HWND content = page->GetHost()->GetWindowHandle();
+            const HWND inspector = s->browsers.at(dock->GetInt("id"))->GetHost()->GetWindowHandle();
+            const auto hit_center = [](HWND child) {
+              RECT rect{};
+              GetWindowRect(child, &rect);
+              POINT point{(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
+              const HWND hit = WindowFromPoint(point);
+              return hit == child || IsChild(child, hit);
+            };
+            s->Record(hit_center(content) && hit_center(inspector) ? "dock_windows_visible" : "dock_windows_obscured");
+          });
+        }
+      }
+      at(5500, [](auto s, auto page) {
+        s->Record("dock_clicks_end");
+        Evaluate(page, "({red_devtools_probe:true,phase:'dockClicks',clicks:window.solProbeClicks})");
+        ClosePageDevTools(s, page->GetIdentifier());
+        SetWindowPos(s->window->GetWindowHandle(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        s->link_headers_done = true;
+      });
+      return;
+    }
+    if (mode == "address-focus") {
+      at(1400, [](auto s, auto page) {
+        SetWindowPos(s->window->GetWindowHandle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        if (GetForegroundWindow() != s->window->GetWindowHandle()) ClickLocalProbePage(s, page);
+      });
+      at(2000, [](auto s, auto) {
+        s->window->Activate();
+        FocusProbeWindow(s->window->GetWindowHandle());
+        Evaluate(Shell(s), R"JS((async()=>{
+          const field=document.querySelector('.developer-toolbar input');
+          if(!field)return;
+          field.focus();field.setSelectionRange(0,0);field.click();
+          await new Promise(requestAnimationFrame);
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'unsaved draft');
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+          await new Promise(requestAnimationFrame);
+          field.select();
+          const style=getComputedStyle(field);
+          return {red_devtools_probe:true,kind:'shell',phase:'addressEditing',
+            editing:document.hasFocus()&&document.activeElement===field&&!field.readOnly&&field.value==='unsaved draft',
+            singleRing:style.outlineWidth==='1px'&&style.outlineOffset==='-1px'&&style.boxShadow==='none'};
+        })())JS", true);
+      });
+      at(2850, [](auto s, auto page) {
+        if (ClickLocalProbePage(s, page)) s->Record("developer_address_page_click");
+      });
+      at(3500, [](auto s, auto) {
+        Evaluate(Shell(s), R"JS((()=>{
+          const field=document.querySelector('.developer-toolbar input');
+          return {red_devtools_probe:true,kind:'shell',phase:'addressReleased',
+            released:!!field&&document.activeElement!==field&&field.readOnly&&field.selectionStart===field.selectionEnd,
+            selectionHidden:!!field&&getComputedStyle(field,'::selection').backgroundColor==='rgba(0, 0, 0, 0)',
+            url:field?.value};
+        })())JS");
+        SetWindowPos(s->window->GetWindowHandle(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        s->link_headers_done = true;
+      });
+      return;
+    }
+    const auto sample = [](auto s, auto page, std::string phase) {
+      auto data = CefDictionaryValue::Create();
+      data->SetString("phase", phase);
+      data->SetBool("bounds", s->embedded->ActiveMatchesBounds());
+      data->SetInt("top", s->embedded->ExpectedPageBounds(page->GetIdentifier()).y);
+      s->Record("developer_geometry", data);
+      Evaluate(Shell(s), "(() => {const bar=document.querySelector('.developer-toolbar'),field=bar?.querySelector('input');"
+          "const address=document.querySelector('.address-trigger');"
+          "return {red_devtools_probe:true,kind:'shell',phase:'" + phase + "',url:field?.value,label:document.querySelector('.developer-tab-label small')?.textContent,"
+          "compact:address?.textContent.trim(),duplicates:!!document.querySelector('.address-dev,[data-action=devtools],.address-trigger[data-development]'),"
+          "height:bar?.offsetHeight,bottom:bar?.getBoundingClientRect().bottom*devicePixelRatio,"
+          "tools:[...document.querySelectorAll('[data-tool]')].map(b=>b.dataset.tool)}})()");
+    };
+    at(1100, [sample](auto s, auto page) {
+      sample(s, page, "initial");
+      auto image = CaptureShell(Shell(s), s->evidence_directory / "developer.png");
+      CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefRegistration>) {}, image), 700);
+      Evaluate(page, "history.pushState({},'', '/tools?q=1#hello')");
+    });
+    at(1900, [sample](auto s, auto page) {
+      sample(s, page, "history");
+      Evaluate(Shell(s), R"JS((async()=>{
+        const input=document.querySelector('.developer-toolbar input');
+        if (!input) return;
+        input.focus();input.setSelectionRange(0,0);input.click();
+        await new Promise(r=>setTimeout(r,50));
+        const url=new URL(input.value);url.pathname='/edited';
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,url.href);
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        await new Promise(r=>setTimeout(r,50));
+        input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+      })())JS", true);
+    });
+    at(3200, [sample](auto s, auto page) {
+      sample(s, page, "edited");
+      Evaluate(Shell(s), "document.querySelector('[data-tool=portrait]')?.click()");
+      SaveProbePortrait(s, 24);
+    });
+    for (const auto& [delay, panel] : std::map<int,std::string>{{6900,"console"}, {10100,"network"}, {12000,"inspect"}}) {
+      at(delay, [panel](auto s, auto) { Evaluate(Shell(s), "document.querySelector('[data-tool=" + panel + "]')?.click()"); });
+      at(delay + (panel == "console" ? 2700 : 1400), [panel](auto s, auto page) {
+        for (const auto& [id,target] : s->devtools_targets) if (target == page->GetIdentifier() && s->browsers.contains(id)) {
+          const auto frontend = s->browsers.at(id);
+          auto registration = frontend->GetHost()->AddDevToolsMessageObserver(new Observer(s));
+          Evaluate(frontend, "(() => { const tabs=[]; const walk=root=>{for(const e of root.querySelectorAll('*')){"
+              "if(e.matches('[role=tab][aria-selected=true],.tabbed-pane-header-tab.selected')) tabs.push(e.id||e.textContent);"
+              "if(e.shadowRoot)walk(e.shadowRoot)}};walk(document);return {red_devtools_probe:true,kind:'frontend',phase:'" + panel + "',tabs:tabs.slice(0,12)}})()");
+          CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefRegistration>) {}, registration), 450);
+        }
+      });
+    }
+    at(14300, [](auto s, auto page) {
+      ClosePageDevTools(s,page->GetIdentifier());
+      const auto url = page->GetMainFrame()->GetURL().ToString();
+      auto private_state = std::make_shared<State>();
+      private_state->session = s->session;
+      private_state->content = page;
+      private_state->private_window = true;
+      if (!SetDeveloperSite(private_state, url, false) && !ToggleDeveloperSite(private_state))
+        s->Record("developer_private_write_rejected");
+      SetDeveloperSite(s, url, false);
+    });
+    at(15900, [sample](auto s, auto page) {
+      sample(s,page,"disabled");
+      auto choices = CefDictionaryValue::Create();
+      const auto url = page->GetMainFrame()->GetURL().ToString();
+      choices->SetBool("disabled", !s->workspace->DevelopmentPage(url));
+      choices->SetBool("other_port", s->workspace->DevelopmentPage("http://127.0.0.1:1/"));
+      choices->SetBool("other_scheme", s->workspace->DevelopmentPage("https" + url.substr(4)));
+      s->Record("developer_choices", choices);
+    });
+    at(16400, [](auto s, auto) {
+      Evaluate(Shell(s), R"JS((async()=>{
+        const q=request=>new Promise((resolve,reject)=>cefQuery({request:JSON.stringify(request),persistent:false,
+          onSuccess:raw=>resolve(JSON.parse(raw)),onFailure:(code,error)=>reject(Error(code+': '+error))}));
+        const snap=()=>q({method:'browser.getSnapshot'});
+        const mutate=async request=>q({...request,expectedRevision:(await snap()).treeRevision});
+        const result={red_devtools_probe:true,kind:'shell',phase:'split'};
+        try {
+          const {activeId:id,url}=await snap(), other=new URL(url);
+          other.hostname='localhost'; other.pathname='/second';
+          const {createdId:otherId}=await mutate({method:'tree.createTab',parentId:'',title:'Second',url:other.href});
+          await mutate({method:'split.create',id,otherId,vertical:false});
+          for (let i=0;i<50 && !document.querySelector('.split-pane .developer-toolbar');i++)
+            await new Promise(resolve=>setTimeout(resolve,50));
+          const bars=[...document.querySelectorAll('.split-pane .developer-toolbar')];
+          result.single=bars.length===1 && bars[0].dataset.tabId===otherId && bars[0].querySelector('input').value===other.href;
+          try {await q({method:'developer.action',id,action:'network'})} catch {result.disabledRejected=true}
+        } catch(e) { result.error=String(e); }
+        return result;
+      })())JS",true);
+    });
+    at(18100, [](auto s, auto) {
+      const auto snapshot = s->workspace->Snapshot();
+      if (snapshot->HasKey("splitView")) {
+        const auto panes = snapshot->GetDictionary("splitView")->GetList("panes");
+        for (size_t i=0;i<panes->GetSize();++i) {
+          const auto pane=panes->GetDictionary(i);
+          const auto browser=s->workspace->LiveBrowser(pane->GetString("id").ToString());
+          if (!browser) continue;
+          const auto bounds=pane->GetDictionary("bounds");
+          const auto scale=s->window->GetDisplay()->GetDeviceScaleFactor();
+          RECT rect{}; GetWindowRect(browser->GetHost()->GetWindowHandle(),&rect);
+          POINT point{rect.left,rect.top}; ScreenToClient(s->window->GetWindowHandle(),&point);
+          auto result=CefDictionaryValue::Create();
+          result->SetDouble("inset",point.y / static_cast<double>(scale) - bounds->GetDouble("y"));
+          s->Record("developer_split",result);
+        }
+        for (size_t i = 0; i < panes->GetSize(); ++i) {
+          const auto target = s->workspace->LiveBrowser(panes->GetDictionary(i)->GetString("id").ToString());
+          if (target) ShowPageDevTools(s, target);
+        }
+      }
+    });
+    if (clicks) at(19500, [](auto s, auto) {
+      s->window->Activate();
+      FocusProbeWindow(s->window->GetWindowHandle());
+    });
+    at(20200, [](auto s, auto) { s->Record("split_focus_start"); });
+    for (int pass = 0; pass < 6; ++pass) {
+      at(20300 + pass * 500, [pass, clicks](auto s, auto) {
+        const auto snapshot = s->workspace->Snapshot();
+        if (!snapshot->HasKey("splitView")) return;
+        const auto panes = snapshot->GetDictionary("splitView")->GetList("panes");
+        if (panes->GetSize() != 2) return;
+        const auto id = panes->GetDictionary(pass % 2)->GetString("id").ToString();
+        if (clicks) {
+          const auto browser = s->workspace->LiveBrowser(id);
+          s->Record(ClickLocalProbePage(s, browser) ? "split_native_click" : "split_click_unavailable");
+        } else if (pass % 4 < 2) {
+          const auto browser = s->workspace->LiveBrowser(id);
+          if (browser) { FocusBrowser(browser); s->workspace->OnPageFocused(browser); }
+        } else {
+          auto request = CefDictionaryValue::Create();
+          request->SetString("id", id); request->SetString("method", "split.focus");
+          s->workspace->Handle(request, [](int, const std::string&, CefRefPtr<CefDictionaryValue>) {});
+        }
+      });
+      // Sample the solid local fixtures during the first frames after a
+      // real click. Never read a covered window or save desktop pixels.
+      if (clicks) for (int frame = 0; frame < 10; ++frame) {
+        at(20305 + pass * 500 + frame * 17, [](auto s, auto) {
+          if (GetForegroundWindow() != s->window->GetWindowHandle()) return;
+          int sampled = 0;
+          for (const auto& [id, target] : s->devtools_targets) {
+            if (!s->browsers.contains(target)) continue;
+            const HWND page = s->browsers.at(target)->GetHost()->GetWindowHandle();
+            RECT rect{}; GetWindowRect(page, &rect);
+            const POINT point{(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
+            const HWND hit = WindowFromPoint(point);
+            if (hit != page && !IsChild(page, hit)) continue;
+            const HDC dc = GetDC(nullptr);
+            const auto color = GetPixel(dc, point.x, point.y);
+            ReleaseDC(nullptr, dc);
+            if (color == RGB(0x43, 0x68, 0x76)) ++sampled;
+          }
+          s->Record(sampled == 2 ? "split_pixels_stable" : "split_pixels_changed");
+        });
+      }
+      at(20600 + pass * 500, [pass](auto s, auto) {
+        const auto snapshot = s->workspace->Snapshot();
+        if (!snapshot->HasKey("splitView")) return;
+        const auto panes = snapshot->GetDictionary("splitView")->GetList("panes");
+        auto data = CefDictionaryValue::Create();
+        data->SetBool("focused", panes->GetDictionary(pass % 2)->GetString("id") == s->workspace->ActiveNode());
+        int visible = 0, placed = 0;
+        for (const auto& [id, target] : s->devtools_targets) {
+          if (!s->browsers.contains(id) || !s->browsers.contains(target)) continue;
+          const auto hwnd = s->browsers.at(id)->GetHost()->GetWindowHandle();
+          if (IsWindowVisible(hwnd)) ++visible;
+          RECT tool{}, page{};
+          GetWindowRect(hwnd, &tool); GetWindowRect(s->browsers.at(target)->GetHost()->GetWindowHandle(), &page);
+          if (tool.left > page.right && tool.left - page.right < 20 && std::abs(tool.bottom - page.bottom) <= 1) ++placed;
+        }
+        data->SetInt("visible", visible); data->SetInt("placed", placed);
+        s->Record("split_focus_step", data);
+        Evaluate(Shell(s), "({red_devtools_probe:true,kind:'shell',phase:'focus" + std::to_string(pass) +
+          "',headers:document.querySelectorAll('.devtools-header').length})");
+      });
+    }
+    at(23300, [](auto s, auto) {
+      s->Record("split_focus_end");
+      const auto snapshot = s->workspace->Snapshot();
+      if (!snapshot->HasKey("splitView")) return;
+      // A background pane's controls must act on its own target.
+      for (const auto& [id, target] : s->devtools_targets) {
+        if (!s->content || target == s->content->GetIdentifier()) continue;
+        const auto dock = s->devtools_dock;
+        const auto current = dock->Describe();
+        if (current && dock->Control(id, "bottom") && dock->Resize(id, 184)) {
+          const auto changed = dock->Describe(target), focused = dock->Describe();
+          if (changed && focused && changed->GetString("side") == "bottom" &&
+              std::abs(changed->GetInt("extent") - 184) <= 1 &&
+              focused->GetString("side") == current->GetString("side") && focused->GetInt("id") == current->GetInt("id"))
+            s->Record("split_independent_control");
+        }
+        break;
+      }
+    });
+    at(23700, [](auto s, auto) {
+      const auto snapshot = s->workspace->Snapshot();
+      if (!snapshot->HasKey("splitView")) return;
+      const auto panes = snapshot->GetDictionary("splitView")->GetList("panes");
+      for (size_t i = 0; i < panes->GetSize(); ++i) {
+        const auto target = s->workspace->LiveBrowser(panes->GetDictionary(i)->GetString("id").ToString());
+        if (target) ClosePageDevTools(s, target->GetIdentifier());
+      }
+    });
+    at(24300, [](auto s, auto) {
+      if (s->embedded->HasSplit()) {
+        // Restore single-tab presentation for the common probe's final
+        // layout and native input checks.
+        Evaluate(Shell(s), R"JS((async()=>{
+          const q=request=>new Promise((resolve,reject)=>cefQuery({request:JSON.stringify(request),
+            persistent:false,onSuccess:raw=>resolve(JSON.parse(raw)),onFailure:reject}));
+          const {treeRevision,splitView}=await q({method:'browser.getSnapshot'});
+          await q({method:'split.remove',id:splitView.anchor,expectedRevision:treeRevision});
+          return {red_devtools_probe:true,kind:'shell',phase:'restored',single:!(await q({method:'browser.getSnapshot'})).splitView};
+        })())JS",true);
+      }
+    });
+    at(26500, [](auto s, auto) { s->link_headers_done=true; });
+    return;
+  }
+  at(100, [](auto s, auto page) { ShowPageDevTools(s, page); });
   at(1450, [](auto s, auto) { TestDockInput(s, "initial"); });
   at(1600, [](auto s, auto page) { Sample(s, page, "before_resize"); });
   for (int i = 0; i < 8; ++i) at(1800 + i * 100, [i](auto s, auto page) {

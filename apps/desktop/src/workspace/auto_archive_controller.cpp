@@ -23,6 +23,9 @@ bool WorkspaceController::AutoArchiveProtected(const std::string& id) const {
   const auto state=state_.lock(); if (!state || !state->window) return false;
   if (preloading_.contains(id)) return true;  // ExpirePreload unloads it on its own schedule.
   const auto browser=LiveBrowser(id);
+  // Developer mode: a local site keeps its state while you work on it; never unloaded or archived.
+  const auto node=std::find_if(tree_.nodes.begin(),tree_.nodes.end(),[&](const auto& n) { return n.id==id; });
+  if (DevelopmentPage(browser ? browser->GetMainFrame()->GetURL().ToString() : node!=tree_.nodes.end() ? node->url : "")) return true;
   if (!state->window->IsMinimized() && IsWindowVisible(state->window->GetWindowHandle())) {
     if (tree_.active_id==id) return true;
     if (browser && state->embedded && state->embedded->IsSplitPage(browser->GetIdentifier()) && IsWindowVisible(browser->GetHost()->GetWindowHandle())) return true;

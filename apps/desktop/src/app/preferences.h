@@ -47,6 +47,11 @@ struct Preferences {
   KeyBinding little_sol_binding = kDefaultLittleSolHotkey;
   int unload_minutes = 60;  // Idle tabs leave memory (0: never).
   bool preload_on_hover = true;  // Hovering an unloaded Pinned/Favorite starts loading it.
+  // Local sites: full address, DevTools button, reload without cache, never unloaded
+  // or archived (docs/developer-mode.md).
+  bool developer_mode = true;
+  // Canonical origins override legacy host choices, then the local default.
+  std::map<std::string, bool> developer_sites;
   bool content_blocker = true;  // Built-in uBlock Origin (engine component); applies at the next start.
   // Times on History and Downloads: "system" (the Windows short time format), "12" or "24".
   std::string clock = "system";

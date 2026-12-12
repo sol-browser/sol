@@ -5,7 +5,7 @@ import en from '../apps/browser-ui/src/locales/en.json' with { type: 'json' };
 import uk from '../apps/browser-ui/src/locales/uk.json' with { type: 'json' };
 
 // What native ProtectedMediaInstaller::Status() sends (CefWriteJSON writes the byte counts as doubles).
-const status = extra => JSON.parse(JSON.stringify({ state: 'absent', percent: 0, error: '', outdated: false, manual: false,
+const status = extra => JSON.parse(JSON.stringify({ state: 'absent', engine: 'helper', percent: 0, error: '', outdated: false, manual: false,
   available: true, download: 158284551.0, installed: 374514401.0, ...extra }));
 
 test('Protected content status is accepted as the installer sends it', () => {
@@ -13,10 +13,13 @@ test('Protected content status is accepted as the installer sends it', () => {
     assert.equal(protectedMediaStatus(status({ state })).state, state);
   const failed = protectedMediaStatus(status({ state: 'failed', error: 'integrity' }));
   assert.deepEqual([failed.error, failed.download, failed.installed], ['integrity', 158284551, 374514401]);
+  // With Windows' WebView2 Runtime nothing is downloaded: the system engine is only turned on or off.
+  const system = protectedMediaStatus(status({ engine: 'system', state: 'installed', download: 0.0, installed: 0.0 }));
+  assert.deepEqual([system.engine, system.state, system.download], ['system', 'installed', 0]);
 });
 
 test('Protected content status rejects anything else', () => {
-  for (const extra of [{ state: 'ready' }, { percent: 101 }, { percent: 1.5 }, { percent: -1 }, { error: 7 }, { error: 'x'.repeat(41) },
+  for (const extra of [{ state: 'ready' }, { engine: 'edge' }, { engine: undefined }, { percent: 101 }, { percent: 1.5 }, { percent: -1 }, { error: 7 }, { error: 'x'.repeat(41) },
     { outdated: 'no' }, { manual: 1 }, { available: null }, { download: -1 }, { installed: Number.POSITIVE_INFINITY }, { download: 1e12 }])
     assert.throws(() => protectedMediaStatus({ ...status({}), ...extra }), /Invalid/, JSON.stringify(extra));
   for (const value of [null, 'installed', 3, []]) assert.throws(() => protectedMediaStatus(value), /Invalid/);
@@ -25,7 +28,9 @@ test('Protected content status rejects anything else', () => {
 test('every native error code and state has a message in both languages', () => {
   for (const key of ['network', 'integrity', 'disk', 'unpack', 'inUse', 'busy', 'unavailable'])
     for (const catalog of [en, uk]) assert.ok(catalog[`settings.protected.error.${key}`], key);
-  for (const key of ['installing', 'removing', 'install', 'retry', 'disk', 'downloading', 'removeDetail'])
+  for (const key of ['installing', 'removing', 'install', 'retry', 'disk', 'downloading', 'removeDetail',
+    'detailSystem', 'detailSystemOn', 'turnOn', 'on', 'turnOff', 'turnOffDetail', 'turnOffConfirm', 'howSystem',
+    'howSystemDetail', 'privacySystemDetail'])
     for (const catalog of [en, uk]) assert.ok(catalog[`settings.protected.${key}`], key);
   // The explanation must say that passwords and extensions are missing there.
   assert.match(en['settings.protected.differsDetail'].defaultMessage, /passwords.*extensions/);
@@ -37,7 +42,7 @@ test('the window modal offer names the service and carries the installer status'
   for (const value of [null, { service: '', status: status({}) }, { service: 'x'.repeat(41), status: status({}) },
     { service: 'Netflix' }, { service: 7, status: status({}) }])
     assert.throws(() => parseProtectedMediaOffer(value), /Invalid/);
-  for (const key of ['title', 'detail', 'differs', 'ready', 'readyDetail', 'open', 'more', 'later', 'background'])
+  for (const key of ['title', 'detail', 'detailSystem', 'differs', 'ready', 'readyDetail', 'open', 'more', 'later', 'background'])
     for (const catalog of [en, uk]) assert.ok(catalog[`panel.protected.${key}`], key);
 });
 

@@ -4,6 +4,7 @@
 #include "interface_strings.h"
 #include "windows/pointer.h"
 #include "windows/panel_popup.h"
+#include "windows/developer_mode.h"
 #include "windows/settings_window.h"
 #include "translation/page_translator.h"
 #include "windows/command_actions.h"
@@ -1617,6 +1618,19 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
         // The switch shows the saved value, published like site.set's.
         cb->Success(self->Response()); self->Publish();
       });
+      return true;
+    }
+    else if (method == "site.developer" && d->GetSize() == 3 && d->GetType("origin") == VTYPE_STRING && d->GetType("value") == VTYPE_BOOL) {
+      // Developer mode for this site (windows/developer_mode.h); applies to every window.
+      const auto origin = d->GetString("origin").ToString();
+      if (origin.empty() || origin != SiteOrigin(s->content) || s->private_window) { cb->Failure(409, "The page changed; reopen site controls"); return true; }
+      const bool started = SetDeveloperSite(s, s->content->GetMainFrame()->GetURL().ToString(), d->GetBool("value"),
+          [weak = weak_from_this(), cb](const std::string& failure) {
+            const auto self = weak.lock(); if (!self) return;
+            if (!failure.empty()) { cb->Failure(500, failure); return; }
+            cb->Success(self->Response()); self->Publish();
+          });
+      if (!started) cb->Failure(409, "Developer mode is off or this page is not a website");
       return true;
     }
     else if (method == "site.boostEditor" && d->GetSize() == 1 && s->content) {

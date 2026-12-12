@@ -103,6 +103,47 @@ std::optional<std::string> CroppedPng(const std::string& encoded, double left, d
   return Encode(factory.Get(), clipper.Get(), GUID_ContainerFormatPng, 1);
 }
 
+// Portrait preview sends only a palette index and a padding percentage.
+// Keep the original capture and all exported pixels in the capture host.
+std::optional<std::string> PortraitPng(const std::string& encoded, int palette, int padding) {
+  constexpr int colors[][2] = {{0xd4e8ff, 0xb997ed}, {0xffdfad, 0xf190aa}, {0xb5f5da, 0x78abdb}, {0x425271, 0x19192c}};
+  if (palette < 0 || palette >= 4 || padding < 2 || padding > 24) return std::nullopt;
+  const Com com;
+  const auto factory = com.usable() ? Factory() : nullptr;
+  const auto source = factory ? Decode(factory.Get(), encoded) : nullptr;
+  UINT w = 0, h = 0;
+  if (!source || FAILED(source->GetSize(&w, &h)) || !w || !h || w > 16384 || h > 16384) return std::nullopt;
+  const UINT pad = std::max(1U, (std::min(w, h) * padding + 50) / 100);
+  const UINT width = w + 2 * pad, height = h + 2 * pad, stride = width * 4;
+  if (width * height > 40000000U) return std::nullopt;
+  std::string pixels(static_cast<size_t>(stride) * height, '\0');
+  auto* bytes = reinterpret_cast<BYTE*>(pixels.data());
+  ComPtr<IWICBitmapSource> bgra;
+  const UINT offset = pad * stride + 4 * pad;
+  if (FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppBGRA, source.Get(), &bgra)) ||
+      FAILED(bgra->CopyPixels(nullptr, stride, stride * height - offset, bytes + offset))) return std::nullopt;
+  const int radius = std::max(1, static_cast<int>(std::min(w, h) / 60));
+  for (UINT y = 0; y < height; ++y) {
+    for (UINT x = 0; x < width; ++x) {
+      const int dx = static_cast<int>(std::min(x, width - x - 1)) - static_cast<int>(pad);
+      const int dy = static_cast<int>(std::min(y, height - y - 1)) - static_cast<int>(pad);
+      const int rx = std::max(0, radius - dx), ry = std::max(0, radius - dy);
+      if (rx * rx + ry * ry <= radius * radius) continue;
+      const double t = double(x + y) / (width + height - 2);
+      BYTE* pixel = bytes + y * stride + x * 4;
+      for (int i = 0; i < 3; ++i) {
+        const int a = (colors[palette][0] >> (8 * i)) & 255, b = (colors[palette][1] >> (8 * i)) & 255;
+        pixel[i] = static_cast<BYTE>(a + (b - a) * t + .5);
+      }
+      pixel[3] = 255;
+    }
+  }
+  ComPtr<IWICBitmap> bitmap;
+  if (FAILED(factory->CreateBitmapFromMemory(width, height, GUID_WICPixelFormat32bppBGRA, stride, stride * height, bytes, &bitmap)))
+    return std::nullopt;
+  return Encode(factory.Get(), bitmap.Get(), GUID_ContainerFormatPng, 1);
+}
+
 std::optional<std::string> PackedDib(const std::string& encoded, unsigned long long max_pixels) {
   const Com com;
   const auto factory = com.usable() ? Factory() : nullptr;

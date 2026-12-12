@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { useIntl } from 'react-intl';
+import { developerLocation } from './development-page';
 import { message, useMessages } from './i18n';
 import { openSidebarMenu, type TreeNode, type TreeMutation } from './bridge';
 import type { BrowsingProfileInfo, Command, MediaInfo, SpaceInfo } from '../../../packages/browser-contracts/src';
@@ -132,6 +133,7 @@ const SidebarRow = memo(function SidebarRow({ api, node, peek, members: groupMem
   const group = node.splitAnchor === node.id;
   const mediaService = folder || group || node.favorite ? undefined : node.mediaService;
   const away = !node.favorite && pinnedAway(node);
+  const developer = node.developerPage && !group && !node.favorite ? developerLocation(node.currentUrl) : undefined;
   const members = group ? groupMembers ?? [node] : [];
   const title = group ? members.map(member => displayTitle(member)).join(' / ') : sidebarTitle(node);
   const closeIcon = group ? 'close' as const : tabCloseIcon(node);
@@ -165,7 +167,7 @@ const SidebarRow = memo(function SidebarRow({ api, node, peek, members: groupMem
   };
   return <li className={`tree-node ${peek ? 'active-peek' : ''}`} data-node-id={node.id} data-drag-source={dragSource}>
     <div className="tree-row" role="presentation" data-tinted={tint !== undefined} style={tint ? { '--favorite-tint': tint } as CSSProperties : undefined} data-kind={node.kind} data-split={group} data-drop-inside={dropInside} data-motion-key={peek ? `peek-${node.id}` : node.id} data-favorite={node.favorite === true} data-live={node.live === true} data-peek={node.peek === true}
-      data-media-service={mediaService} data-media-playing={mediaService ? node.mediaPlaying : undefined}
+      data-developer={developer ? true : undefined} data-media-service={mediaService} data-media-playing={mediaService ? node.mediaPlaying : undefined}
       onPointerEnter={event => {
         api.current.cancelIntegration(); api.current.cancelPreload();
         if (event.pointerType === 'touch' || busy || hidden || !activeSurface || dragging || anyRenaming) return;
@@ -266,7 +268,8 @@ const SidebarRow = memo(function SidebarRow({ api, node, peek, members: groupMem
           {away ? <span className="pinned-away-label">
             <span className="node-title">{title}</span>
             <span className="pinned-reset-hint" aria-hidden="true">{t('sidebar.tab.pinnedHint')}</span>
-          </span> : <span className="node-title">{title}</span>}
+          </span> : developer ? <span className="developer-tab-label"><span className="node-title">{title}</span>
+            <small>{developer.label}</small></span> : <span className="node-title">{title}</span>}
           {!node.favorite && (node.mediaCamera || node.mediaMicrophone) && <span className="tab-media" role="img" aria-label={node.mediaCamera ? t('sidebar.camera') : t('sidebar.microphone')}
             data-tip={node.mediaCamera ? t('sidebar.cameraHint') : t('sidebar.microphoneHint')}><Icon name={node.mediaCamera ? 'camera' : 'mic'} /></span>}
         </button>}

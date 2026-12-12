@@ -6,16 +6,18 @@ import { displayTitle } from './sidebar-model';
 import { useMessages, type Translate } from './i18n';
 import { Icon } from './Icon';
 import { AddressLoading } from './AddressLoading';
+import { DeveloperToolbar } from './DeveloperToolbar';
 import { watchNativePointerLeave } from './bridge';
 import { dividerKey, dividerLabel, dividerStep } from './split-model';
 import './split-view.css';
 
 type Props = { view: SplitViewInfo; nodes: TreeNode[]; disabled: boolean;
+  developerBars: boolean; searchEngine?: import('../../../packages/browser-contracts/src').SearchEngine;
   command: (command: Command) => Promise<unknown>; action: (command: TreeMutation) => Promise<boolean> };
 /** Up to four website panes (native child windows) laid out by native code. This
  *  layer only draws their headers and the dividers in the gaps between them; the
  *  divider gesture, layout math and every layout change are native. */
-export function SplitView({ view, nodes, disabled, command, action }: Props) {
+export function SplitView({ view, nodes, disabled, command, action, developerBars, searchEngine }: Props) {
   const t = useMessages();
   const [hovered,setHovered] = useState('');
   const [keyboardFocus,setKeyboardFocus] = useState('');
@@ -78,6 +80,7 @@ export function SplitView({ view, nodes, disabled, command, action }: Props) {
               onClick={() => void action({ method:'tree.close',id:pane.id })}><X /></button>
           </div>
         </header>
+        {developerBars && node?.developerPage && <DeveloperToolbar node={node} disabled={disabled} command={command} searchEngine={searchEngine} />}
         {(!node?.live || node.crashed) && <div className="split-pane-placeholder">
           {node?.crashed ? <><span>{t('split.unresponsive')}</span><button onClick={() => {
             void command({ method:'split.focus',id:pane.id }).then(() => command({ method:'navigation.reload' }));

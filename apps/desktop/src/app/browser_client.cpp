@@ -11,6 +11,7 @@
 #include "app/state.h"
 #include "downloads/download_manager.h"
 #include "experiments/audible_probe.h"
+#include "experiments/video_frames_probe.h"
 #include "experiments/boost_probe.h"
 #include "experiments/browsing_probe.h"
 #include "experiments/capture_mute_probe.h"
@@ -490,7 +491,9 @@ void Client::OnGotFocus(CefRefPtr<CefBrowser> browser) {
         // Win32 focus alone can leave both renderers reporting document focus.
         shell->second->GetHost()->SetFocus(false);
         shell->second->GetMainFrame()->ExecuteJavaScript(
-            "{const e=document.activeElement;if(!document.hasFocus()&&e instanceof HTMLButtonElement&&e.closest('.topbar'))e.blur();}",
+            "{const e=document.activeElement;"
+            "if(e instanceof HTMLInputElement&&e.closest('.developer-toolbar'))e.blur();"
+            "else if(!document.hasFocus()&&e instanceof HTMLButtonElement&&e.closest('.topbar'))e.blur();}",
             std::string(red::kUiUrl), 0);
       }
     }
@@ -525,7 +528,7 @@ void Client::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
       if (state_->workspace && browser->GetHost()->GetRuntimeStyle() == CEF_RUNTIME_STYLE_CHROME &&
           !SetWindowSubclass(browser->GetHost()->GetWindowHandle(), PageWindowMessage, id, 0))
         state_->Record("page_activation_observer_failed");
-      else if (state_->workspace) WatchPageEdges(browser->GetHost()->GetWindowHandle());
+      else if (state_->workspace) WatchPageEdges(browser->GetHost()->GetWindowHandle(), id);
     }
     if (foreign_) { OnForeignCreated(browser); return; }
     if (reservation_.first != -1) state_->popup_pending.erase(reservation_);
@@ -994,6 +997,7 @@ void Client::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
         red::OnHistoryProbeLoad(state_, browser, url);
         red::OnTabActionsProbeLoad(state_, url);
         red::OnAudibleProbeLoad(state_, browser, url);
+        red::OnVideoFramesProbeLoad(state_, browser, url);
         red::OnWebAudioProbeLoad(state_, browser, url);
         red::OnPipProbeLoad(state_, browser, url);
         red::OnSplitProbeLoad(state_, url);
@@ -1121,6 +1125,7 @@ bool Client::OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severity_t 
     if (!shell_ && !popup_) red::ObserveSiteProbe(state_, browser, message.ToString());
     red::ObserveHistoryProbe(state_, message.ToString());
     red::ObserveAudibleProbe(state_, message.ToString());
+    if (!shell_) red::ObserveVideoFramesProbe(state_, message.ToString());
     if (!shell_) red::ObserveWebAudioProbe(state_, message.ToString());
     if (!shell_) red::ObservePipProbe(state_, message.ToString());
     red::ObserveDownloadsPageProbe(state_, message.ToString());
@@ -1172,18 +1177,42 @@ bool Client::PassesResizeBorder(HWND window, LPARAM lparam) {
 LRESULT CALLBACK Client::PageEdgeMessage(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
     if (message == WM_NCDESTROY) RemoveWindowSubclass(window, PageEdgeMessage, id);
     if (message == WM_NCHITTEST && PassesResizeBorder(window, lparam)) return HTTRANSPARENT;
+    if (message == WM_LBUTTONDOWN || message == WM_POINTERDOWN) OnPagePointerDown(window, static_cast<int>(id));
     return DefSubclassProc(window, message, wparam, lparam);
   }
 
-void Client::WatchPageEdges(HWND page) {
-    EnumChildWindows(page, [](HWND child, LPARAM) -> BOOL { SetWindowSubclass(child, PageEdgeMessage, 1, 0); return TRUE; }, 0);
+void Client::WatchPageEdges(HWND page, UINT_PTR id) {
+    EnumChildWindows(page, [](HWND child, LPARAM value) -> BOOL {
+      SetWindowSubclass(child, PageEdgeMessage, static_cast<UINT_PTR>(value), 0);
+      return TRUE;
+    }, static_cast<LPARAM>(id));
+  }
+
+void Client::OnPagePointerDown(HWND window, int id) {
+    const auto owner = PageClients().find(id);
+    if (owner == PageClients().end()) return;
+    const auto& state = owner->second->state_;
+    if (!state->window || !state->ui_editing || state->keyboard_target != state->shell_id) return;
+    const HWND root = state->window->GetWindowHandle();
+    if (GetAncestor(window, GA_ROOT) != root || GetForegroundWindow() != root) return;
+    const auto shell = state->browsers.find(state->shell_id);
+    if (shell == state->browsers.end()) return;
+    // A page can already own CEF focus while the browser shell still has a
+    // DOM selection. The pointer message identifies the actual page click.
+    if (state->devtools_regression) state->Record("developer_address_page_pointer");
+    shell->second->GetMainFrame()->ExecuteJavaScript(
+        "{const e=document.activeElement;if(e instanceof HTMLInputElement&&e.closest('.developer-toolbar'))e.blur();}",
+        std::string(red::kUiUrl), 0);
   }
 
 LRESULT CALLBACK Client::PageWindowMessage(HWND window, UINT message, WPARAM wparam, LPARAM lparam,
                                              UINT_PTR id, DWORD_PTR) {
     if (message == WM_NCDESTROY) RemoveWindowSubclass(window, PageWindowMessage, id);
     if (message == WM_NCHITTEST && PassesResizeBorder(window, lparam)) return HTTRANSPARENT;
-    if (message == WM_WINDOWPOSCHANGED) WatchPageEdges(window);
+    if (message == WM_WINDOWPOSCHANGED) WatchPageEdges(window, id);
+    if (message == WM_LBUTTONDOWN || message == WM_POINTERDOWN ||
+        (message == WM_PARENTNOTIFY && (LOWORD(wparam) == WM_LBUTTONDOWN || LOWORD(wparam) == WM_POINTERDOWN)))
+      OnPagePointerDown(window, static_cast<int>(id));
     if (message == WM_WINDOWPOSCHANGING) {
       auto& position = *reinterpret_cast<WINDOWPOS*>(lparam);
       if (position.flags == (SWP_NOACTIVATE | SWP_NOZORDER)) {

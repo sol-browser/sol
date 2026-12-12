@@ -16,7 +16,7 @@ enum class ScreenshotAction { Both, Copy, Save };
 void CapturePage(const std::shared_ptr<State>& state, bool full_page);
 // "Capture" (Ctrl+Shift+5, the site controls' camera): the capture window over a still picture of the
 // page (windows/capture_window.cpp), where the person picks an element or an area.
-void StartCapturePicker(const std::shared_ptr<State>& state);
+void StartCapturePicker(const std::shared_ptr<State>& state, bool portrait = false);
 
 // Saves and/or copies a finished picture, with the toast; records page_screenshot.
 void DeliverScreenshot(const std::shared_ptr<State>& state, std::string png, ScreenshotAction action, bool region, bool full);

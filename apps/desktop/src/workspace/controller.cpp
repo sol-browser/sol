@@ -21,6 +21,8 @@
 #include "navigation/shortcut_settings.h"
 #include "navigation/shortcuts.h"
 #include "navigation/page_zoom.h"
+#include "navigation/development_page.h"
+#include "windows/developer_mode.h"
 #include "windows/tab_drag_preview.h"
 #include "windows/top_bar_reveal.h"
 #include "windows/devtools_dock.h"
@@ -61,6 +63,7 @@
 #include "integrations/reddit_unread.h"
 #include "integrations/whatsapp_unread.h"
 #include "history/favicon_cache.h"
+#include "history/favicon_url.h"
 #include "history/history_service.h"
 
 namespace red {
@@ -118,10 +121,6 @@ bool UserUrlAllowed(const std::string& url) { return UrlAllowed(url) || IsLocalF
 // opened itself, and local files the person opened.
 // Our history page is a saved tab too (created in the trusted UI profile).
 bool PageUrlAllowed(const std::string& url) { return UserUrlAllowed(url) || IsExtensionPageUrl(url) || IsInternalPageUrl(url); }
-std::string IconHost(const CefString& url) {
-  CefURLParts parts;
-  return CefParseURL(url, parts) ? FaviconHost(CefString(&parts.host).ToString()) : "";
-}
 bool SamePageUrl(const std::string& live, const std::string& saved) {
   if (live == saved) return true;
   CefURLParts parts;
@@ -312,6 +311,21 @@ void WorkspaceController::FlushPublish() {
   if (const auto state = state_.lock()) ++state->snapshot_counters.publishes;
   UpdateIntegrationPreviews();
   UpdateMedia();
+  if (const auto state = state_.lock(); state && state->embedded && !shutting_down_ && !stopped_) {
+    std::set<int> bars;
+    if (!state->little_window && !state->standalone_window && DeveloperMode()) {
+      const auto* split = SelectedSplit();
+      const auto consider = [&](const std::string& id) {
+        const auto page = LiveBrowser(id);
+        if (page && !IsProtectedMedia(id) && !crashed_.contains(page->GetIdentifier()) &&
+            DevelopmentPage(page->GetMainFrame()->GetURL().ToString())) bars.insert(page->GetIdentifier());
+      };
+      if (split) {
+        for (const auto& id : split->pages) consider(id);
+      } else consider(tree_.active_id);
+    }
+    state->embedded->SetDeveloperPages(std::move(bars));
+  }
   const auto snapshot = Snapshot();
   if (auto state = state_.lock(); state && !state->protocols_probe.empty()) {
     auto data = CefDictionaryValue::Create(); data->SetBool("can_go_back", snapshot->GetBool("canGoBack"));
@@ -407,6 +421,9 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
   if (state && state->session && state->session->preferences) {
     // This window's layout, not the preference: Little Sol keeps its top bar.
     result->SetBool("sidebarAddressBar", state->sidebar_address);
+    // The dedicated toolbar belongs to the active website.
+    result->SetBool("developerPage", state->content && !state->little_window && !state->standalone_window && !ActiveProtectedMedia() &&
+        DevelopmentPage(state->content->GetMainFrame()->GetURL().ToString()));
     result->SetString("searchEngine", state->session->preferences->Get().search_engine);
     result->SetDictionary("integrations", IntegrationSettingsDictionary(state->session->preferences->Get().integrations));
     result->SetBool("searchSuggestions", state->session->preferences->Get().search_suggestions);
@@ -570,6 +587,8 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
     const auto current = IsProtectedMedia(node.id) ? node.url : failed ? last_urls_.at(live->second->GetIdentifier()) :
         live != sessions_.end() ? live->second->GetMainFrame()->GetURL().ToString() : node.url;
     row->SetBool("crashed", failed);
+    if (live != sessions_.end() && !failed && !IsProtectedMedia(node.id) && DevelopmentPage(current))
+      row->SetBool("developerPage", true);
     bool camera = false, microphone = false;  // Live camera/microphone use.
     if (live != sessions_.end() && state)
       if (const auto media = state->media_access.find(live->second->GetIdentifier()); media != state->media_access.end())
@@ -607,9 +626,9 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
       std::optional<std::string> icon;
       if (live != sessions_.end() && !failed) {
         icon = favicons->PageUrl(live->second->GetIdentifier());
-        if (!icon && (protected_tab || current.empty() || current == "about:blank")) icon = favicons->Url(IconHost(node.url));
+        if (!icon && (protected_tab || current.empty() || current == "about:blank")) icon = favicons->Url(FaviconKeyForCefUrl(node.url));
       } else {
-        icon = favicons->Url(IconHost(node.url));
+        icon = favicons->Url(FaviconKeyForCefUrl(node.url));
       }
       if (icon) row->SetString("favicon", *icon);
     }
@@ -655,7 +674,7 @@ CefRefPtr<CefListValue> WorkspaceController::ArchiveSnapshot() const {
     if (const auto member = split_members.find(node.id); member != split_members.end())
       DescribeSplitMembership(row,*member->second,node.id != member->second->anchor);
     const auto favicons = FaviconsForNode(node.id);
-    if (favicons) if (const auto icon = favicons->Url(IconHost(node.url))) row->SetString("favicon", *icon);
+    if (favicons) if (const auto icon = favicons->Url(FaviconKeyForCefUrl(node.url))) row->SetString("favicon", *icon);
     rows->SetDictionary(rows->GetSize(), row);
   }
   return rows;
@@ -1489,7 +1508,7 @@ std::string WorkspaceController::ProtectedMediaUrl(const std::string& node) cons
   if (mount == protected_media_mounts_.end()) return {};
   const auto browser = LiveBrowser(node);
   const auto player = browser ? session_->protected_media->Get(browser->GetIdentifier()) : nullptr;
-  return player && IsProtectedMediaPlayerUrl(player->url) ? player->url : mount->second;
+  return player && !player->sign_in && IsProtectedMediaPlayerUrl(player->url) ? player->url : mount->second;
 }
 bool WorkspaceController::ControlProtectedMedia(const std::string& action) {
   if (!ActiveProtectedMedia() || HasLinkPeek()) return false;
@@ -1514,6 +1533,9 @@ void WorkspaceController::OnProtectedMediaChanged(int browser_id) {
     status->SetBool("failed", player->failed);
     status->SetBool("committed", player->committed);
     status->SetBool("playing", player->media && player->media->GetBool("playing"));
+    // Which engine plays it, and its window under the mount (protected_media_smoke.py checks both).
+    status->SetString("engine", session_->protected_media->SystemEngine() ? "system" : "helper");
+    status->SetString("surface", std::to_string(reinterpret_cast<uintptr_t>(player->child)));
     state->Record("protected_media_tab", status);
   }
   if (id == tree_.active_id && player->failed && !player->loading) {
@@ -1522,7 +1544,8 @@ void WorkspaceController::OnProtectedMediaChanged(int browser_id) {
   if (player->media && !player->media->GetBool("playing")) protected_media_paused_.insert(id);
   if (player->media && player->media->GetBool("playing") && protected_media_paused_.erase(id)) media_dismissed_.erase(id);
   Publish();
-  if (!IsProtectedMediaPlayerUrl(player->url) || saving_urls_.contains(id) || !closing_.empty() || closing_commits_) return;
+  if (player->sign_in || !IsProtectedMediaPlayerUrl(player->url) ||
+      saving_urls_.contains(id) || !closing_.empty() || closing_commits_) return;
   const auto node = std::find_if(tree_.nodes.begin(), tree_.nodes.end(), [&](const auto& n) { return n.id == id; });
   if (node == tree_.nodes.end() || node->pinned || node->favorite || node->archived || node->url == player->url) return;
   TreeCommand command{TreeAction::SetUrl};
@@ -1569,9 +1592,34 @@ void WorkspaceController::OnCreated(CefRefPtr<CefBrowser> browser, const std::st
           if (const auto state = owner->state_.lock())
             if (const auto shortcut = ShortcutNamed(action)) ExecuteShortcut(state, *shortcut);
         }
-      }, [weak = weak_from_this()](const std::string& url) {
-        // Help pages, other sites and popups of a protected service open as ordinary tabs.
-        if (const auto owner = weak.lock(); owner && !owner->stopped_) owner->OpenLink(url, true);
+      }, [weak = weak_from_this(), node_id, id = browser->GetIdentifier(), profile_id = profile->id](const std::string& url) {
+        // An old player must never open a link in a newly selected profile.
+        const auto owner = weak.lock();
+        if (!owner || owner->stopped_ || owner->ActiveNode() != node_id || !UrlAllowed(url)) return;
+        const auto source = owner->LiveBrowser(node_id);
+        if (!source || source->GetIdentifier() != id || owner->HasLinkPeek()) return;
+        const auto& tree = owner->tree_;
+        const auto* space = tree.ActiveSpace();
+        if (!space || space->profile != profile_id || BrowsingProfileId(tree, node_id) != profile_id) return;
+        CefURLParts parts;
+        if (!CefParseURL(url, parts)) return;
+        const auto* service = owner->RoutesProtectedMedia(url) ? ProtectedMediaForUrl(url) : nullptr;
+        owner->OpenPage(url, service ? service->title : CefString(&parts.host).ToString().substr(0, 240),
+                        true, {}, {}, node_id, space->id);
+      }, [weak = weak_from_this(), node_id, id = browser->GetIdentifier()](bool fullscreen) {
+        const auto owner = weak.lock();
+        if (!owner || owner->stopped_) return;
+        const auto state = owner->state_.lock();
+        const auto source = owner->LiveBrowser(node_id);
+        if (!state || !state->embedded || !source || source->GetIdentifier() != id) return;
+        if (fullscreen && (owner->ActiveNode() != node_id || owner->HasLinkPeek() ||
+                           !state->content || state->content->GetIdentifier() != id)) {
+          owner->session_->protected_media->Control(id, "exit-fullscreen");
+          return;
+        }
+        if (state->embedded->IsFullscreenPage(id) == fullscreen) return;
+        state->embedded->SetFullscreen(source, fullscreen);
+        if (state->embedded->HasSplit() || state->embedded->HasLinkPeek()) owner->Refresh();
       });
     OnProtectedMediaChanged(browser->GetIdentifier());
   }
@@ -1652,7 +1700,7 @@ void WorkspaceController::OnClosed(int browser_id, const std::string& cef_url) {
   auto last_url = cef_url;
   if (auto mount = protected_media_mounts_.extract(id)) {
     const auto player = session_->protected_media->Get(browser_id);
-    last_url = player && IsProtectedMediaPlayerUrl(player->url) ? player->url : mount.mapped();
+    last_url = player && !player->sign_in && IsProtectedMediaPlayerUrl(player->url) ? player->url : mount.mapped();
     session_->protected_media->Close(browser_id);
     protected_media_paused_.erase(id);
     media_dismissed_.erase(id);
@@ -1885,7 +1933,7 @@ void WorkspaceController::OnDocumentStarted(int browser, const CefString& url) {
   if (const auto state = state_.lock()) {
     const auto profile = state->browser_profiles.find(browser);
     const auto icons = profile == state->browser_profiles.end() ? state->favicons : profile->second->favicons;
-    if (icons) icons->StartDocument(browser, IconHost(url));
+    if (icons) icons->StartDocument(browser, FaviconKeyForCefUrl(url));
   }
 }
 void WorkspaceController::OnTopLevelNavigation(int browser, const CefString& url, bool redirect) {
@@ -1918,7 +1966,15 @@ void WorkspaceController::OnDownloadCompleted(CefRefPtr<CefBrowser> browser, con
   }
 }
 void WorkspaceController::OnFaviconChanged(CefRefPtr<CefBrowser> browser, const std::vector<CefString>& urls) {
-  if (!urls.empty()) RequestTabFavicon(browser, IconHost(browser->GetMainFrame()->GetURL()), urls.front());
+  const auto host = FaviconKeyForCefUrl(browser->GetMainFrame()->GetURL());
+  for (const auto& url : urls) {
+    if (host.starts_with("loopback:")) {
+      CefURLParts parts;
+      if (!CefParseURL(url, parts) || CefString(&parts.scheme) == "sol" || CefString(&parts.scheme) == "chrome") continue;
+    }
+    RequestTabFavicon(browser, host, url);
+    break;
+  }
 }
 void WorkspaceController::RequestTabFavicon(CefRefPtr<CefBrowser> browser, const std::string& host, const CefString& url) {
   const auto state = state_.lock();
@@ -2008,6 +2064,16 @@ bool WorkspaceController::OnCrashed(CefRefPtr<CefBrowser> browser) {
   if (IsLinkPeekBrowser(id)) { if (const auto state=state_.lock(); state && state->embedded) state->embedded->PresentCrash(browser); Publish(); return true; }
   EnsureActive(); Publish(); return true;
 }
+bool WorkspaceController::DeveloperMode() const {
+  if (!session_ || !session_->preferences || !session_->preferences->Get().developer_mode) return false;
+  // Smoke tests serve their pages from 127.0.0.1 and expect ordinary tabs there (unloading,
+  // archiving, cached reloads); a probe gets developer mode only when it asks for it.
+  const auto state = state_.lock();
+  return !state || !state->probe || CefCommandLine::GetGlobalCommandLine()->HasSwitch("probe-developer-mode");
+}
+bool WorkspaceController::DevelopmentPage(const std::string& url) const {
+  return DeveloperMode() && DeveloperSiteEnabled(session_->preferences->Get(), url);
+}
 void WorkspaceController::Reload(bool bypass) {
   if (shutting_down_ || !closing_.empty()) return;
   if (ControlProtectedMedia("reload")) return;
@@ -2022,7 +2088,9 @@ void WorkspaceController::Reload(bool bypass) {
     if (IsLinkPeekBrowser(id)) state->embedded->SetLinkPeek(id);
     else if (SelectedSplit()) EnsureActive(); else state->embedded->Activate(page);
     page->GetMainFrame()->LoadURL(url);
-  } else if (bypass) page->ReloadIgnoreCache(); else page->Reload();
+  } else if (bypass || DevelopmentPage(page->GetMainFrame()->GetURL().ToString())) {
+    page->ReloadIgnoreCache();  // Developer mode: a local site always reloads its newest files.
+  } else page->Reload();
   FocusBrowser(page);
   Publish();
 }
@@ -2172,7 +2240,7 @@ std::vector<PageCorners::SwitcherCard> WorkspaceController::SwitcherCards() {
       if (favicons) {
         std::optional<std::string> icon;
         if (live != sessions_.end()) icon = favicons->PageUrl(live->second->GetIdentifier());
-        if (!icon) icon = favicons->Url(IconHost(node->url));
+        if (!icon) icon = favicons->Url(FaviconKeyForCefUrl(node->url));
         constexpr std::string_view kUi = "sol://ui";
         if (icon && icon->starts_with(kUi))
           if (const auto png = favicons->PngForPath(std::string_view(*icon).substr(kUi.size()))) card.icon = *png;

@@ -463,6 +463,9 @@
     "defaultMessage": "An unloaded Pinned tab or Favorite starts loading when you rest the pointer on it, so it opens faster. The site sees the visit before you click. Not opened within 10 minutes, it leaves memory again.",
     "description": "Settings > Tabs: hover preload of unloaded Pinned tabs and Favorites."
   },
+  "settings.preference.developerHeading": { "defaultMessage": "Developer mode" },
+  "settings.preference.developerMode": { "defaultMessage": "Developer mode for local sites" },
+  "settings.preference.developerModeDetail": { "defaultMessage": "Show the toolbar automatically on localhost, 127.0.0.1 and [::1]. Site controls let you switch it on or off for each port. These pages reload without cache and stay open without automatic unloading or archiving." },
   "settings.preference.autoPip": {
     "defaultMessage": "Automatic picture-in-picture"
   },
@@ -925,6 +928,10 @@
   "command.action.devTools": {
     "defaultMessage": "Developer Tools"
   },
+  "command.action.devConsole": { "defaultMessage": "Open Console" },
+  "command.action.devNetwork": { "defaultMessage": "Open Network Panel" },
+  "command.action.devInspect": { "defaultMessage": "Inspect Element" },
+  "command.action.developerSite": { "defaultMessage": "Developer Mode for This Site" },
   "command.action.print": {
     "defaultMessage": "Print Page"
   },
@@ -1635,6 +1642,10 @@
   "native.menu.Developer": {
     "defaultMessage": "Developer"
   },
+  "native.menu.DevConsole": { "defaultMessage": "Console" },
+  "native.menu.DevNetwork": { "defaultMessage": "Network" },
+  "native.menu.DevInspect": { "defaultMessage": "Inspect Element" },
+  "native.menu.DeveloperSite": { "defaultMessage": "Developer Mode for This Site" },
   "native.menu.DeveloperTools": {
     "defaultMessage": "Developer Tools"
   },
@@ -2419,6 +2430,12 @@
   "site.autoPip": {
     "defaultMessage": "Automatic Picture-in-Picture"
   },
+  "site.developer": { "defaultMessage": "Developer mode" },
+  "developer.portrait": { "defaultMessage": "Portrait capture" },
+  "developer.capture": { "defaultMessage": "Take screenshot" },
+  "developer.padding": { "defaultMessage": "Padding" },
+  "developer.background": { "defaultMessage": "Background {number}" },
+  "developer.invalid": { "defaultMessage": "Enter a valid web address" },
   "site.boostEdit": {
     "defaultMessage": "Edit Boost"
   },
@@ -3819,6 +3836,10 @@
     "defaultMessage": "{service} only plays in a browser that passes Widevine's protected playback check. Sol can add a separate component for this, used only for services like this one.",
     "description": "Window modal when Spotify or Netflix opens in an ordinary tab while the Protected content component is not installed. {service} is the service name."
   },
+  "panel.protected.detailSystem": {
+    "defaultMessage": "{service} only plays in a browser that passes its protected playback check. Sol can play it with Microsoft Edge's engine, which is part of Windows, used only for services like this one.",
+    "description": "Window modal when Spotify or Netflix opens in an ordinary tab while protected tabs are off and Microsoft Edge's engine can play them. {service} is the service name."
+  },
   "panel.protected.differs": {
     "defaultMessage": "Saved passwords, passkeys, autofill and extensions are not available in protected tabs.",
     "description": "Window modal when Spotify or Netflix opens in an ordinary tab while the Protected content component is not installed. {service} is the service name."
@@ -3869,6 +3890,46 @@
   "settings.protected.detailInstalled": {
     "defaultMessage": "Some services only play in a browser that passes Widevine's protected playback check. Sol uses an extra component for them, and it is updated together with Sol.",
     "description": "Settings → Protected content: the optional helper that plays Widevine-protected services (Netflix, Spotify). Shown once the component is installed."
+  },
+  "settings.protected.detailSystem": {
+    "defaultMessage": "Some services only play in a browser that passes their protected playback check. Sol plays them with Microsoft Edge's engine, which is part of Windows, so nothing is downloaded. Turn it on here.",
+    "description": "Settings → Protected content when Windows' WebView2 Runtime (Microsoft Edge's engine) plays protected services; nothing is downloaded."
+  },
+  "settings.protected.detailSystemOn": {
+    "defaultMessage": "Some services only play in a browser that passes their protected playback check. Sol plays them with Microsoft Edge's engine, which Windows keeps up to date.",
+    "description": "Settings → Protected content when Windows' WebView2 Runtime (Microsoft Edge's engine) plays protected services; nothing is downloaded."
+  },
+  "settings.protected.turnOn": {
+    "defaultMessage": "Turn on",
+    "description": "Settings → Protected content when Windows' WebView2 Runtime (Microsoft Edge's engine) plays protected services; nothing is downloaded."
+  },
+  "settings.protected.on": {
+    "defaultMessage": "On",
+    "description": "Settings → Protected content when Windows' WebView2 Runtime (Microsoft Edge's engine) plays protected services; nothing is downloaded."
+  },
+  "settings.protected.turnOff": {
+    "defaultMessage": "Turn off",
+    "description": "Settings → Protected content when Windows' WebView2 Runtime (Microsoft Edge's engine) plays protected services; nothing is downloaded."
+  },
+  "settings.protected.turnOffDetail": {
+    "defaultMessage": "Open protected tabs stop playing.",
+    "description": "Settings → Protected content when Windows' WebView2 Runtime (Microsoft Edge's engine) plays protected services; nothing is downloaded."
+  },
+  "settings.protected.turnOffConfirm": {
+    "defaultMessage": "Turn off",
+    "description": "Settings → Protected content when Windows' WebView2 Runtime (Microsoft Edge's engine) plays protected services; nothing is downloaded."
+  },
+  "settings.protected.howSystem": {
+    "defaultMessage": "Microsoft Edge's engine, just for these services",
+    "description": "Settings → Protected content when Windows' WebView2 Runtime (Microsoft Edge's engine) plays protected services; nothing is downloaded."
+  },
+  "settings.protected.howSystemDetail": {
+    "defaultMessage": "Windows includes Microsoft Edge's web engine (WebView2), which can play Widevine and PlayReady content. Sol shows it inside the tab only when you open a supported service. Every other site opens in Sol as usual.",
+    "description": "Settings → Protected content when Windows' WebView2 Runtime (Microsoft Edge's engine) plays protected services; nothing is downloaded."
+  },
+  "settings.protected.privacySystemDetail": {
+    "defaultMessage": "Sign-ins and site data of these services are stored apart from the rest of your browsing, in Sol's own folder. Playback licences come from the service itself through the DRM modules of Microsoft Edge's engine.",
+    "description": "Settings → Protected content when Windows' WebView2 Runtime (Microsoft Edge's engine) plays protected services; nothing is downloaded."
   },
   "settings.protected.install": {
     "defaultMessage": "Install ({size})",

@@ -24,7 +24,8 @@ int Height(const MenuRow& row) { return row.separator ? kSeparator : kRow; }
 constexpr int kShadow = MenuDrawing::kShadowMargin;
 }  // namespace
 
-MenuPopup::Builder::Builder() : actions_(std::make_shared<std::map<std::string, Action>>()), next_(std::make_shared<int>(0)) {}
+MenuPopup::Builder::Builder(std::shared_ptr<FaviconCache> favicons)
+    : actions_(std::make_shared<std::map<std::string, Action>>()), next_(std::make_shared<int>(0)), favicons_(std::move(favicons)) {}
 MenuPopup::Builder::Builder(std::shared_ptr<std::map<std::string, Action>> actions, std::shared_ptr<int> next)
     : actions_(std::move(actions)), next_(std::move(next)) {}
 
@@ -126,6 +127,7 @@ void MenuPopup::Open(Builder& builder, const CefPoint& at, const std::string& an
   CloseFrom(0, false);
   rows_ = builder.Rows();
   actions_ = builder.actions();
+  favicons_ = builder.favicons_;
   dismissed_ = std::move(dismissed);
   return_to_ = return_to;
   native_return_to_ = native_return_to;
@@ -208,7 +210,8 @@ bool MenuPopup::Paint(Level& level) {
   RECT rect{};
   const int margin = Pixels(kShadow, level.dpi);
   return s && GetClientRect(level.window, &rect) && drawing_.Paint(level.scene, {rect.right - 2 * margin, rect.bottom - 2 * margin}, margin, level.dpi,
-      s->theme, level.rows, level.tops, level.scroll, level.selected, level.expanded, level.keyboard, level.icons, s->favicons.get());
+      s->theme, level.rows, level.tops, level.scroll, level.selected, level.expanded, level.keyboard, level.icons,
+      favicons_ ? favicons_.get() : s->favicons.get());
 }
 
 void MenuPopup::RefreshTheme() {
@@ -258,6 +261,7 @@ void MenuPopup::Close(bool animate, bool restore_focus) {
   native_return_to_ = nullptr;
   rows_.clear();
   actions_.clear();
+  favicons_.reset();
   if (s) s->Record("menu_closed");
   if (auto dismissed = std::exchange(dismissed_, {})) dismissed();
 }
@@ -409,13 +413,16 @@ std::vector<MenuPopup::ProbeRow> MenuPopup::ProbeRows(int index) {
   std::vector<ProbeRow> rows;
   const auto* level = ProbeLevel(index);
   if (!level) return rows;
+  const auto state = state_.lock();
+  const auto cache = favicons_ ? favicons_.get() : state ? state->favicons.get() : nullptr;
   for (size_t i = 0; i < level->rows.size(); ++i) {
     const auto& row = level->rows[i];
     const auto width = drawing_.Widths(row, level->icons, static_cast<float>(level->bounds.width));
     rows.push_back({row.key, CefString(row.label).ToString(),
       CefRect(level->bounds.x + kPadding, level->bounds.y + level->tops[i] - level->scroll, level->bounds.width - 2 * kPadding, Height(row)),
       row.enabled, row.separator, row.checked, row.submenu, width.ellipsized,
-      width.shortcut + 38 + (level->icons ? 28 : 0) + (row.submenu ? 34 : 0) + (width.shortcut ? 28 : 0) <= level->bounds.width});
+      width.shortcut + 38 + (level->icons ? 28 : 0) + (row.submenu ? 34 : 0) + (width.shortcut ? 28 : 0) <= level->bounds.width,
+      row.image, drawing_.Image(row.image, cache) != nullptr});
   }
   return rows;
 }
