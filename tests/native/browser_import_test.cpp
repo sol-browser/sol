@@ -180,7 +180,8 @@ int wmain(int argc, wchar_t** argv) {
   }
   {  // Site icons.
     using red::FaviconKeyFromWebUrl;
-    Check(FaviconKeyFromWebUrl("https://Docs.Example.test:8443/a?b") == "docs.example.test" &&
+    Check(FaviconKeyFromWebUrl("https://Docs.Example.test/a?b") == "docs.example.test" &&
+          FaviconKeyFromWebUrl("https://Docs.Example.test:8443/a?b") == "origin:https:docs.example.test:8443" &&
           FaviconKeyFromWebUrl("https://u@x.test/").empty() &&
           FaviconKeyFromWebUrl("ftp://x.test/").empty(), "icon cache keys for regular URLs");
     Check(FaviconKeyFromWebUrl("http://[::1]:3000/") == "loopback:http:ipv6:3000" &&

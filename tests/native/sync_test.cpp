@@ -698,8 +698,10 @@ bool Converged(VirtualPc& a, VirtualPc& b) { return a.All() == b.All(); }
 
 // Each icon key keeps the first PNG that reached the vault.
 void TestIcons() {
-  Check(SyncedIconKey("https://Mail.Example.test:8443/inbox?x#y") == "mail.example.test" && SyncedIconKey("http://a-b.test") == "a-b.test",
+  Check(SyncedIconKey("https://Mail.Example.test/inbox?x#y") == "mail.example.test" && SyncedIconKey("http://a-b.test") == "a-b.test",
         "icon host is the lowercase DNS host");
+  for (const char* url : {"https://mail.example.test:8443/", "http://10.10.10.10:8080/", "https://10.10.10.10/"})
+    Check(SyncedIconKey(url).empty(), "per-origin icons (other ports, IP addresses) stay on this device");
   for (const char* url : {"file:///C:/a.pdf", "chrome://settings", "https://user@example.test/", "https://[::1]/", "https://ex ample.test/", ""})
     Check(SyncedIconKey(url).empty(), "no icon key for other addresses");
   for (const char* url : {"http://localhost:3000/", "https://LOCALHOST.:5173/", "http://app.localhost:8080/",
@@ -712,7 +714,7 @@ void TestIcons() {
         IconCacheKey("icon/a/b").empty() && IconCacheKey("node/x").empty() && IsIconKey("icon/x") && !IsTreeKey("icon/x"), "icon keys");
   Check(SyncedIconKey("https://docs.google.com/a/example.test/document/d/sample/edit") == "google:document" &&
         SyncedIconKey("https://docs.google.com/spreadsheets/d/sample/edit") == "google:spreadsheets" &&
-        SyncedIconKey("https://docs.google.com:8443/document/") == "docs.google.com",
+        SyncedIconKey("https://docs.google.com:8443/document/").empty(),
         "Google editor URLs match their local cache keys");
   Check(IconCacheKey("icon-editor/document") == "google:document" &&
         IconCacheKey("icon/docs.google.com") == "docs.google.com" &&

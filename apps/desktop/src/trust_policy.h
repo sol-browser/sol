@@ -146,6 +146,8 @@ inline bool IsAllowedMethod(std::string_view method) {
 }
 inline bool IsTreeMethod(std::string_view method) {
   if (method=="linkPeek.control" || method=="media.control") return true;
+  // GitHub Live Folders (workspace/live_folder_controller.cpp): native checks the window, folder and row key.
+  if (method == "live.create" || method == "live.refresh" || method == "live.convert" || method == "live.open") return true;
   // Split View: mutations (create/remove/removePane/rename/swap) and pane commands; native validates each.
   if (method == "split.create" || method == "split.remove" || method == "split.removePane" || method == "split.rename" || method == "split.swap" ||
       method == "split.focus" || method == "split.expand" || method == "split.beginResize" || method == "split.navigate" || method == "split.site" ||
@@ -169,6 +171,7 @@ inline bool IsAllowedBrowserSwitch(std::string_view name, bool probe) {
   if(name=="force-device-scale-factor")return probe;
   if(name=="probe-theme-preview")return probe;
   if(name=="probe-google-integrations")return probe;
+  if(name=="probe-live-folders")return probe;  // GitHub Live Folders from owned fixtures (experiments/live_folders_probe.h).
   if(name=="probe-spotify-slot" || name=="probe-spotify-action")return probe;
   if(name=="integration-diagnostics")return !probe;
   // Asks the running Sol to describe its browsers (app/memory_report.h); opens nothing.

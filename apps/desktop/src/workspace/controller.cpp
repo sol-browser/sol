@@ -256,6 +256,7 @@ void WorkspaceController::Stop() {
   stopped_ = true;
   if (integration_previews_) integration_previews_->Stop();
   if (x_unread_) x_unread_->Stop();
+  for (auto& [profile, reader] : github_pulls_) if (reader) reader->Stop();
   if (reddit_unread_) reddit_unread_->Stop();
   if (whatsapp_unread_) whatsapp_unread_->Stop();
   CancelFolderRemoval();
@@ -310,6 +311,7 @@ void WorkspaceController::FlushPublish() {
   ++revision_;
   if (const auto state = state_.lock()) ++state->snapshot_counters.publishes;
   UpdateIntegrationPreviews();
+  UpdateLiveFolders();
   UpdateMedia();
   if (const auto state = state_.lock(); state && state->embedded && !shutting_down_ && !stopped_) {
     std::set<int> bars;
@@ -579,6 +581,7 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
     row->SetBool("favorite", node.favorite); row->SetBool("archived", node.archived); row->SetDouble("archivedAt", static_cast<double>(node.archived_at));
     if (node.x_badge_hidden) row->SetBool("xBadgeHidden", true);
     if (node.folder && !node.icon.empty()) row->SetString("folderIcon", node.icon);
+    if (node.folder && node.icon == kLiveGitHubIcon && node.pinned && !node.favorite) row->SetDictionary("liveFolder", DescribeLiveFolder(node));
     // A page loaded by a sidebar hover looks unloaded until it is opened (PreloadSaved).
     const auto live = preloading_.contains(node.id) ? sessions_.end() : sessions_.find(node.id);
     const bool failed = live != sessions_.end() && crashed_.contains(live->second->GetIdentifier());
@@ -628,7 +631,8 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
         icon = favicons->PageUrl(live->second->GetIdentifier());
         if (!icon && (protected_tab || current.empty() || current == "about:blank")) icon = favicons->Url(FaviconKeyForCefUrl(node.url));
       } else {
-        icon = favicons->Url(FaviconKeyForCefUrl(node.url));
+        icon = favicons->EntryUrl(node.id, node.url);
+        if (!icon) icon = favicons->Url(FaviconKeyForCefUrl(node.url));
       }
       if (icon) row->SetString("favicon", *icon);
     }
@@ -1690,7 +1694,14 @@ void WorkspaceController::OnClosed(int browser_id, const std::string& cef_url) {
   if (const auto state = state_.lock()) {
     const auto profile = state->browser_profiles.find(browser_id);
     const auto icons = profile == state->browser_profiles.end() ? state->favicons : profile->second->favicons;
-    if (icons) icons->ForgetPage(browser_id);
+    // The entry keeps its page's icon when the page was still at the entry's address.
+    std::string entry, address;
+    if (const auto bound = browser_nodes_.find(browser_id); bound != browser_nodes_.end()) {
+      const auto node = std::find_if(tree_.nodes.begin(), tree_.nodes.end(), [&](const TreeNode& n) { return n.id == bound->second; });
+      if (node != tree_.nodes.end() && SamePageUrl(cef_url, node->url)) { entry = node->id; address = node->url; }
+      else if (icons) icons->ForgetEntry(bound->second);
+    }
+    if (icons) icons->ForgetPage(browser_id, entry, address);
   }
   // Every map keyed by this browser forgets it (media artwork stayed forever).
   loaded_.erase(browser_id); last_urls_.erase(browser_id); media_sessions_.erase(browser_id);
@@ -1922,6 +1933,9 @@ void WorkspaceController::FlushPageTitle(const std::string& id) {
   }, weak_from_this(), id), 200);
 }
 void WorkspaceController::OnDocumentStarted(int browser, const CefString& url) {
+  // A github.com page in this window: the user may have opened, reviewed or merged a pull
+  // request there, so a Live Folder asks again (reused for two minutes, docs/live-folders.md).
+  if (url.ToString().starts_with("https://github.com/") && browser_nodes_.contains(browser)) RefreshLiveFolders(false);
   if (url != "about:blank") {
     if (const auto node = browser_nodes_.find(browser); node != browser_nodes_.end()) provisional_web_tabs_.erase(node->second);
   }
@@ -1968,7 +1982,7 @@ void WorkspaceController::OnDownloadCompleted(CefRefPtr<CefBrowser> browser, con
 void WorkspaceController::OnFaviconChanged(CefRefPtr<CefBrowser> browser, const std::vector<CefString>& urls) {
   const auto host = FaviconKeyForCefUrl(browser->GetMainFrame()->GetURL());
   for (const auto& url : urls) {
-    if (host.starts_with("loopback:")) {
+    if (host.starts_with("loopback:") || host.starts_with("origin:")) {
       CefURLParts parts;
       if (!CefParseURL(url, parts) || CefString(&parts.scheme) == "sol" || CefString(&parts.scheme) == "chrome") continue;
     }
@@ -2240,6 +2254,7 @@ std::vector<PageCorners::SwitcherCard> WorkspaceController::SwitcherCards() {
       if (favicons) {
         std::optional<std::string> icon;
         if (live != sessions_.end()) icon = favicons->PageUrl(live->second->GetIdentifier());
+        if (!icon) icon = favicons->EntryUrl(id, node->url);
         if (!icon) icon = favicons->Url(FaviconKeyForCefUrl(node->url));
         constexpr std::string_view kUi = "sol://ui";
         if (icon && icon->starts_with(kUi))
@@ -3003,6 +3018,7 @@ void WorkspaceController::Handle(CefRefPtr<CefDictionaryValue> request, Reply do
   const auto method = request->GetString("method").ToString();
   if (HandleLinkPeek(request,done)) return;
   if (HandleMedia(request,done)) return;
+  if (HandleLiveFolder(request,done)) return;
   if (HandleSplit(request,done)) return;
   if (auto state = state_.lock(); state && state->standalone_window &&
       (method.starts_with("space.") || method == "tree.createFolder" || method == "tree.pin" || method == "tree.moveToSpace" ||
@@ -3088,6 +3104,11 @@ void WorkspaceController::Handle(CefRefPtr<CefDictionaryValue> request, Reply do
       // "" removes the glyph; the store checks the entry is a folder in this sidebar.
       command.action = TreeAction::SetFolderIcon; fields = 4;
       if (!text("icon", 32, command.icon) || !ValidFolderIcon(command.icon)) { reject(); return; }
+      // Live Folder glyphs (workspace/live_folders.h) are set and cleared only by live.* commands.
+      const auto target = std::find_if(tree_.nodes.begin(), tree_.nodes.end(), [&](const TreeNode& n) { return n.id == command.id; });
+      if (IsLiveFolderIcon(command.icon) || (target != tree_.nodes.end() && IsLiveFolderIcon(target->icon))) {
+        done(409, "Live Folders keep their own icon", nullptr); return;
+      }
     } else if (method == "tree.move" || method == "tree.place") {
       command.action = method == "tree.move" ? TreeAction::Move : TreeAction::Place; fields = method == "tree.move" ? 5 : 6;
       if (!text("parentId", 36, command.parent) || request->GetType("position") != VTYPE_INT) { reject(); return; }
@@ -3160,6 +3181,18 @@ void WorkspaceController::Handle(CefRefPtr<CefDictionaryValue> request, Reply do
       if (command.expected_revision != tree_.revision) { done(409, "Workspace changed; retry", nullptr); return; }
       const auto node = std::find_if(tree_.nodes.begin(), tree_.nodes.end(), [&](const auto& n) { return n.id == command.id; });
       if (node == tree_.nodes.end() || node->folder || node->archived) { reject(); return; }
+      // Live Folders: unloading a pull request's tab brings its row back (the row holds its title
+      // and link), instead of leaving a sleeping copy in the folder (user decision, 2026-12-14).
+      if (method == "tree.close" && IsLiveRowTab(*node)) {
+        const auto id = node->id;
+        Close(id, false, [weak = weak_from_this(), id, done = std::move(done)](int code, const std::string& error, CefRefPtr<CefDictionaryValue> snapshot) mutable {
+          const auto self = weak.lock();
+          if (!self || code) { if (done) done(code, error, snapshot); return; }
+          TreeCommand remove{TreeAction::RemoveLeaf}; remove.id = id;
+          self->Dispatch(std::move(remove), std::move(done), true);
+        });
+        return;
+      }
       if (method != "tree.reset") { Close(command.id, method == "tree.archive", std::move(done)); return; }
       if (!node->pinned || !PageUrlAllowed(node->url)) { reject(); return; }
       const auto url = node->url, id = node->id;

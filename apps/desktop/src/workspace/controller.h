@@ -7,6 +7,7 @@
 #include "trust_policy.h"
 #include "storage/tree_store.h"
 #include "workspace/media_track.h"
+#include "integrations/github_pulls.h"
 #include "workspace/recent_cycle.h"
 #include "windows/tab_thumbnails.h"
 #include "windows/page_corners.h"
@@ -49,6 +50,9 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   void SetObserver(std::function<void(CefRefPtr<CefDictionaryValue>)> observer);
   void ReceiveSharedTree(const TreeSnapshot& tree);
   std::shared_ptr<BrowsingProfile> ProfileForNode(const std::string& id) const;
+  // Live Folders (workspace/live_folder_controller.cpp): the window became active, or a
+  // github.com page loaded in it. Rows are asked again (reused for two minutes).
+  void RefreshLiveFolders(bool force = false);
   // The favicons of |id|'s profile without starting that Chromium profile (sidebar rows of
   // another profile's Favorites or Spaces must not load it, with its extensions).
   std::shared_ptr<FaviconCache> FaviconsForNode(const std::string& id) const;
@@ -275,6 +279,15 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   void PollMedia();
   CefRefPtr<CefListValue> DescribeMedia() const;
   bool HandleMedia(CefRefPtr<CefDictionaryValue> request, Reply done);
+  bool HandleLiveFolder(CefRefPtr<CefDictionaryValue> request, Reply done);
+  // From FlushPublish: a live folder shown in a new Space, made, expanded, or on another profile.
+  void UpdateLiveFolders();
+  void AskLiveRows(const std::string& profile, bool force);
+  CefRefPtr<CefDictionaryValue> DescribeLiveFolder(const TreeNode& folder) const;
+  // The live GitHub folders of the active Space (not archived), by browsing profile.
+  std::vector<const TreeNode*> ShownLiveFolders() const;
+  // A tab opened from a Live Folder row (a child at a row's address): unloading it brings the row back.
+  bool IsLiveRowTab(const TreeNode& tab) const;
   const SplitGroup* SelectedSplit() const;
   void FinishTabDrag(const std::string& id, bool dropped);
   struct TabDrag {
@@ -429,7 +442,7 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   // sound, tabs dismissed until they play again, and each one's polled state.
   // time/duration are the track's (workspace/media_track.h), not the raw element's.
   struct MediaState { bool has=false,paused=true,video=false; double time=0,duration=0; std::string title,artist; unsigned long long polled=0;
-    CefRefPtr<CefRegistration> observer; int browser=-1,query=0; MediaTrack track; SiteTrack site; bool site_player=false,session_only=false; };
+    CefRefPtr<CefRegistration> observer; int browser=-1,query=0; MediaTrack track; SiteTrack site; bool site_player=false,session_only=false,session_position=false; };
   std::vector<std::string> media_nodes_;
   std::map<std::string,unsigned long long> media_heard_,media_started_;
   std::set<std::string> media_dismissed_,media_audible_;
@@ -438,8 +451,20 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   // handles previous/next track.
   // active/playing/title/artist: the session itself, for pages whose player is not in the
   // document (SoundCloud's <audio>); the sidebar player then shows from the session alone.
-  struct MediaSessionState { bool previous=false,next=false,active=false,playing=false; std::string title,artist; };
+  // position: the session's position (engine patch 09, 160+), used over the element's when the
+  // page publishes its own (media_track.h, PreferSessionPosition); seeks then go to the session.
+  struct MediaSessionState { bool previous=false,next=false,active=false,playing=false; std::string title,artist; SessionPosition position; };
   std::map<int,MediaSessionState> media_sessions_;
+  // Live Folders: one GitHub reader and its rows per browsing profile (one account each).
+  struct LiveRows {
+    std::optional<GitHubPulls::Answer> answer;
+    std::set<std::string> shown, fresh;  // Keys shown last time; keys new to the user (bold).
+    bool loading = false;
+  };
+  std::map<std::string,std::shared_ptr<GitHubPulls>> github_pulls_;
+  std::map<std::string,LiveRows> live_rows_;
+  std::string live_space_, live_profile_;
+  std::set<std::string> live_known_, live_expanded_;  // Shown live folders; those expanded.
   bool media_polling_=false;
   std::function<void(bool)> link_peek_after_;
   // The layout being dragged (anchor, tree): shown at once, saved on release.

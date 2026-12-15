@@ -52,9 +52,12 @@ const rows=[...document.querySelectorAll('.tree-row .node-title')].map(n=>n.text
 const row=[...document.querySelectorAll('.tree-row')].find(r=>r.querySelector('.node-title')?.textContent==='a');
 row?.querySelector('.node-name')?.click();
 const background=getComputedStyle(document.querySelector('.peek-root'));
+// A layer's value from a background list: CSS repeats a shorter list over the layers, and
+// Chromium 160 no longer repeats it in getComputedStyle.
+const layer=(list,i)=>{const values=list.split(', ');return values[i%values.length];};
 console.info('RED_PEEK:'+JSON.stringify({rows,refused,width:innerWidth,right:document.querySelector('.sidebar')?.getBoundingClientRect().right,
   backgroundPalette:background.backgroundImage.includes('data:image/bmp'),
-  backgroundSize:background.backgroundSize.split(', ')[1],backgroundOrigin:background.backgroundPosition.split(', ')[1]}));
+  backgroundSize:layer(background.backgroundSize,1),backgroundOrigin:layer(background.backgroundPosition,1)}));
 // The row menu must open from the floating sidebar (the docked one is hidden).
 const menu=await q({method:'workspace.contextMenu',id:'',x:20,y:60}).then(()=>'shown',c=>c);
 console.info('RED_PEEK:'+JSON.stringify({menu}));

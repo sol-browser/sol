@@ -47,12 +47,17 @@ def main():
     shutil.copytree(ROOT / 'tests/extensions/action-probe', action)
     first = f'http://127.0.0.1:{server.server_port}/first'
     second = first[:-len('first')] + 'second'
+    # The popup's export (a blob: download) lands here, never in the user's Downloads.
+    downloads = ROOT / 'artifacts' / ('popup-downloads-' + uuid.uuid4().hex[:8])
+    downloads.mkdir(parents=True)
     try:
         route = '--probe-extension-popup=menu' if args.menu else '--probe-extension-popup'
-        directory, rows = run(first, [route, f'--load-extension={extension},{action}'], allow_failure=True)
+        directory, rows = run(first, [route, f'--load-extension={extension},{action}', f'--probe-downloads-dir={downloads}'], allow_failure=True)
     finally:
         server.shutdown(); server.server_close()
         shutil.rmtree(extension, ignore_errors=True); shutil.rmtree(action, ignore_errors=True)
+    export = downloads / 'popup-export.csv'
+    exported = export.stat().st_size if export.exists() else -1
     def details(event): return [r.get('details', {}) for r in rows if r['event'] == event]
     queries = [json.loads(d['result']) for d in details('ext_popup_query')]
     resized = details('ext_popup_resized')
@@ -71,6 +76,9 @@ def main():
         'normal_window_type': bool(queries) and queries[0].get('worker', {}).get('normal') == [second],
         'action_on_clicked_with_active_tab': any(d.get('path') == '/second' for d in details('ext_action_clicked')),
         'probe_passed': any(r['event'] == 'probe_result' and r['details']['pass'] for r in rows),
+        # An export button in the popup (<a download> with a blob: link), then the popup closes
+        # itself: the whole 64 MB file is saved (CEF cancels a closed browser's downloads).
+        'popup_blob_download_saved': exported == len('\ufeffname;value\r\n'.encode()) + 7 * (64 * 1024 * 1024 // 7),
     }
     if args.menu:
         checks['main_menu_actions_chosen'] = len(details('menu_chosen')) == 2

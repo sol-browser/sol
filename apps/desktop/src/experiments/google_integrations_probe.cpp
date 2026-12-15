@@ -347,6 +347,10 @@ CefRefPtr<CefResourceRequestHandler> IntegrationFixtureResource(const std::share
       return new Fixture("<!doctype html><title>(4) Home / X</title>");
     if (badge == StartupBadgeSite::WhatsApp || url=="https://web.whatsapp.com/send") return new Fixture(kWhatsAppHtml);
   }
+  // Live Folders probe: a pull request tab opened from a row loads this instead of github.com.
+  if (state && state->probe && state->live_folders_probe && state->profile.filename()==L"profile" &&
+      state->profile.parent_path().parent_path().filename()==L"artifacts" && url.starts_with("https://github.com/"))
+    return new Fixture("<!doctype html><title>Owned GitHub pull request fixture</title>");
   if(!Enabled(state))return nullptr;
   if(url.substr(0,url.find('#'))==std::string(kMail).substr(0,std::string(kMail).find('#')))return new Fixture(kMailHtml);
   const auto document=url.substr(0,url.find('#'));

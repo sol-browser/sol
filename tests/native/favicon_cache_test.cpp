@@ -65,6 +65,36 @@ int main() {
   check(cache.PageUrl(3) == cache.Url(local) && !cache.Url(secure), "the live favicon is cached for its exact local origin");
   check(red::FaviconKey("localhost", "http", "") == red::FaviconKey("localhost", "http", "80") &&
         red::FaviconKey("[::1]", "https", "") == "loopback:https:ipv6:443", "canonical local default ports and IPv6");
+  // Several apps on one host: other ports and IP addresses get one icon per origin.
+  check(red::FaviconKey("10.10.10.10", "http", "8080") == "origin:http:10.10.10.10:8080" &&
+        red::FaviconKey("10.10.10.10", "http", "9000") == "origin:http:10.10.10.10:9000" &&
+        red::FaviconKey("10.10.10.10", "https", "") == "origin:https:10.10.10.10:443" &&
+        red::FaviconKey("Intranet.Example", "https", "8443") == "origin:https:intranet.example:8443" &&
+        red::FaviconKey("example.com", "https", "") == "example.com" && red::FaviconKey("example.com", "http", "80") == "example.com",
+        "IP addresses and non-default ports are keyed by origin; ordinary sites by host");
+  check(red::IsIpv4Literal("10.10.10.10") && red::IsIpv4Literal("255.0.0.1") && !red::IsIpv4Literal("256.1.1.1") &&
+        !red::IsIpv4Literal("1.2.3") && !red::IsIpv4Literal("1.2.3.4.5") && !red::IsIpv4Literal("1.2.3.") &&
+        !red::IsIpv4Literal("10.example.com") && !red::IsIpv4Literal(""), "IPv4 literals");
+  {
+    // The first app on 10.10.10.10 no longer seeds the icon of the others.
+    red::FaviconCache vpn;
+    const auto jira = red::FaviconKey("10.10.10.10", "http", "8080"), wiki = red::FaviconKey("10.10.10.10", "http", "9000");
+    vpn.StartDocument(10, jira); vpn.Complete(10, *vpn.Begin(10, "jira.ico"), jira, "jira-icon");
+    vpn.StartDocument(11, wiki);
+    check(!vpn.PageUrl(11) && !vpn.Url(wiki), "another port on the same address starts without the first app's icon");
+    vpn.Complete(11, *vpn.Begin(11, "wiki.ico"), wiki, "wiki-icon");
+    check(vpn.Url(wiki) && vpn.Url(wiki) != vpn.Url(jira), "each port keeps its own icon");
+    // A closed tab shows what its page showed, while its address is unchanged.
+    const auto page = vpn.PageUrl(11);
+    vpn.ForgetPage(11, "entry-wiki", "http://10.10.10.10:9000/");
+    check(vpn.EntryUrl("entry-wiki", "http://10.10.10.10:9000/") == page && page &&
+          vpn.PngForPath(page->substr(std::string("sol://ui").size())) == std::optional<std::string>("wiki-icon"),
+          "a closed entry keeps its page's icon and bytes");
+    check(!vpn.EntryUrl("entry-wiki", "http://10.10.10.10:9000/other") && !vpn.EntryUrl("other-entry", "http://10.10.10.10:9000/"),
+          "only for that entry at that address");
+    vpn.ForgetEntry("entry-wiki");
+    check(!vpn.EntryUrl("entry-wiki", "http://10.10.10.10:9000/"), "a forgotten entry falls back to the site icon");
+  }
   const auto sheets = red::FaviconKey("docs.google.com", "https", "", "/spreadsheets/d/sample/edit");
   const auto forms = red::FaviconKey("docs.google.com", "https", "", "/forms/u/1/d/sample/edit");
   const auto docs = red::FaviconKey("docs.google.com", "https", "", "/a/org.example/document/d/sample/edit");

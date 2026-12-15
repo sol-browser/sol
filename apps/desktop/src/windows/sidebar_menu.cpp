@@ -104,6 +104,25 @@ void SidebarMenu::Open(const std::string& id, int x, int y, int64_t query, CefRe
     auto row = rows->GetDictionary(i); if (row->GetString("id") == id) entry = row;
     if (row->GetString("id") == snapshot->GetString("activeId")) active = row;
   }
+  // Live Folders (docs/live-folders.md): one GitHub folder per Space, never in private or
+  // single-page windows. Its menu refreshes or converts it instead of choosing a glyph.
+  if (!state->private_window && !state->standalone_window && !(library && space_menu)) {
+    bool has_live = false;
+    for (size_t i = 0; i < rows->GetSize(); ++i) {
+      const auto row = rows->GetDictionary(i);
+      if (row->HasKey("liveFolder") && row->GetString("space") == snapshot->GetString("activeSpace")) has_live = true;
+    }
+    if (id.empty() || space_menu) {
+      const auto folder = std::find_if(items.begin(), items.end(), [](const auto& item) { return item.action == "newFolder"; });
+      if (folder != items.end()) items.insert(folder + 1, {label(InterfaceMessage::SidebarNewLiveFolder), "newLiveFolder", "", !has_live, {}});
+    }
+  }
+  if (!space_menu && entry && entry->HasKey("liveFolder")) {
+    std::erase_if(items, [](const auto& item) { return item.action == "newFolder"; });
+    for (auto& item : items) if (item.action == "folderIcon") item = {label(InterfaceMessage::SidebarRefreshLiveFolder), "refreshLive", "", true, {}};
+    const auto removal = std::find_if(items.begin(), items.end(), [](const auto& item) { return item.action == "removeFolder"; });
+    items.insert(removal, {label(InterfaceMessage::SidebarConvertLiveFolder), "convertLive", "", true, {}});
+  }
   if (entry && entry->GetString("splitAnchor") == id) {
     std::optional<SidebarMenuItem> movement;
     std::optional<SidebarMenuItem> badge;

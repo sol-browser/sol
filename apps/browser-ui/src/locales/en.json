@@ -1856,6 +1856,45 @@
   "native.sidebar.FolderIcon": {
     "defaultMessage": "Change icon…"
   },
+  "native.sidebar.NewLiveFolder": {
+    "defaultMessage": "New GitHub Live Folder"
+  },
+  "native.sidebar.RefreshLiveFolder": {
+    "defaultMessage": "Refresh"
+  },
+  "native.sidebar.ConvertLiveFolder": {
+    "defaultMessage": "Convert to Folder"
+  },
+  "sidebar.live.title": {
+    "defaultMessage": "Pull Requests"
+  },
+  "sidebar.live.review": {
+    "defaultMessage": "Review requests"
+  },
+  "sidebar.live.mine": {
+    "defaultMessage": "Created by me"
+  },
+  "sidebar.live.signIn": {
+    "defaultMessage": "Sign in to GitHub"
+  },
+  "sidebar.live.failed": {
+    "defaultMessage": "Couldn't refresh"
+  },
+  "sidebar.live.empty": {
+    "defaultMessage": "No open pull requests"
+  },
+  "sidebar.live.loading": {
+    "defaultMessage": "Loading…"
+  },
+  "sidebar.live.reviewCount": {
+    "defaultMessage": "{count, plural, one {# pull request waits} other {# pull requests wait}} for your review"
+  },
+  "sidebar.live.updated": {
+    "defaultMessage": "Updated {time}"
+  },
+  "sidebar.live.draft": {
+    "defaultMessage": "Draft"
+  },
   "native.sidebar.ResetAddress": {
     "defaultMessage": "Reset to saved address"
   },

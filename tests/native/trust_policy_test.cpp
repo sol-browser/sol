@@ -126,6 +126,9 @@ int main() {
     check(red::IsTreeMethod(method), "Split View commands reach the trusted sidebar/shell route");
   check(!red::IsTreeMethod("split.layout") && !red::IsTreeMethod("split.preview") && !red::IsTreeMethod("split.anything"),
         "retired or unknown Split View methods are refused");
+  for (const char* method : {"live.create", "live.refresh", "live.convert", "live.open"})
+    check(red::IsTreeMethod(method), "Live Folder commands reach the workspace from both sidebars");
+  check(!red::IsTreeMethod("live.anything"), "unknown Live Folder methods are refused");
   check(red::PasswordSearchForUrl("https://sol-browser.app/download?x=1#y") == "sol-browser.app", "page passwords search the site's host");
   check(red::PasswordSearchForUrl("https://www.example.com:8443/") == "example.com" && red::PasswordSearchForUrl("http://xn--e1afmkfd.xn--p1ai") == "xn--e1afmkfd.xn--p1ai",
         "www and port are dropped; punycode hosts stay");

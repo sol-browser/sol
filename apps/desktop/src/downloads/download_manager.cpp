@@ -182,6 +182,21 @@ bool DownloadManager::OnUpdated(CefRefPtr<CefDownloadItem> item, CefRefPtr<CefDo
   return entry.state == "complete" && previous != entry.state;
 }
 
+void DownloadManager::BrowserClosed(int browser_id) {
+  bool changed = false;
+  for (auto& [id, entry] : entries_) {
+    if (entry.browser_id != browser_id || (entry.state != "in_progress" && entry.state != "paused" && !entry.state.empty())) continue;
+    entry.state = "interrupted"; entry.control = nullptr; entry.speed = 0; changed = true;
+    Persist(entry);
+    if (auto state = Owner()) {
+      auto details = CefDictionaryValue::Create(); details->SetInt("id", static_cast<int>(entry.id));
+      details->SetString("state", entry.state); details->SetBool("browserClosed", true);
+      state->Record("download_state", details);
+    }
+  }
+  if (changed) SchedulePublish();
+}
+
 CefRefPtr<CefListValue> DownloadManager::List() const {
   auto list = CefListValue::Create();
   size_t index = 0;

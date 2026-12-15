@@ -10,7 +10,10 @@ param([ValidatePattern('^[A-Za-z]:\\[^ ]+$')][string]$WorkDirectory = 'E:\cef-bu
       # A test build of a candidate branch. Its version name carries the branch
       # (e.g. sol-156-candidate-88), so it is never a release engine.
       [switch]$AllowCandidate,
-      [string]$SourceLock = '')
+      [string]$SourceLock = '',
+      # Extra GN args for a test build, e.g. 'sol_libcef_lto_max=false' (quick
+      # libcef link; switching back relinks only libcef). Never for a release.
+      [ValidatePattern('^$|^[a-z0-9_]+=[a-z0-9_]+( [a-z0-9_]+=[a-z0-9_]+)*$')][string]$ExtraGnDefines = '')
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 # Engine work queued for the next rebuild (docs/cef-patches.md, "Queued engine
@@ -102,6 +105,10 @@ if ($SkipUpdate) { Assert-ReleaseBranch $info.paths.build_checkout }
 $env:DEPOT_TOOLS_WIN_TOOLCHAIN = '0'
 $env:CEF_ARCHIVE_FORMAT = 'tar.bz2'
 $env:GN_DEFINES = 'is_official_build=true proprietary_codecs=true ffmpeg_branding=Chromium red_platform_codecs=true'
+if ($ExtraGnDefines) {
+    Write-Warning "Test engine: extra GN args '$ExtraGnDefines'. Rebuild without them before pinning."
+    $env:GN_DEFINES += " $ExtraGnDefines"
+}
 $env:GN_OUT_CONFIGS = 'Release_GN_x64'
 if (!$SkipUpdate) {
     # Skip obsolete updater-test installers instead of weakening Defender.
@@ -152,7 +159,8 @@ if (!(Test-Path -LiteralPath $built)) { throw "Expected distribution not found: 
 if ((Get-Item -LiteralPath $built).LastWriteTimeUtc -lt $started.AddSeconds(-2)) {
     throw "Distribution predates this build: $built"
 }
-$target = Join-Path $repoRoot ".cache\$root-red.tar.bz2"
+$suffix = if ($ExtraGnDefines) { '-red-test' } else { '-red' }
+$target = Join-Path $repoRoot ".cache\$root$suffix.tar.bz2"
 New-Item -ItemType Directory -Force (Split-Path -Parent $target) | Out-Null
 $item = Publish-EngineArchive $built $target
 $hash = $item.SHA256

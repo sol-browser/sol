@@ -21,6 +21,7 @@
 #include "experiments/extension_popup_probe.h"
 #include "experiments/fullscreen_probe.h"
 #include "experiments/google_integrations_probe.h"
+#include "experiments/live_folders_probe.h"
 #include "experiments/history_probe.h"
 #include "experiments/integration_live_check.h"
 #include "experiments/lifecycle_probe.h"
@@ -570,6 +571,11 @@ bool Client::DoClose(CefRefPtr<CefBrowser> browser) {
   }
 
 void Client::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
+    // Its unfinished downloads end with it (CEF cancels them; downloads/download_manager.h).
+    if (!shell_) {
+      const auto profile = red::ProfileForBrowser(state_, browser);
+      if (const auto downloads = profile ? profile->downloads : state_->downloads) downloads->BrowserClosed(browser->GetIdentifier());
+    }
     if (!shell_) red::ForgetPageTranslation(browser->GetIdentifier());
     if (!shell_ && state_->panel_popup) state_->panel_popup->PageClosed(browser->GetIdentifier());
     if (MovablePage()) RemoveWindowSubclass(browser->GetHost()->GetWindowHandle(), PageWindowMessage, browser->GetIdentifier());
@@ -977,6 +983,7 @@ void Client::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
     }
     if (!shell_ && !popup_ && !internal_page_) OfferProtectedMedia(browser, frame->GetURL().ToString());
     if (!shell_ && !popup_ && !foreign_ && !internal_page_) red::OnGoogleIntegrationsProbeLoad(state_,browser);
+    if (!shell_ && !popup_ && !foreign_ && !internal_page_) red::OnLiveFoldersProbeLoad(state_,browser);
     if (!shell_ && !popup_ && !foreign_ && !internal_page_) red::ScheduleIntegrationLiveCheck(state_,browser);
     auto details = CefDictionaryValue::Create();
     details->SetInt("http_status", status);
@@ -1047,6 +1054,10 @@ void Client::OnLoadError(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fram
 
 bool Client::OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severity_t severity,
       const CefString& message, const CefString&, int) {
+    if (state_->probe && shell_ && state_->live_folders_probe && message.ToString().starts_with("RED_LIVE:")) {
+      const auto parsed = CefParseJSON(message.ToString().substr(9), JSON_PARSER_RFC);
+      if (parsed && parsed->GetType() == VTYPE_DICTIONARY) state_->Record("live_folders_dom", parsed->GetDictionary());
+    }
     if (state_->probe && shell_ && !state_->protocols_probe.empty() && message == "RED_PROTOCOLS_LOCAL_ICON:pdf")
       state_->Record("protocols_local_pdf_icon");
     if (state_->probe && state_->menu_probe && CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-menu") == "library") {

@@ -17,6 +17,24 @@ One short line that sums up the release. Optional; the website shows it as the h
 New things first, smaller fixes under "### Fixes". Describe the result for the user, not the code.
 -->
 
+## 0.16.0 — 2026-12-15
+
+GitHub Live Folders, and Chromium 160 with its security fixes.
+
+- **GitHub Live Folders:** your open pull requests in a folder that keeps
+  itself up to date, using the GitHub account you are already signed in to.
+  Right-click the sidebar → New GitHub Live Folder.
+- **Chromium update:** Sol's engine moves to Chromium 160.0.8195.19, with
+  the security fixes of Chrome 159 and 160.
+
+### Fixes
+
+- The sidebar's media player shows the track's length and position for
+  players such as SoundCloud, and seeking uses the site's own controls.
+- An extension without its own icon can be pinned to the toolbar and shows
+  its first letter.
+- Site icons behave better in some edge cases and when you unload a tab.
+
 ## 0.15.0 — 2026-12-13
 
 Spotify without a download, and a developer mode for the sites you build.

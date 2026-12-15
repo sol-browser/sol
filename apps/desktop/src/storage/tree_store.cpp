@@ -843,6 +843,9 @@ TreeResult TreeStore::Apply(const TreeCommand& command, const TreeSnapshot* wind
     }
     created.pinned = created.folder || !command.parent.empty();
     created.title = command.title; created.url = created.folder ? "" : command.url; created.last_active_at=now;
+    // Native callers only (UI CreateFolder has a closed field set): a Live Folder starts with its glyph.
+    if (!command.icon.empty() && (!created.folder || !ValidFolderIcon(command.icon))) return rollback(400, "Invalid folder icon");
+    if (created.folder) created.icon = command.icon;
     created.profile = destination ? destination->profile : BrowsingProfileId(tree);
     const auto* after = command.after.empty() ? nullptr : FindConst(tree, command.after);
     if (!created.folder && command.parent.empty() && after && after->parent.empty() && !after->folder && !after->pinned &&

@@ -217,6 +217,7 @@ struct State {
   }
   bool sidebar_peek_probe = false, sidebar_peek_done = false;
   bool google_integrations_probe = false, google_integrations_checks = false;
+  bool live_folders_probe = false, live_folders_started = false;  // --probe-live-folders
   int google_integrations_phase = 0;
   bool sidebar_perf_probe = false, sidebar_perf_started = false, sidebar_perf_done = false;
   bool sidebar_perf_tracing = false;
@@ -291,6 +292,8 @@ struct State {
   // Browser IDs of internal page tabs (trusted UI profile, page-specific IPC only).
   std::set<int> internal_pages;
   int x_unread_fixture = -1;  // Sidebar probe only: the X unread count instead of asking x.com.
+  // Probes only: the GitHub Live Folder's search answers ("review", "mine") instead of asking github.com.
+  std::map<std::string,std::string> live_github_fixture;
   int reddit_unread_fixture = -1;  // Sidebar probe only: Reddit's inbox count instead of asking reddit.com.
   CefRefPtr<CefRequestContext> ui_context;
   int organization_browser = -1, organization_unload_decisions = 0;

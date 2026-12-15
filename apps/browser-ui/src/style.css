@@ -215,6 +215,25 @@ html:has(.devtools-window-header), html:has(.devtools-window-header) body { back
 .tree-row[data-developer][data-active="true"]::before { outline:2px dashed color-mix(in srgb,var(--accent) 72%, transparent); outline-offset:-2px; }
 .developer-tab-label { display:grid; min-width:0; line-height:15px; }
 .developer-tab-label small { font:10px/12px Consolas,monospace; opacity:.78; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+/* GitHub Live Folders (LiveFolderRows.tsx, docs/live-folders.md): section headings, two-line pull
+   request rows, new rows semibold, drafts faded, the review count on a collapsed folder. */
+.live-heading-node { list-style:none; }
+.tree-row.live-heading { min-height:22px; margin-top:6px; padding:0 10px 0 35px; font-size:11px; font-weight:600; letter-spacing:.02em; opacity:.6; user-select:none; }
+.tree-row.live-heading:hover { background:none; }
+.live-row { padding-inline:4px; }
+.live-row > .node-name { display:flex; align-items:center; min-width:0; }
+.live-row > .node-icon .icon { width:15px; height:15px; }
+.live-label { display:grid; min-width:0; line-height:15px; }
+.live-label .node-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.live-label small { font-size:10.5px; line-height:12px; opacity:.62; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.live-row[data-new="true"] .node-title { font-weight:600; }
+.live-row[data-draft="true"] > :is(.node-name, .node-icon) { opacity:.6; }
+.live-note { min-height:28px; padding-left:35px; opacity:.7; font-size:12px; }
+.live-note .live-sign-in { opacity:1; }
+.live-count { flex:none; min-width:16px; height:16px; margin:0 6px 0 2px; padding:0 5px; border-radius:8px; font-size:10.5px; font-weight:600;
+  line-height:16px; text-align:center; color:#fff; background:#ef4056; pointer-events:none; }
+.live-alert { flex:none; display:inline-flex; margin:0 2px; color:#e0782f; }
+.live-alert .icon { width:13px; height:13px; }
 .folder-icon { display: block; flex: 0 0 24px; width: 24px; height: 24px; overflow: visible; color: inherit; }
 .folder-icon path { transition: d 280ms cubic-bezier(.22, 1, .36, 1); }
 /* docs/folder-icons.md: the back in the Space's colour, the outline and glyph in the text colour. */

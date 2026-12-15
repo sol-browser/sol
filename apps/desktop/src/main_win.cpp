@@ -117,6 +117,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
   if (state->sidebar_peek_probe) state->x_unread_fixture = 4;  // The X counter's answer in that probe.
   if (state->sidebar_peek_probe) state->reddit_unread_fixture = 2;  // Reddit's inbox count in that probe.
   state->google_integrations_probe = command->HasSwitch("probe-google-integrations");
+  state->live_folders_probe = command->HasSwitch("probe-live-folders");
   state->sidebar_perf_probe = command->HasSwitch("probe-sidebar-perf");
   state->pip_probe = command->HasSwitch("probe-pip");
   state->split_probe = command->HasSwitch("probe-split");

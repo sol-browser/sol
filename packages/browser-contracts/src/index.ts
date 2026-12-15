@@ -18,16 +18,41 @@ export type TreeNode = { id: string; parentId: string; kind: 'folder' | 'tab'; t
   xBadgeHidden?: boolean;
   /** A folder's glyph id (folder-icon-model.ts); absent for a plain folder and for pages. */
   folderIcon?: string;
+  /** A GitHub Live Folder's rows (docs/live-folders.md); only on such a folder. */
+  liveFolder?: LiveFolder;
   /** Split View membership: the group's row (anchor), its 2-4 pages in on-screen reading order, its name. */
   splitAnchor?: string; splitPanes?: string[]; splitTitle?: string; splitHidden?: boolean;
   /** Space of a top-level Pinned/Today/archived entry; empty for Favorites and nested entries. */
   space?: string;
   /** The tab has a Link Peek (shown or parked with it): the preview's icon and title. */
   peek?: boolean; peekFavicon?: string; peekTitle?: string };
+/** A Live Folder's rows from GitHub (workspace/live_folder_controller.cpp). A row whose pull
+ *  request is open in a child tab names that tab; the tab is drawn in the row's place. */
+export type LiveFolderRow = { key: string; url: string; group: 'review' | 'mine'; title: string; repo: string; number: number;
+  draft?: boolean; isNew?: boolean; tabId?: string };
+export type LiveFolder = { source: 'github'; status: 'loading' | 'ready' | 'signedOut' | 'failed'; loading: boolean;
+  updatedAt?: number; rows: LiveFolderRow[]; reviewCount: number };
+const pullUrl = /^https:\/\/github\.com\/[A-Za-z0-9._-]{1,39}\/[A-Za-z0-9._-]{1,100}\/pull\/[1-9][0-9]{0,9}$/u;
+export function validLiveFolder(value: unknown): value is LiveFolder {
+  if (!object(value) || value.source !== 'github' || !['loading', 'ready', 'signedOut', 'failed'].includes(value.status as string) ||
+      typeof value.loading !== 'boolean' || (value.updatedAt !== undefined && !integer(value.updatedAt)) ||
+      !integer(value.reviewCount) || !Array.isArray(value.rows) || value.rows.length > 50) return false;
+  const keys = new Set<string>();
+  for (const row of value.rows as unknown[]) {
+    if (!object(row) || typeof row.url !== 'string' || !pullUrl.test(row.url) || row.key !== row.url || keys.has(row.url) ||
+        (row.group !== 'review' && row.group !== 'mine') || typeof row.title !== 'string' || !row.title || row.title.length > 300 ||
+        typeof row.repo !== 'string' || !row.url.startsWith(`https://github.com/${row.repo}/pull/`) ||
+        !integer(row.number) || !row.url.endsWith(`/pull/${row.number}`) ||
+        (row.draft !== undefined && row.draft !== true) || (row.isNew !== undefined && row.isNew !== true) ||
+        (row.tabId !== undefined && (typeof row.tabId !== 'string' || row.tabId.length !== 36))) return false;
+    keys.add(row.url);
+  }
+  return (value.rows as Record<string, unknown>[]).filter(row => row.group === 'review').length === value.reviewCount;
+}
 /** A versioned favicon served by Sol to its trusted UI. */
 export function isFaviconUrl(value: unknown): value is string {
   return typeof value === 'string' && value === value.trim() &&
-    /^sol:\/\/ui\/favicon\/(?:(?!\.)[a-z0-9.-]{1,253}|loopback:https?:(?:localhost|127\.0\.0\.1|ipv6):\d{1,5}|google:(?:document|spreadsheets|forms|presentation|drawings))\/v[1-9][0-9]{0,19}$/u.test(value);
+    /^sol:\/\/ui\/favicon\/(?:(?!\.)[a-z0-9.-]{1,253}|loopback:https?:(?:localhost|127\.0\.0\.1|ipv6):\d{1,5}|origin:https?:(?!\.)[a-z0-9.-]{1,253}:\d{1,5}|google:(?:document|spreadsheets|forms|presentation|drawings))\/v[1-9][0-9]{0,19}$/u.test(value);
 }
 /** An Arc-style Space: its own Pinned, Today and theme (hue/intensity for its switcher dot). */
 export type BrowsingProfileInfo = { id: string; name: string };
@@ -379,6 +404,9 @@ export type Command = { method: 'browser.getSnapshot' | 'navigation.back' | 'nav
   | { method: 'navigation.historyMenu'; x: number; y: number; width: number; height: number }
   | { method: 'media.control'; id: string; action: 'toggle' | 'mute' | 'dismiss' | 'open' | 'pip' | 'previous' | 'next' | 'shuffle' | 'repeat' }
   | { method: 'media.control'; id: string; action: 'seek'; value: number }
+  | { method: 'live.create'; title: string }
+  | { method: 'live.refresh' | 'live.convert'; id: string }
+  | { method: 'live.open'; id: string; key: string }
   | { method: 'linkPeek.control'; id: string; action: 'close' | 'promote' | 'split' | 'back' | 'forward' | 'reload' | 'stop' | 'hoverClose' | 'hoverSplit' | 'hoverPromote' | 'hoverNone' }
   | { method: 'split.focus' | 'split.expand' | 'split.beginMove'; id: string }
   | { method: 'split.beginResize'; id: string; path: number[]; index: number; cross: boolean }
@@ -443,7 +471,8 @@ export type Command = { method: 'browser.getSnapshot' | 'navigation.back' | 'nav
 
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 export const sidebarMenuActions = ['cancel', 'activate', 'expand', 'rename', 'folderIcon', 'automaticTitle', 'newFolder', 'newTab', 'showArchive', 'restore', 'reset', 'favorites', 'pinned', 'today', 'folder', 'up', 'down', 'close', 'archive', 'removeFolder', 'duplicate', 'detach', 'mute', 'unmute', 'space', 'newSpace', 'split', 'unsplit', 'swapSplit', 'renamePane',
-  'copyLink', 'setHome', 'editPinned', 'archiveOthers', 'archiveBelow', 'newSpaceWith', 'editTheme', 'setProfile', 'newProfile', 'exportSpace', 'deleteSpace', 'showXBadge', 'hideXBadge', 'enableIntegration', 'disableIntegration'] as const;
+  'copyLink', 'setHome', 'editPinned', 'archiveOthers', 'archiveBelow', 'newSpaceWith', 'editTheme', 'setProfile', 'newProfile', 'exportSpace', 'deleteSpace', 'showXBadge', 'hideXBadge', 'enableIntegration', 'disableIntegration',
+  'newLiveFolder', 'refreshLive', 'convertLive'] as const;
 export type SidebarMenuChoice = { action: typeof sidebarMenuActions[number]; targetId: string };
 export function parseSidebarMenuChoice(raw: string): SidebarMenuChoice {
   const choice: unknown = JSON.parse(raw);
@@ -653,6 +682,7 @@ export function parseSnapshot(raw: string): Snapshot {
       if (object(n) && n.pageTitle !== undefined && (typeof n.pageTitle !== 'string' || n.pageTitle.length > 240)) throw new Error('Invalid page title');
       if (object(n) && n.customTitle !== undefined && typeof n.customTitle !== 'boolean') throw new Error('Invalid custom title');
       if (object(n) && n.folderIcon !== undefined && (n.kind !== 'folder' || !validFolderIcon(n.folderIcon) || n.folderIcon === '')) throw new Error('Invalid folder icon');
+      if (object(n) && n.liveFolder !== undefined && (n.kind !== 'folder' || n.folderIcon !== 'live-github' || !validLiveFolder(n.liveFolder))) throw new Error('Invalid Live Folder');
       if (object(n) && n.space !== undefined && (typeof n.space !== 'string' || (n.space !== '' && n.space.length !== 36))) throw new Error('Invalid node space');
       // Only our own cached-icon address; never a remote or script-bearing URL.
       if (object(n) && n.favicon !== undefined && !isFaviconUrl(n.favicon)) throw new Error('Invalid favicon');

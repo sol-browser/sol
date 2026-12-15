@@ -45,9 +45,24 @@ class FaviconCache {
     if (result.seeded) site.fallback = icon;
     return result;
   }
-  void ForgetPage(int browser) {
+  // |entry|: the sidebar entry whose page closed while showing its own address. It keeps that
+  // page's icon for this session, so a closed tab shows what it showed (several apps on one
+  // origin, a site's per-page icons), not the first icon the site's key got.
+  void ForgetPage(int browser, const std::string& entry = {}, const std::string& address = {}) {
     std::lock_guard lock(mutex_);
+    const auto found = pages_.find(browser);
+    if (!entry.empty() && found != pages_.end() && found->second.icon) entries_[entry] = {address, found->second.icon};
     pages_.erase(browser);
+  }
+  void ForgetEntry(const std::string& entry) {
+    std::lock_guard lock(mutex_);
+    entries_.erase(entry);
+  }
+  // Only while the entry still has the address its page closed at.
+  std::optional<std::string> EntryUrl(const std::string& entry, const std::string& address) const {
+    std::lock_guard lock(mutex_);
+    const auto found = entries_.find(entry);
+    return found == entries_.end() || found->second.first != address ? std::nullopt : IconUrl(found->second.second);
   }
   std::optional<std::string> PageUrl(int browser) const {
     std::lock_guard lock(mutex_);
@@ -116,5 +131,6 @@ class FaviconCache {
   inline static std::atomic<uint64_t> next_version_{0};
   std::map<std::string, Site> sites_;
   std::map<int, Page> pages_;
+  std::map<std::string, std::pair<std::string, IconPtr>> entries_;  // Closed pages' address and icon by sidebar entry.
 };
 }  // namespace red

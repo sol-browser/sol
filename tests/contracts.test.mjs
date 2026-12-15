@@ -4,9 +4,11 @@ import { isFaviconUrl, parseSnapshot, parseSnapshotUpdate, parseArchive, parseSi
 const folder = '11111111-1111-4111-8111-111111111111';
 const tab = '22222222-2222-4222-8222-222222222222';
 test('loopback icons use versioned keys scoped to the local origin', () => {
-  for (const key of ['loopback:http:localhost:3000', 'loopback:http:127.0.0.1:5173', 'loopback:https:ipv6:443', 'google:forms'])
+  for (const key of ['loopback:http:localhost:3000', 'loopback:http:127.0.0.1:5173', 'loopback:https:ipv6:443', 'google:forms',
+    'origin:http:10.10.10.10:8080', 'origin:https:intranet.example:8443'])
     assert.ok(isFaviconUrl(`sol://ui/favicon/${key}/v3`));
-  for (const key of ['loopback:file:localhost:0', 'loopback:http:example.com:3000', 'loopback:http:localhost:../', '../localhost'])
+  for (const key of ['loopback:file:localhost:0', 'loopback:http:example.com:3000', 'loopback:http:localhost:../', '../localhost',
+    'origin:file:10.10.10.10:80', 'origin:http:.x:80', 'origin:http:10.10.10.10:', 'origin:http:a/b:80'])
     assert.ok(!isFaviconUrl(`sol://ui/favicon/${key}/v3`));
 });
 test('Space actions validate profile and export destinations',()=>{
@@ -97,6 +99,28 @@ test('a folder glyph is a catalog-shaped name on a folder only', () => {
   assert.throws(() => parseSnapshot(JSON.stringify(onTab)));
   assert.deepEqual(parseSidebarMenuChoice(JSON.stringify({ action: 'folderIcon', targetId: '' })), { action: 'folderIcon', targetId: '' });
   assert.throws(() => parseSidebarMenuChoice(JSON.stringify({ action: 'folderIcon', targetId: folder })));
+});
+
+test('a GitHub Live Folder carries checked rows on its reserved glyph only', () => {
+  const pull = (number, group = 'review', extra = {}) => ({ key: `https://github.com/sol-browser/sol/pull/${number}`,
+    url: `https://github.com/sol-browser/sol/pull/${number}`, group, title: `PR ${number}`, repo: 'sol-browser/sol', number, ...extra });
+  const withLive = (live, icon = 'live-github', node = 0) => { const state = fixture(); state.nodes[node].folderIcon = icon; state.nodes[node].liveFolder = live; return state; };
+  const live = { source: 'github', status: 'ready', loading: false, updatedAt: 1765700000000, reviewCount: 1,
+    rows: [pull(12, 'review', { isNew: true }), pull(7, 'mine', { draft: true, tabId: tab })] };
+  assert.equal(parseSnapshot(JSON.stringify(withLive(live))).nodes[0].liveFolder.rows.length, 2);
+  for (const bad of [
+    { ...live, source: 'gitlab' }, { ...live, status: 'odd' }, { ...live, reviewCount: 2 }, { ...live, rows: 'x' },
+    { ...live, rows: [pull(12), pull(12)], reviewCount: 2 },
+    { ...live, rows: [{ ...pull(12), url: 'https://example.com/a/b/pull/12', key: 'https://example.com/a/b/pull/12' }] },
+    { ...live, rows: [{ ...pull(12), key: 'other' }] }, { ...live, rows: [{ ...pull(12), number: 13 }] },
+    { ...live, rows: [{ ...pull(12), repo: 'other/repo' }] }, { ...live, rows: [{ ...pull(12), title: '' }] },
+    { ...live, rows: [{ ...pull(12), tabId: 'short' }] }, { ...live, rows: [{ ...pull(12), draft: false }] },
+    { ...live, rows: [{ ...pull(12), url: 'https://github.com/a/b/pull/12/files', key: 'https://github.com/a/b/pull/12/files', repo: 'a/b' }] },
+  ]) assert.throws(() => parseSnapshot(JSON.stringify(withLive(bad))), /Invalid Live Folder/);
+  assert.throws(() => parseSnapshot(JSON.stringify(withLive(live, 'star'))), /Invalid Live Folder/);
+  assert.throws(() => parseSnapshot(JSON.stringify(withLive(live, undefined, 1))));
+  for (const action of ['newLiveFolder', 'refreshLive', 'convertLive'])
+    assert.deepEqual(parseSidebarMenuChoice(JSON.stringify({ action, targetId: '' })), { action, targetId: '' });
 });
 
 test('only a non-private standalone window can expose Little Sol destinations', () => {

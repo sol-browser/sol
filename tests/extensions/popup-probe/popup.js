@@ -15,6 +15,14 @@ Promise.all([
   setTimeout(() => {
     const box = document.getElementById('box');
     box.style.width = '360px'; box.style.height = '150px';
-    setTimeout(() => window.close(), 1500);
+    // An export button as real extensions write it (a blob: link with the download attribute),
+    // and a popup that closes itself right after: the 64 MB file must still be saved.
+    setTimeout(() => {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob(['\uFEFFname;value\r\n' + 'sol;1\r\n'.repeat(64 * 1024 * 1024 / 7)], { type: 'text/csv;charset=utf-8' }));
+      link.download = 'popup-export.csv';
+      link.click();
+      setTimeout(() => window.close(), 150);
+    }, 1500);
   }, 600);
 });

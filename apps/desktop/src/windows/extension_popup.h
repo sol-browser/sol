@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <memory>
 #include <string>
 #include "app/state.h"
@@ -37,6 +38,12 @@ class ExtensionPopup : public std::enable_shared_from_this<ExtensionPopup> {
   void Destroyed(CefRefPtr<CefWindow> window);
   bool Owns(int browser_id) const { return browser_id_ == browser_id; }
   void SetBrowser(int browser_id) { browser_id_ = browser_id; }
+  // A download the popup started (an export button). Closing the browser would cancel it
+  // (CEF), so a popup closed meanwhile is only hidden until its downloads end.
+  void DownloadStarted(int browser_id) { ++downloads_[browser_id]; }
+  void DownloadEnded(int browser_id);
+  // The popup's own window.close() while its downloads run.
+  void HideForDownloads(int browser_id);
  private:
   void Place();
   std::weak_ptr<State> state_;
@@ -47,5 +54,7 @@ class ExtensionPopup : public std::enable_shared_from_this<ExtensionPopup> {
   ExtensionPopupSide side_ = ExtensionPopupSide::Right;
   CefSize size_;
   int browser_id_ = -1;
+  std::map<int,int> downloads_;  // Unfinished downloads by popup browser.
+  std::map<int,CefRefPtr<CefWindow>> lingering_;  // Hidden popups waiting for their downloads.
 };
 }  // namespace red

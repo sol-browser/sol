@@ -16,6 +16,7 @@ import { SidebarToolbar, type ToolbarPanel } from './SidebarToolbar';
 import type { SidebarToolbar as SidebarToolbarModel } from './sidebar-presentation';
 import { SiteMark } from './SiteMark';
 import { FolderIcon } from './FolderIcon';
+import { LiveFolderBadge, LiveFolderRows } from './LiveFolderRows';
 import { sidebarDropTarget, type DropTarget } from './sidebar-drop';
 import { useSidebarMotion } from './useSidebarMotion';
 import { renderCounts } from './render-counters';
@@ -72,7 +73,7 @@ export type TabCommand = { method: 'split.focus'; id: string }
   | { method: 'tab.editPinned'; id: string } | { method: 'tab.mute'; id: string; muted: boolean }
   | { method: 'space.confirmDelete' | 'folder.confirmDelete'; id: string } | { method: 'folder.chooseIcon'; id: string; x: number; y: number; width: number; height: number }
   | { method: 'tab.confirmMoveToSpace'; id: string; space: string }
-  | Extract<Command, { method: 'media.control' | 'tab.setXBadgeHidden' | 'tab.setIntegration' | 'split.add' }>;
+  | Extract<Command, { method: 'media.control' | 'tab.setXBadgeHidden' | 'tab.setIntegration' | 'split.add' | 'live.create' | 'live.refresh' | 'live.convert' | 'live.open' }>;
 function UnreadBadge({ node, settings, xUnread, whatsappUnread, redditUnread }: { node: TreeNode; settings?: IntegrationSettings; xUnread?: number; whatsappUnread?: number; redditUnread?: number }) {
   const t = useMessages();
   if (!node.pinned || node.closing) return null;
@@ -279,6 +280,7 @@ const SidebarRow = memo(function SidebarRow({ api, node, peek, members: groupMem
       </>}
       {/* After the close button: the row ends with the preview's icon; on a tile it sits in the top-right corner. */}
       {!folder && !group && node.peek && <PeekMark node={node} />}
+      {folder && node.liveFolder && !node.expanded && <LiveFolderBadge live={node.liveFolder} />}
       {(!group || node.favorite) && <UnreadBadge node={node} settings={integrations} xUnread={xUnread} whatsappUnread={whatsappUnread} redditUnread={redditUnread} />}
       {node.favorite && (node.mediaCamera || node.mediaMicrophone || showAudio) &&
         <span className="favorite-status">
@@ -583,6 +585,7 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
       if (!id) {
         if (choice.action === 'newTab') openNewTab();
         else if (choice.action === 'newFolder') await createFolder();
+        else if (choice.action === 'newLiveFolder') tabCommand({ method: 'live.create', title: t('sidebar.live.title') });
         else if (choice.action === 'showArchive' && archiveButton.current) openArchive(archiveButton.current);
         else if (choice.action === 'newSpace') createSpace('sidebar');
         else if (choice.action === 'editTheme' && header.current) editSpace(header.current);
@@ -610,6 +613,8 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
         case 'swapSplit': await perform({ method: 'split.swap', id }); break;
         case 'rename': startRename(node); break;
         case 'folderIcon': if (node.kind === 'folder') chooseFolderIcon(id); break;
+        case 'refreshLive': if (node.liveFolder) tabCommand({ method: 'live.refresh', id }); break;
+        case 'convertLive': if (node.liveFolder) tabCommand({ method: 'live.convert', id }); break;
         case 'renamePane': { const member = tree.find(n => n.id === choice.targetId); if (member) startRename(member); break; }
         case 'automaticTitle': await perform({ method: 'tree.usePageTitle', id: node.id }); break;
         case 'newFolder': await createFolder(id); break;
@@ -673,8 +678,17 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
     const members = group ? stableMembers(node.id, splitMembers(node, tree)) : undefined;
     const editing = renaming !== undefined && (renaming === node.id || !!members?.some(member => member.id === renaming));
     // Only folders have nested content; other rows keep identical props between renders.
+    // A Live Folder (LiveFolderRows.tsx): its other tabs first, then its rows; a row's tab takes the row's place.
+    const live = folder ? node.liveFolder : undefined;
+    const liveTabs = live ? new Set(live.rows.flatMap(entry => entry.tabId ? [entry.tabId] : [])) : undefined;
     const nested = folder ? <>
-      {folder && node.expanded && <ul className="tree-children" data-folder-children={node.id}>{renderRows(ordered(nodes.filter(n => n.parentId === node.id && !n.archived)), node.id, 'pinned')}</ul>}
+      {folder && node.expanded && <ul className="tree-children" data-folder-children={node.id}>
+        {renderRows(ordered(nodes.filter(n => n.parentId === node.id && !n.archived && !liveTabs?.has(n.id))), node.id, 'pinned')}
+        {live && <LiveFolderRows folder={node} live={live} busy={busy} renderTab={tab => row(tab)}
+          tabs={new Map(nodes.filter(n => n.parentId === node.id && !n.archived).map(n => [n.id, n]))}
+          open={key => tabCommand({ method: 'live.open', id: node.id, key })} refresh={() => tabCommand({ method: 'live.refresh', id: node.id })}
+          signIn={() => void perform({ method: 'tree.createTab', parentId: '', title: 'GitHub', url: 'https://github.com/login' })} />}
+      </ul>}
       {folder && !node.expanded && drop?.targetId === node.id && drop.mode === 'inside' && <ul className="tree-children drop-folder-preview">{dropSlot('pinned')}</ul>}
       {folder && !node.expanded && active && descendant(nodes, active.id, node.id) && <ul className="tree-children collapsed-active">{row(active, true)}</ul>}
     </> : undefined;

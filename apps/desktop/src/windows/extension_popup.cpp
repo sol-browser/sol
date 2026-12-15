@@ -4,6 +4,7 @@
 #include "web_url.h"
 #include <dwmapi.h>
 #include <algorithm>
+#include <set>
 #include "experiments/capture_mute_probe.h"
 #include "experiments/extension_popup_probe.h"
 #include "extensions/extension_manifest.h"
@@ -11,6 +12,8 @@
 #include "include/base/cef_callback.h"
 #include "include/cef_parser.h"
 #include "include/cef_request_context.h"
+#include "include/cef_download_handler.h"
+#include "downloads/download_manager.h"
 #include "include/views/cef_display.h"
 #include "include/views/cef_fill_layout.h"
 #include "include/wrapper/cef_closure_task.h"
@@ -25,7 +28,7 @@ std::string Origin(const std::string& id) { return "chrome-extension://" + id + 
 bool IsWebLink(const std::string& url) { return HasWebScheme(url); }
 
 class PopupClient final : public CefClient, public CefLifeSpanHandler, public CefRequestHandler, public CefDisplayHandler,
-    public CefKeyboardHandler, public CefContextMenuHandler, public CefLoadHandler {
+    public CefKeyboardHandler, public CefContextMenuHandler, public CefLoadHandler, public CefDownloadHandler {
  public:
   PopupClient(std::weak_ptr<ExtensionPopup> owner, std::weak_ptr<State> state, std::string id)
       : owner_(std::move(owner)), state_(std::move(state)), id_(std::move(id)) {}
@@ -35,6 +38,45 @@ class PopupClient final : public CefClient, public CefLifeSpanHandler, public Ce
   CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
   CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+  // Downloads the popup starts (an export button: <a download> with a blob: link) go to the
+  // profile's downloads like a tab's; without a handler an Alloy browser cancels them.
+  CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
+  // window.close() right after an export: hide the popup until its downloads end (CEF would
+  // cancel them with the browser); ExtensionPopup::DownloadEnded closes it then.
+  bool DoClose(CefRefPtr<CefBrowser> browser) override {
+    if (active_.empty()) return false;
+    if (const auto owner = owner_.lock()) owner->HideForDownloads(browser->GetIdentifier());
+    return true;
+  }
+  void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+    const auto state = state_.lock(); if (!state) return;
+    const auto profile = ProfileForBrowser(state, browser);
+    if (const auto downloads = profile ? profile->downloads : state->downloads) downloads->BrowserClosed(browser->GetIdentifier());
+  }
+  bool CanDownload(CefRefPtr<CefBrowser>, const CefString&, const CefString&) override {
+    const auto state = state_.lock(); return state && state->downloads;
+  }
+  bool OnBeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item, const CefString& suggested_name,
+                        CefRefPtr<CefBeforeDownloadCallback> callback) override {
+    const auto state = state_.lock(); if (!state) return false;
+    const auto profile = ProfileForBrowser(state, browser);
+    const auto downloads = profile ? profile->downloads : state->downloads;
+    // A Save As dialog (when the user asks where to save) belongs to the window's sidebar shell.
+    const auto shell = state->browsers.find(state->shell_id.load());
+    const bool accepted = downloads && downloads->OnBeforeDownload(browser, shell != state->browsers.end() ? shell->second : nullptr,
+                                                                   item, suggested_name, callback);
+    if (accepted && active_.insert(item->GetId()).second)
+      if (const auto owner = owner_.lock()) owner->DownloadStarted(browser->GetIdentifier());
+    return accepted;
+  }
+  void OnDownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> item,
+                         CefRefPtr<CefDownloadItemCallback> callback) override {
+    const auto state = state_.lock(); if (!state) return;
+    const auto profile = ProfileForBrowser(state, browser);
+    if (const auto downloads = profile ? profile->downloads : state->downloads) downloads->OnUpdated(item, callback);
+    if ((item->IsComplete() || item->IsCanceled() || item->IsInterrupted()) && active_.erase(item->GetId()))
+      if (const auto owner = owner_.lock()) owner->DownloadEnded(browser->GetIdentifier());
+  }
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
     if (auto owner = owner_.lock()) owner->SetBrowser(browser->GetIdentifier());
     browser->GetHost()->SetAutoResizeEnabled(true, kMinimum, kMaximum);
@@ -103,6 +145,7 @@ class PopupClient final : public CefClient, public CefLifeSpanHandler, public Ce
   std::weak_ptr<ExtensionPopup> owner_;
   std::weak_ptr<State> state_;
   std::string id_;
+  std::set<uint32_t> active_;  // This popup's unfinished downloads.
   IMPLEMENT_REFCOUNTING(PopupClient);
 };
 class PopupView final : public CefBrowserViewDelegate {
@@ -207,8 +250,25 @@ void ExtensionPopup::Created(CefRefPtr<CefWindow> window) { window_ = window; Pl
 void ExtensionPopup::Close(CefRefPtr<CefWindow> which) {
   if (!window_ || (which && !which->IsSame(window_))) return;
   auto window = window_; window_ = nullptr;
+  const int browser = browser_id_;
   browser_id_ = -1; closed_at_ = GetTickCount64();
+  if (const auto pending = downloads_.find(browser); pending != downloads_.end() && pending->second > 0) {
+    window->Hide(); lingering_[browser] = window; return;
+  }
   window->Close();
+}
+void ExtensionPopup::HideForDownloads(int browser_id) {
+  if (browser_id == browser_id_ && window_) Close(window_);
+}
+void ExtensionPopup::DownloadEnded(int browser_id) {
+  const auto pending = downloads_.find(browser_id);
+  if (pending == downloads_.end() || --pending->second > 0) return;
+  downloads_.erase(pending);
+  if (const auto hidden = lingering_.find(browser_id); hidden != lingering_.end()) {
+    auto window = hidden->second; lingering_.erase(hidden);
+    // Not from inside the download callback.
+    CefPostTask(TID_UI, base::BindOnce([](CefRefPtr<CefWindow> w) { if (w->IsValid()) w->Close(); }, window));
+  }
 }
 bool ExtensionPopup::recently_open() const { return window_ || (closed_at_ && GetTickCount64() - closed_at_ < 3000); }
 void ExtensionPopup::Resize(const CefSize& size) {
@@ -229,6 +289,7 @@ void ExtensionPopup::Place() {
   window_->SetBounds(CefRect(x, y, size_.width, size_.height));
 }
 void ExtensionPopup::Destroyed(CefRefPtr<CefWindow> window) {
+  std::erase_if(lingering_, [&](const auto& entry) { return entry.second->IsSame(window); });
   if (window_ && window_->IsSame(window)) { window_ = nullptr; browser_id_ = -1; }
   if (auto state = state_.lock()) {
     state->Record("ext_popup_closed");

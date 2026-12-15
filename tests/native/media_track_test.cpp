@@ -81,6 +81,24 @@ int main() {
     Expect(red::HoldSiteTrack(site, "B", 40, 188), 40, 188, "a shorter length is a correction");
     Expect(red::HoldSiteTrack(site, "B", 195, 300), 195, 300, "well past the end with the same title: the first length was wrong");
   }
+  {
+    // The Media Session position (engine patch 09): Chromium reports the page's setPositionState,
+    // or the element's numbers when the page publishes none.
+    const red::SessionPosition published{true, 240, 30, 1, 1000};
+    const auto check = [](bool got, bool want, const char* what) {
+      if (got != want) { std::printf("FAIL %s\n", what); ++failures; }
+    };
+    check(red::PreferSessionPosition(published, false, 1200), true, "the page's own length differs from the element's");
+    check(red::PreferSessionPosition({true, 380, 201, 1, 0}, false, 380), false, "Chromium repeating the element: gapless handling stays");
+    check(red::PreferSessionPosition(published, true, 0), true, "no element in the document (SoundCloud)");
+    check(red::PreferSessionPosition({true, -1, 5, 1, 0}, true, 0), false, "live media has no length");
+    check(red::PreferSessionPosition({}, true, 0), false, "no position reported");
+    Expect(red::SessionPositionAt(published, true, 3500), 32.5, 240, "runs on at its rate while playing");
+    Expect(red::SessionPositionAt(published, false, 3500), 30, 240, "held while paused");
+    Expect(red::SessionPositionAt({true, 240, 30, 2, 1000}, true, 2000), 32, 240, "a faster rate");
+    Expect(red::SessionPositionAt(published, true, 1e9), 240, 240, "never past the end");
+    Expect(red::SessionPositionAt(published, true, 0), 30, 240, "a clock behind the report does not run back");
+  }
   if (failures == 0) std::printf("media_track: all checks passed\n");
   return failures == 0 ? 0 : 1;
 }

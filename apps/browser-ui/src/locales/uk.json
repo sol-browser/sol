@@ -1852,6 +1852,45 @@
   "native.sidebar.FolderIcon": {
     "defaultMessage": "Змінити іконку…"
   },
+  "native.sidebar.NewLiveFolder": {
+    "defaultMessage": "Нова жива папка GitHub"
+  },
+  "native.sidebar.RefreshLiveFolder": {
+    "defaultMessage": "Оновити"
+  },
+  "native.sidebar.ConvertLiveFolder": {
+    "defaultMessage": "Перетворити на звичайну папку"
+  },
+  "sidebar.live.title": {
+    "defaultMessage": "Пул-реквести"
+  },
+  "sidebar.live.review": {
+    "defaultMessage": "Запити на рев’ю"
+  },
+  "sidebar.live.mine": {
+    "defaultMessage": "Створені мною"
+  },
+  "sidebar.live.signIn": {
+    "defaultMessage": "Увійдіть у GitHub"
+  },
+  "sidebar.live.failed": {
+    "defaultMessage": "Не вдалося оновити"
+  },
+  "sidebar.live.empty": {
+    "defaultMessage": "Немає відкритих пул-реквестів"
+  },
+  "sidebar.live.loading": {
+    "defaultMessage": "Завантаження…"
+  },
+  "sidebar.live.reviewCount": {
+    "defaultMessage": "{count, plural, one {# пул-реквест чекає} few {# пул-реквести чекають} many {# пул-реквестів чекають} other {# пул-реквесту чекають}} на ваше рев’ю"
+  },
+  "sidebar.live.updated": {
+    "defaultMessage": "Оновлено {time}"
+  },
+  "sidebar.live.draft": {
+    "defaultMessage": "Чернетка"
+  },
   "native.sidebar.ResetAddress": {
     "defaultMessage": "Повернутися до збереженої адреси"
   },

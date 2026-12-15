@@ -174,7 +174,8 @@ std::string IconCacheKey(std::string_view record) {
 }
 std::string SyncedIconKey(std::string_view url) {
   auto key = FaviconKeyFromWebUrl(url);
-  if (key.starts_with("loopback:") || IsLoopbackHost(key)) return {};
+  // Per-origin icons (local servers, IP addresses, other ports) stay on this device.
+  if (key.starts_with("loopback:") || key.starts_with("origin:") || IsLoopbackHost(key)) return {};
   return key;
 }
 std::map<std::string, std::set<std::string>> SyncedIconKeys(const TreeSnapshot& tree) {

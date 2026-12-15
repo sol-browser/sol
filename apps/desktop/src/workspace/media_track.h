@@ -52,4 +52,25 @@ inline MediaTrackView HoldSiteTrack(SiteTrack& track, const std::string& title, 
   track.title = title;
   return {std::min(time, track.end), track.end};
 }
+
+// The page's Media Session position as Chromium reports it (engine patch 09): the page's own
+// setPositionState, or else the single playing element's numbers. |taken_ms| is when it was read
+// (milliseconds since the Unix epoch); |duration| is -1 for live media.
+struct SessionPosition { bool known = false; double duration = 0, position = 0, rate = 0, taken_ms = 0; };
+
+// The session's position replaces the element's when the page published its own (the session
+// and the element disagree on the length by more than a second; otherwise Chromium is only
+// repeating the element, and the gapless handling above stays in charge) or when there is no
+// element in the document (SoundCloud's detached <audio>). A site player (YouTube Music) is
+// checked before this: Chromium follows the element there.
+inline bool PreferSessionPosition(const SessionPosition& session, bool session_only, double element_duration) {
+  return session.known && session.duration > 0 &&
+         (session_only || std::abs(session.duration - element_duration) > 1);
+}
+
+// The session's position at |now_ms|: it runs on at its rate while playing.
+inline MediaTrackView SessionPositionAt(const SessionPosition& session, bool playing, double now_ms) {
+  const double elapsed = playing ? std::max(0., now_ms - session.taken_ms) / 1000 : 0;
+  return {std::clamp(session.position + session.rate * elapsed, 0., session.duration), session.duration};
+}
 }  // namespace red

@@ -54,7 +54,9 @@ CefRefPtr<CefListValue> PinnedExtensions::Items(ExtensionCatalog& catalog, CefRe
     if (found == installed.end()) continue;
     auto item = CefDictionaryValue::Create();
     item->SetString("id", id); item->SetString("name", found->name.substr(0, 80));
-    if (found->icon.size() <= 64 * 1024) item->SetString("icon", found->icon);
+    // Only a PNG data URL the UI accepts (browser-contracts). An extension without icons (an
+    // unpacked one with none in its manifest) has none: the toolbar shows its initial.
+    if (found->icon.starts_with("data:image/png;base64,") && found->icon.size() <= 64 * 1024) item->SetString("icon", found->icon);
     items_->SetDictionary(items_->GetSize(), item);
   }
   return items_->Copy();

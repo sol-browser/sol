@@ -9,6 +9,7 @@
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace red {
@@ -71,6 +72,16 @@ void WorkspaceController::OnMediaSession(CefRefPtr<CefBrowser> browser, CefRefPt
     if (media.browser == id && media.session_only) {
       media.paused = !session.playing; media.title = session.title; media.artist = session.artist;
     }
+  // The position as the page published it (setPositionState), or the element's (patch 09).
+  session.position = {};
+  if (const auto position = session.active ? info->GetDictionary("position") : nullptr) {
+    const auto number = [&](const char* key) {
+      return position->GetType(key) == VTYPE_INT ? double(position->GetInt(key)) : position->GetDouble(key);
+    };
+    const double duration = number("duration"), at = number("position"), rate = number("rate"), taken = number("time");
+    if (std::isfinite(duration) && std::isfinite(at) && std::isfinite(rate) && std::isfinite(taken) && at >= 0 && duration <= 1e7)
+      session.position = {true, std::max(duration, -1.), std::min(at, 1e7), std::clamp(rate, 0., 16.), taken};
+  }
   const auto actions = info ? info->GetList("actions") : nullptr;
   session.previous = session.next = false;
   for (size_t i = 0; actions && i < actions->GetSize(); ++i) {
@@ -169,7 +180,6 @@ void WorkspaceController::OnMediaResult(int browser, int id, const std::string& 
   next.title = value->GetString("title").ToString().substr(0, 240); next.artist = value->GetString("artist").ToString().substr(0, 240);
   // No audible element in the document (SoundCloud plays from an <audio> it never inserts): the
   // page's Media Session as Chromium sees it (engine patch 09) still names and controls it.
-  // No position or duration until the engine reports them (cef-patches.md, "Media Session position").
   if (const auto session = media_sessions_.find(media.browser);
       !next.has && session != media_sessions_.end() && session->second.active && (session->second.playing || !session->second.title.empty())) {
     next.has = next.session_only = true; next.video = false; next.paused = !session->second.playing;
@@ -191,6 +201,15 @@ void WorkspaceController::OnMediaResult(int browser, int id, const std::string& 
   if (!next.has || next.site_player) next.track = {};
   if (!next.site_player) next.site = {};
   next.time = track.time; next.duration = track.duration;
+  // The page's own Media Session position when it publishes one, or the only one there is
+  // (SoundCloud's detached <audio>); a site player (YouTube Music) comes first (media_track.h).
+  if (const auto session = media_sessions_.find(media.browser);
+      next.has && !next.site_player && session != media_sessions_.end() &&
+      PreferSessionPosition(session->second.position, next.session_only, number("duration"))) {
+    const auto now = std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count();
+    const auto view = SessionPositionAt(session->second.position, !next.paused, now);
+    next.time = view.time; next.duration = view.duration; next.session_position = true; next.track = {};
+  }
   next.polled = GetTickCount64(); next.observer = media.observer; next.browser = media.browser; next.query = media.query;
   const bool changed = next.has != media.has || next.paused != media.paused || next.title != media.title || next.artist != media.artist ||
       next.video != media.video || std::abs(next.duration - media.duration) > .5 || std::abs(next.time - media.time) > 1.5 || !media.polled;
@@ -291,6 +310,15 @@ bool WorkspaceController::HandleMedia(CefRefPtr<CefDictionaryValue> request, Rep
     browser->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
   };
 #if CEF_API_ADDED(CEF_EXPERIMENTAL)
+  // A position from the Media Session: seek through it, so the page's own seekto handler runs
+  // (Chromium seeks the element when the page has none).
+  if (const auto polled = media_.find(id); action == "seek" && polled != media_.end() && polled->second.session_position) {
+    const auto type = request->GetType("value");
+    const double to = type == VTYPE_DOUBLE ? request->GetDouble("value") : type == VTYPE_INT ? request->GetInt("value") : -1;
+    if (!std::isfinite(to) || to < 0 || to > 1e7) { done(400, "Invalid position", nullptr); return true; }
+    browser->GetHost()->MediaSessionSeekTo(std::min(to, polled->second.duration));
+    UpdateMedia(); Publish(); done(0, "", Snapshot()); return true;
+  }
   // A player known only from the Media Session: the page's own play/pause handlers.
   if (const auto polled = media_.find(id); polled != media_.end() && polled->second.session_only &&
       (action == "toggle" || action == "dismiss")) {

@@ -19,6 +19,24 @@ inline std::string FaviconHost(std::string_view host) {
   return out;
 }
 
+// A dotted-decimal IPv4 address ("10.10.10.10"), as CEF canonicalizes one.
+inline bool IsIpv4Literal(std::string_view host) {
+  int parts = 0;
+  while (!host.empty()) {
+    const auto dot = host.find('.');
+    const auto part = host.substr(0, dot);
+    unsigned value = 0;
+    const auto end = part.data() + part.size();
+    const auto parsed = std::from_chars(part.data(), end, value);
+    if (part.empty() || part.size() > 3 || parsed.ec != std::errc{} || parsed.ptr != end || value > 255) return false;
+    ++parts;
+    if (dot == std::string_view::npos) break;
+    host.remove_prefix(dot + 1);
+    if (host.empty()) return false;
+  }
+  return parts == 4;
+}
+
 inline bool IsGoogleEditor(std::string_view app) {
   return app == "document" || app == "spreadsheets" || app == "forms" || app == "presentation" || app == "drawings";
 }
@@ -43,7 +61,14 @@ inline std::string FaviconKey(std::string_view host, std::string_view scheme, st
     const auto app = path.substr(0, path.find('/'));
     if (IsGoogleEditor(app)) return "google:" + std::string(app);
   }
-  if (!IsDevelopmentHost(canonical)) return canonical;
+  // A site's icon belongs to its host, except where one host commonly serves several apps:
+  // a non-default port (intranet services on 10.10.10.10:8080, :9000, ...) or an IP address.
+  // Those, like development servers, get one icon per origin (implementation-plan.md, "Favicons by origin").
+  if (!IsDevelopmentHost(canonical)) {
+    const unsigned standard = scheme == "https" ? 443 : 80;
+    if ((scheme != "http" && scheme != "https") || (number == standard && !IsIpv4Literal(canonical))) return canonical;
+    return "origin:" + std::string(scheme) + ":" + canonical + ":" + std::to_string(number);
+  }
   if (scheme != "http" && scheme != "https") return {};
   // A development server at one origin must never seed other local apps.
   return "loopback:" + std::string(scheme) + ":" + (canonical == "[::1]" ? "ipv6" : canonical) + ":" + std::to_string(number);

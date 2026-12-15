@@ -25,6 +25,10 @@ class DownloadManager : public std::enable_shared_from_this<DownloadManager> {
                         CefRefPtr<CefBeforeDownloadCallback> callback);
   // True on the first successful completion of a download accepted here.
   bool OnUpdated(CefRefPtr<CefDownloadItem> item, CefRefPtr<CefDownloadItemCallback> callback);
+  // The page or popup that started downloads is gone. CEF stops reporting its downloads and
+  // cancels them at their next update, so unfinished ones are shown as interrupted, not
+  // "in progress" forever.
+  void BrowserClosed(int browser_id);
   // This session's downloads, newest first, at most 30, for the workspace
   // snapshot (the popover). Earlier sessions live on the downloads page only.
   CefRefPtr<CefListValue> List() const;
