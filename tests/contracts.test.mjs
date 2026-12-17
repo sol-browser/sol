@@ -389,3 +389,11 @@ test('native unread counts are bounded non-negative integers', () => {
     for (const bad of [-1, 1.5, '2', 1000000]) assert.throws(() => parseSnapshot(JSON.stringify({ ...fixture(), [field]: bad })), `${field} ${bad}`);
   }
 });
+
+test('a backdrop tint comes only with a backdrop, 20-90 in steps of 5', () => {
+  const state = { ...fixture(), backdrop: 'acrylic', backdropTint: 35 };
+  assert.equal(parseSnapshot(JSON.stringify(state)).backdropTint, 35);
+  for (const bad of [{ ...state, backdrop: undefined }, { ...state, backdropTint: 15 }, { ...state, backdropTint: 95 },
+    { ...state, backdropTint: 42 }, { ...state, backdropTint: '60' }])
+    assert.throws(() => parseSnapshot(JSON.stringify(bad)), /backdrop tint/);
+});

@@ -12,7 +12,9 @@ tab. The probe then turns the setting off; the next link (/external-tab) must op
 
 Ctrl+Alt+N (--probe-little-window=launcher): the command bar opens on its own while its Little Sol
 stays hidden; submitting /typed shows that window with the page. A second bar closed without
-input must leave no window behind. (The real hotkey and tray are not pressed.)
+input must leave no window behind. Before submitting, the probe types text into the bar: the RichEdit's
+text must have the width of the placeholder font for the same text, and the placeholder must be gone.
+(The real hotkey and tray are not pressed.)
 
 Ctrl+Alt+click (--probe-little-window=click): the page is one big link; the probe clicks it with Ctrl
 and Alt held, sent through CEF (the real keyboard is untouched). Blink makes this its "open in split
@@ -164,11 +166,16 @@ def launcher():
     events = {r['event']: r.get('details') or {} for r in rows if r['event'].startswith('little_')}
     bar, page = events.get('little_launcher_bar'), events.get('little_launcher_page', {})
     cancelled = events.get('little_launcher_cancelled', {})
+    # Typed text at the placeholder's size on this display, placeholder gone (command_edit_scale.h).
+    scale = events.get('little_launcher_text_scale', {})
+    typed_width, hint_width = scale.get('edit_width', 0), scale.get('placeholder_width', 0)
     return report('Ctrl+Alt+N', {
         'created': events.get('little_launcher_created', {}).get('created') is True,
         'bar_alone': bar is not None and bar.get('little_visible') is False,
         'page_shows_window': page.get('visible') is True and page.get('pages') == 1 and page.get('still_launcher') is False,
         'typed_once': requests.count('/typed') == 1,
+        'text_matches_placeholder': typed_width > 0 and abs(typed_width - hint_width) <= max(3, hint_width // 25),
+        'placeholder_cleared': scale.get('placeholder_cleared') is True,
         'bar_replaced': events.get('little_launcher_bar_replaced', {}).get('detached') is False,
         'second_bar': 'little_launcher_bar_again' in events,
         'cancel_leaves_nothing': cancelled.get('launcher_gone') is True and cancelled.get('little_windows') == 1,

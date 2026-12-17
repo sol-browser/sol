@@ -33,6 +33,31 @@ int main() {
   check(!cache.PngForPath("/favicon/example.com/v2"), "an unreferenced version never serves the latest bytes");
   cache.ForgetPage(2);
   check(!cache.PageUrl(2) && cache.Url("example.com") == fallback, "closing a tab releases its selection but keeps the fallback");
+  {
+    // A site that changes its icon (X's notification dot): the icon its page showed last
+    // becomes the site icon when the page closes, so an unloaded tab does not go back.
+    red::FaviconCache x;
+    x.Seed("x.com", "dot-icon");
+    const auto old_icon = x.Url("x.com");
+    x.StartDocument(20, "x.com");
+    check(x.PageUrl(20) == old_icon, "a new page starts with the saved site icon");
+    check(!x.ForgetPage(20) && x.Url("x.com") == old_icon, "a page that loaded no icon of its own changes nothing");
+    x.StartDocument(21, "x.com");
+    x.Complete(21, *x.Begin(21, "x.ico"), "x.com", "plain-icon");
+    check(x.Url("x.com") == old_icon, "while the page is open, saved entries keep the site icon");
+    const auto promoted = x.ForgetPage(21, "entry-x", "https://x.com/home");
+    check(promoted && promoted->key == "x.com" && promoted->png == "plain-icon", "closing the page returns its icon to save");
+    check(x.Url("x.com") && x.Url("x.com") != old_icon && x.PngForPath(x.Url("x.com")->substr(std::string("sol://ui").size())) == std::optional<std::string>("plain-icon"),
+          "the closed page's last icon is the site icon now");
+    x.StartDocument(22, "x.com");
+    x.Complete(22, *x.Begin(22, "x.ico"), "x.com", "plain-icon");
+    check(!x.ForgetPage(22), "the same icon again needs no save");
+    x.StartDocument(23, "x.com");
+    x.Complete(23, *x.Begin(23, "x.ico"), "x.com", "dot-icon");
+    x.StartDocument(23, "example.org");
+    check(!x.ForgetPage(23) && x.PngForPath(x.Url("x.com")->substr(std::string("sol://ui").size())) == std::optional<std::string>("plain-icon"),
+          "an icon from the page's previous document is not promoted");
+  }
   red::FaviconRequest request;
   auto first=request.Begin("https://example.com/icon.svg");
   check(first.has_value(),"first candidate starts a request");

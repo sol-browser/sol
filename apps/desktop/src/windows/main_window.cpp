@@ -207,7 +207,7 @@ class WindowDelegate final : public CefWindowDelegate {
         const auto mode = CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-sidebar-peek").ToString();
         if (mode.empty() || mode == "child" || mode == "owned") sidebar_probe_timeout = 73000;
       }
-      if (state_->probe && !state_->input_probe && state_->lifecycle_mode != "hold" && state_->spotify_probe_slot.empty()) CefPostDelayedTask(TID_UI, base::BindOnce(&WindowDelegate::FinishProbe, CefRefPtr<WindowDelegate>(this)), state_->sidebar_perf_probe ? 150000 : state_->video_frames_probe ? 60000 : state_->pip_probe && state_->initial_url.find("://music.youtube.com/") != std::string::npos ? 120000 : state_->sidebar_peek_probe ? sidebar_probe_timeout : proxy_auth_probe ? 37000 : state_->split_probe ? 105000 : state_->downloads_probe ? 60000 : state_->google_integrations_probe || state_->live_folders_probe || state_->organization_probe || state_->browsing_probe || state_->lifecycle_probe || state_->downloads_probe || state_->fullscreen_probe || state_->site_probe || !state_->history_probe.empty() || state_->tab_actions_probe || state_->audible_probe || state_->web_audio_probe || state_->downloads_page_probe || state_->extension_popup_probe || !state_->protocols_probe.empty() || state_->close_motion_probe || state_->sidebar_perf_probe || state_->pip_probe || state_->split_probe || state_->capture_mute_probe || state_->theme_probe || state_->spaces_probe || !state_->ua_brand_probe.empty() || state_->boost_probe || state_->menu_probe || state_->private_probe || state_->little_probe || state_->pin_probe || !state_->import_probe.empty() || state_->link_headers_tabmenu || state_->link_headers_inspect || state_->link_headers_transfer || state_->link_headers_cycles || state_->passwords_probe || state_->link_headers_discard ? 30000 : 15000);
+      if (state_->probe && !state_->input_probe && state_->lifecycle_mode != "hold" && state_->spotify_probe_slot.empty()) CefPostDelayedTask(TID_UI, base::BindOnce(&WindowDelegate::FinishProbe, CefRefPtr<WindowDelegate>(this)), state_->reader_probe ? (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-reader") == "toggle" ? 50000 : 240000) : state_->sidebar_perf_probe ? 150000 : state_->video_frames_probe || state_->tab_volume_probe ? 60000 : state_->pip_probe && state_->initial_url.find("://music.youtube.com/") != std::string::npos ? 120000 : state_->sidebar_peek_probe ? sidebar_probe_timeout : proxy_auth_probe ? 37000 : state_->split_probe ? 105000 : state_->downloads_probe ? 60000 : state_->google_integrations_probe || state_->live_folders_probe || state_->organization_probe || state_->browsing_probe || state_->lifecycle_probe || state_->downloads_probe || state_->fullscreen_probe || state_->site_probe || !state_->history_probe.empty() || state_->tab_actions_probe || state_->audible_probe || state_->web_audio_probe || state_->downloads_page_probe || state_->extension_popup_probe || !state_->protocols_probe.empty() || state_->close_motion_probe || state_->sidebar_perf_probe || state_->pip_probe || state_->split_probe || state_->capture_mute_probe || state_->theme_probe || state_->spaces_probe || !state_->ua_brand_probe.empty() || state_->boost_probe || state_->menu_probe || state_->private_probe || state_->little_probe || state_->pin_probe || !state_->import_probe.empty() || state_->link_headers_tabmenu || state_->link_headers_inspect || state_->link_headers_transfer || state_->link_headers_cycles || state_->passwords_probe || state_->link_headers_discard ? 30000 : 15000);
       if (state_->input_probe) red::ObserveNativeInput(state_);
       if (!state_->import_probe.empty()) CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) {
         if (auto s = weak.lock()) red::RunImportProbe(s);
@@ -252,6 +252,7 @@ class WindowDelegate final : public CefWindowDelegate {
   }
   void FinishProbe() {
     if (!state_->window) return;
+    state_->tab_volume_page = nullptr;  // No browser reference may outlive CefShutdown.
     // Interactive palette probes may wait for the external test driver to focus
     // their isolated window. Keep the normal foreground checks intact.
     if(state_->palette_probe&&!state_->palette_checks&&state_->theme_phase<5){
@@ -301,6 +302,7 @@ class WindowDelegate final : public CefWindowDelegate {
         (!state_->audible_probe || state_->audible_checks) &&
         (!state_->video_frames_probe || state_->video_frames_done) &&
         (!state_->web_audio_probe || state_->web_audio_checks) &&
+        (!state_->tab_volume_probe || state_->tab_volume_done) &&
         (!state_->downloads_page_probe || state_->downloads_page_checks) &&
         (!state_->extension_popup_probe || state_->extension_popup_done) &&
         (state_->protocols_probe.empty() || state_->protocols_done) &&
@@ -316,7 +318,7 @@ class WindowDelegate final : public CefWindowDelegate {
         (!state_->palette_probe || state_->palette_checks) &&
         (!state_->spaces_probe || state_->spaces_done) &&
         (state_->ua_brand_probe.empty() || state_->ua_brand_done) &&
-        (!state_->boost_probe || state_->boost_done) && (!state_->menu_probe || state_->menu_done) &&
+        (!state_->boost_probe || state_->boost_done) && (!state_->reader_probe || state_->reader_done) && (!state_->menu_probe || state_->menu_done) &&
         (!state_->private_probe || state_->private_done) && (!state_->little_probe || state_->little_done) &&
         (!state_->pin_probe || state_->pin_done) &&
         (!state_->link_headers_probe || state_->link_headers_done) &&

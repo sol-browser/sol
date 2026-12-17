@@ -24,6 +24,7 @@
 #include "site/site_data.h"
 #include "windows/embedded_content.h"
 #include "site/site_settings.h"
+#include "site/site_volume.h"
 #include "windows/boost_window.h"
 #include "windows/page_capture.h"
 #include "windows/ui_context_menu.h"
@@ -46,6 +47,7 @@
 #include "windows/sidebar_peek.h"
 #include "windows/window_close.h"
 #include "windows/workspace_layout.h"
+#include "reader/reader_mode.h"
 #include "windows/integration_card_bounds.h"
 #include "workspace/controller.h"
 
@@ -1070,6 +1072,8 @@ std::string PanelPopup::Response(CefRefPtr<CefDictionaryValue> theme) const {
     if (s && s->session && s->session->protected_media_installer) offer->SetDictionary("status", s->session->protected_media_installer->Status());
     d->SetDictionary("protectedMedia", offer);
   }
+  if (s && kind_ == "reader")
+    d->SetDictionary("readerSettings", ReaderSettingsDictionary(s->session && s->session->preferences ? s->session->preferences->Get().reader : ReaderSettings{}));
   if (s && kind_ == "site") {
     d->SetDictionary("site", SiteInfo(s));
     if (site_blocker_) d->SetDictionary("blocker", site_blocker_->Copy(false));
@@ -1578,6 +1582,19 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
     });
     return true;
   }
+  if (kind_ == "reader" && method == "reader.settings" && d->GetSize() == 2 && d->GetType("settings") == VTYPE_DICTIONARY) {
+    // Reader settings, from the gear on a reader page (reader/reader_mode.cpp): shown on the open
+    // reader page at once, then saved for every reader page.
+    const auto settings = ReaderSettingsFrom(d->GetDictionary("settings"));
+    if (!settings) { cb->Failure(400, "Invalid reader settings"); return true; }
+    if (!s->content || !IsReaderUrl(s->content->GetMainFrame()->GetURL().ToString())) { cb->Failure(409, "The page is not in reader mode"); return true; }
+    ChangeReaderSettings(s, *settings, [weak = weak_from_this(), cb](const std::string& failure) {
+      const auto self = weak.lock(); if (!self) return;
+      if (!failure.empty()) { cb->Failure(500, failure); return; }
+      cb->Success(self->Response()); self->Publish();
+    });
+    return true;
+  }
   if (kind_ == "site" && method == "site.blocker") {
     // The built-in ad blocker on or off for the visible page's site, then a reload, as uBO's own popup does.
     if (d->GetSize() != 2 || d->GetType("enabled") != VTYPE_BOOL || !s->content || !site_blocker_ || !site_blocker_->GetBool("available")) {
@@ -1620,6 +1637,27 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
       });
       return true;
     }
+    else if (method == "site.volume" && d->GetSize() == 4 && d->GetType("origin") == VTYPE_STRING && d->GetType("value") == VTYPE_INT &&
+             d->GetType("save") == VTYPE_BOOL) {
+      // The site's tab volume (site/site_volume.h): heard at once on its pages in this window
+      // while the slider moves; saved for the site (every window, later visits) when it is let go.
+      const auto origin = d->GetString("origin").ToString();
+      const int percent = d->GetInt("value");
+      if (!SiteVolumeAvailable() || percent < kSiteVolumeMin || percent > kSiteVolumeMax) { cb->Failure(400, "Invalid volume"); return true; }
+      if (origin.empty() || origin != SiteOrigin(s->content) || !s->session || !s->session->preferences) { cb->Failure(409, "The page changed; reopen site controls"); return true; }
+      ApplyVolumeToOrigin(s, origin, percent);
+      if (!d->GetBool("save")) { cb->Success(Response()); return true; }
+      auto next = s->session->preferences->Get();
+      if (percent == kSiteVolumeDefault) next.volume_sites.erase(origin);
+      else if (next.volume_sites.size() >= kSiteVolumeSitesMax && !next.volume_sites.contains(origin)) { cb->Failure(409, "Too many sites with their own volume"); return true; }
+      else next.volume_sites[origin] = percent;
+      s->session->preferences->Save(next, [weak = weak_from_this(), cb](const std::string& failure) {
+        const auto self = weak.lock(); if (!self) return;
+        if (!failure.empty()) { cb->Failure(500, failure); return; }
+        cb->Success(self->Response()); self->Publish();
+      });
+      return true;
+    }
     else if (method == "site.developer" && d->GetSize() == 3 && d->GetType("origin") == VTYPE_STRING && d->GetType("value") == VTYPE_BOOL) {
       // Developer mode for this site (windows/developer_mode.h); applies to every window.
       const auto origin = d->GetString("origin").ToString();
@@ -1648,6 +1686,12 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
       CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) {
         if (const auto state = weak.lock()) StartCapturePicker(state);
       }, std::weak_ptr<State>(s)), 160);
+      return true;
+    }
+    else if (method == "site.reader" && d->GetSize() == 1 && s->content) {
+      // Enter or leave reader mode once this popup is gone (reader/reader_mode.cpp).
+      cb->Success(Response()); Hide(false);
+      ToggleReaderMode(s);
       return true;
     }
     else if (method == "site.share" && d->GetSize() == 1) {

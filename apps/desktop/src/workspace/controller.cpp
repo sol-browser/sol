@@ -64,6 +64,7 @@
 #include "integrations/whatsapp_unread.h"
 #include "history/favicon_cache.h"
 #include "history/favicon_url.h"
+#include "reader/reader_mode.h"
 #include "history/history_service.h"
 
 namespace red {
@@ -450,7 +451,10 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
   }
   if (const auto update = ReadyUpdate(); !update.empty() && update.size() <= 40) result->SetString("updateReady", update);
   if (state && state->private_window) result->SetBool("privateWindow", true);
-  if (state && state->translucent && state->backdrop != "none") result->SetString("backdrop", state->backdrop);
+  if (state && state->translucent && state->backdrop != "none") {
+    result->SetString("backdrop", state->backdrop);
+    if (session_ && session_->preferences) result->SetInt("backdropTint", BackdropTint(session_->preferences->Get(), state->backdrop));
+  }
   // Pinned extensions for the top bar (none in a private window: no extensions run there).
   const auto active_profile = ProfileForNode("");
   const auto pins = active_profile ? active_profile->pins : session_ ? session_->pinned_extensions : nullptr;
@@ -550,8 +554,14 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
   result->SetBool("activeCrashed", crashed);
   result->SetBool("isLoading", protected_page ? !player || player->loading :
       content && !crashed && (content->IsLoading() || !loaded_.contains(content->GetIdentifier())));
-  result->SetString("url", protected_page ? (player ? player->url : mount->second) :
-      crashed ? last_urls_.at(content->GetIdentifier()) : content ? content->GetMainFrame()->GetURL().ToString() : HasLinkPeek() ? link_peek_url_ : "");
+  std::string address = protected_page ? (player ? player->url : mount->second) :
+      crashed ? last_urls_.at(content->GetIdentifier()) : content ? content->GetMainFrame()->GetURL().ToString() : HasLinkPeek() ? link_peek_url_ : "";
+  // A reader page shows its article's address (reader/reader_mode.h).
+  if (content && !protected_page && !crashed && IsReaderUrl(address)) {
+    if (const auto source = ReaderSourceUrl(content)) address = *source;
+    result->SetBool("reader", true);
+  }
+  result->SetString("url", address);
   if (protected_page) result->SetBool("protectedMedia", true);
   // The active page's zoom when it is not 100% (the address bar's badge).
   if (content && !crashed && !protected_page) {
@@ -629,7 +639,7 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
       std::optional<std::string> icon;
       if (live != sessions_.end() && !failed) {
         icon = favicons->PageUrl(live->second->GetIdentifier());
-        if (!icon && (protected_tab || current.empty() || current == "about:blank")) icon = favicons->Url(FaviconKeyForCefUrl(node.url));
+        if (!icon && (protected_tab || current.empty() || current == "about:blank" || IsReaderUrl(current))) icon = favicons->Url(FaviconKeyForCefUrl(node.url));
       } else {
         icon = favicons->EntryUrl(node.id, node.url);
         if (!icon) icon = favicons->Url(FaviconKeyForCefUrl(node.url));
@@ -1701,7 +1711,10 @@ void WorkspaceController::OnClosed(int browser_id, const std::string& cef_url) {
       if (node != tree_.nodes.end() && SamePageUrl(cef_url, node->url)) { entry = node->id; address = node->url; }
       else if (icons) icons->ForgetEntry(bound->second);
     }
-    if (icons) icons->ForgetPage(browser_id, entry, address);
+    if (icons)
+      if (const auto promoted = icons->ForgetPage(browser_id, entry, address); promoted && !state->private_window)
+        if (const auto history = profile == state->browser_profiles.end() ? state->history : profile->second->history)
+          history->SaveFavicon(promoted->key, promoted->png);
   }
   // Every map keyed by this browser forgets it (media artwork stayed forever).
   loaded_.erase(browser_id); last_urls_.erase(browser_id); media_sessions_.erase(browser_id);
@@ -1837,7 +1850,8 @@ void WorkspaceController::FinishClose(const std::string& id, bool archive, Reply
 void WorkspaceController::OnPageChanged(CefRefPtr<CefBrowser> browser) {
   if (IsProtectedMediaBrowser(browser->GetIdentifier())) return;
   const auto url = browser->GetMainFrame()->GetURL().ToString();
-  if (!crashed_.contains(browser->GetIdentifier()) && PageUrlAllowed(url)) last_urls_[browser->GetIdentifier()] = url;
+  // A reader page is never a tab's address: its article's page is (reader/reader_mode.h).
+  if (!crashed_.contains(browser->GetIdentifier()) && PageUrlAllowed(url) && !IsReaderUrl(url)) last_urls_[browser->GetIdentifier()] = url;
   if (IsLinkPeekBrowser(browser->GetIdentifier())) { link_peek_url_=url; Publish(); return; }
   Publish();
   if (integration_previews_ && browser_nodes_.contains(browser->GetIdentifier()))
@@ -1847,7 +1861,7 @@ void WorkspaceController::OnPageChanged(CefRefPtr<CefBrowser> browser) {
   if (binding == browser_nodes_.end()) return;
   const auto id = binding->second;
   const auto node = std::find_if(tree_.nodes.begin(), tree_.nodes.end(), [&](const auto& n) { return n.id == id; });
-  if (node == tree_.nodes.end() || node->pinned || node->archived || node->url == url || !PageUrlAllowed(url) || saving_urls_.contains(id)) return;
+  if (node == tree_.nodes.end() || node->pinned || node->archived || node->url == url || !PageUrlAllowed(url) || IsReaderUrl(url) || saving_urls_.contains(id)) return;
   saving_urls_[id] = url;
   TreeCommand command{TreeAction::SetUrl}; command.id = id; command.url = url;
   Dispatch(command, [weak = weak_from_this(), id](int code, const std::string&, CefRefPtr<CefDictionaryValue>) {

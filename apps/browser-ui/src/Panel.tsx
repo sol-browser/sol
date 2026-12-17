@@ -20,6 +20,8 @@ import { focusOnMount } from './focus-on-mount';
 import { ProtectedMediaOffer, parseProtectedMediaOffer, type ProtectedMediaOfferPayload } from './ProtectedMediaOffer';
 import { FolderIconPicker, type FolderIconOpening } from './FolderIconPicker';
 import { validFolderIcon } from '../../../packages/browser-contracts/src';
+import { ReaderSettingsPanel } from './ReaderSettings';
+import { parseReaderSettings, type ReaderSettings } from './site-model';
 
 // The Archive/Downloads popover document (sol://ui/panel.html), hosted by its
 // own owned window. It only speaks the panel IPC; native code validates all.
@@ -27,12 +29,12 @@ type PinnedPage = { title: string; url: string };
 type ProfileMove = { title: string; spaceName: string };
 type SpaceDelete = { name: string; position: number; tabs: number };
 type FolderDelete = { title: string; tabs: number; folders: number };
-type Payload = { request: number; kind: 'archive' | 'downloads' | 'site' | 'history' | 'theme' | 'space' | 'newSpace' | 'spaceTheme' | 'integration' | 'editPinned' | 'moveToProfile' | 'deleteSpace' | 'installExtension' | 'protectedMedia' | 'translation' | 'selectionTranslation' | 'folderIcon' | 'deleteFolder'; open: boolean; folderIcon?: FolderIconOpening; folderDelete?: FolderDelete; extensionInstall?: ExtensionInstall; protectedMedia?: ProtectedMediaOfferPayload; blocker?: SiteBlocker; extensionsAvailable?: boolean; snapshot: Snapshot; archive?: TreeNode[]; site?: SiteInfo; extensions?: SiteExtension[]; siteDetails?: number; integration?: Card; pinnedPage?: PinnedPage; profileMove?: ProfileMove; spaceDelete?: SpaceDelete; translationLanguages?: string[]; selectionTranslation?: SelectionTranslation };
+type Payload = { request: number; kind: 'archive' | 'downloads' | 'site' | 'history' | 'theme' | 'space' | 'newSpace' | 'spaceTheme' | 'integration' | 'editPinned' | 'moveToProfile' | 'deleteSpace' | 'installExtension' | 'protectedMedia' | 'translation' | 'selectionTranslation' | 'folderIcon' | 'deleteFolder' | 'reader'; open: boolean; readerSettings?: ReaderSettings; folderIcon?: FolderIconOpening; folderDelete?: FolderDelete; extensionInstall?: ExtensionInstall; protectedMedia?: ProtectedMediaOfferPayload; blocker?: SiteBlocker; extensionsAvailable?: boolean; snapshot: Snapshot; archive?: TreeNode[]; site?: SiteInfo; extensions?: SiteExtension[]; siteDetails?: number; integration?: Card; pinnedPage?: PinnedPage; profileMove?: ProfileMove; spaceDelete?: SpaceDelete; translationLanguages?: string[]; selectionTranslation?: SelectionTranslation };
 function parsePayload(raw: string, previous?:Payload): Payload {
   const value: unknown = JSON.parse(raw);
   if (typeof value !== 'object' || value === null) throw new Error('Invalid panel payload');
   const v = value as Record<string, unknown>;
-  if (!Number.isSafeInteger(v.request) || (v.kind !== 'archive' && v.kind !== 'downloads' && v.kind !== 'site' && v.kind !== 'history' && v.kind !== 'theme' && v.kind !== 'space' && v.kind !== 'newSpace' && v.kind !== 'spaceTheme' && v.kind !== 'integration' && v.kind !== 'editPinned' && v.kind !== 'moveToProfile' && v.kind !== 'deleteSpace' && v.kind !== 'installExtension' && v.kind !== 'protectedMedia' && v.kind !== 'translation' && v.kind !== 'selectionTranslation' && v.kind !== 'folderIcon' && v.kind !== 'deleteFolder') || typeof v.open !== 'boolean')
+  if (!Number.isSafeInteger(v.request) || (v.kind !== 'archive' && v.kind !== 'downloads' && v.kind !== 'site' && v.kind !== 'history' && v.kind !== 'theme' && v.kind !== 'space' && v.kind !== 'newSpace' && v.kind !== 'spaceTheme' && v.kind !== 'integration' && v.kind !== 'editPinned' && v.kind !== 'moveToProfile' && v.kind !== 'deleteSpace' && v.kind !== 'installExtension' && v.kind !== 'protectedMedia' && v.kind !== 'translation' && v.kind !== 'selectionTranslation' && v.kind !== 'folderIcon' && v.kind !== 'deleteFolder' && v.kind !== 'reader') || typeof v.open !== 'boolean')
     throw new Error('Invalid panel payload');
   const snapshot = parseSnapshotUpdate(JSON.stringify(v.snapshot),previous?.snapshot);
   const pinned = v.pinnedPage as Partial<PinnedPage> | null | undefined;
@@ -64,6 +66,7 @@ function parsePayload(raw: string, previous?:Payload): Payload {
     pinnedPage: typeof pinned?.title === 'string' && typeof pinned.url === 'string' ? { title: pinned.title, url: pinned.url } : undefined,
     integration: v.kind === 'integration' ? v.open ? parseIntegrationCard(v.integration, snapshot.integrations) : previous?.integration : undefined,
     site: v.kind === 'site' ? parseSiteInfo(v.site) : undefined,
+    readerSettings: v.kind === 'reader' && v.readerSettings !== undefined ? parseReaderSettings(v.readerSettings) : undefined,
     extensions: v.kind === 'site' ? parseExtensions(v.extensions) : undefined,
     blocker: v.kind === 'site' ? parseSiteBlocker(v.blocker) : undefined,
     extensionsAvailable: v.kind === 'site' ? v.extensionsAvailable !== false : undefined,
@@ -359,6 +362,7 @@ export function Panel() {
     payload?.kind === 'selectionTranslation' && payload.selectionTranslation ? <SelectionTranslationPanel key={payload.request}
       result={payload.selectionTranslation} command={call} /> :
     payload?.kind === 'history' ? <HistoryPanel key={payload.request} query={query} onReady={() => setHistoryReady(payload.request)} /> :
+    payload?.kind === 'reader' && payload.readerSettings ? <ReaderSettingsPanel key={payload.request} settings={payload.readerSettings} command={run} /> :
     payload?.kind === 'site' && payload.site ? <SitePanel key={payload.request} site={payload.site} changed={changed}
       extensions={payload.extensions ?? []} details={payload.siteDetails ?? 0} command={run}
       blocker={payload.blocker} setBlocker={enabled => run({ method: 'site.blocker', enabled })}
@@ -374,6 +378,11 @@ export function Panel() {
         const saved = call({ method: 'site.developer', origin: payload.site!.origin, value });
         saved.catch(e => setError(e instanceof Error ? e.message : String(e)));
         return saved;
+      }}
+      volume={(value, save) => {
+        const done = call({ method: 'site.volume', origin: payload.site!.origin, value, save });
+        if (save) done.catch(e => setError(e instanceof Error ? e.message : String(e)));
+        return done;
       }}
       reload={() => run({ method: 'site.reload' })} /> :
     payload?.kind === 'archive' ? <section className="popover archive-popover" aria-label={t('sidebar.archive.title')}>

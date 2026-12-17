@@ -16,6 +16,9 @@ export function PreferencesSettings({ section, preferences: prefs, keyboard, dis
   useEffect(() => setHomepage(prefs?.homepage ?? ''), [prefs?.homepage]);
   useEffect(() => setRecording(undefined), [section]);
   const set = (key: 'searchEngine' | 'startup' | 'homepage', value: string) => void save({ method: 'settings.set', key, value });
+  // Sites with their own volume (site/site_volume.h), loudest first.
+  const volumeSites = Object.entries(prefs?.volumeSites ?? {}).filter(([, percent]) => Number.isInteger(percent) && percent >= 0 && percent <= 200)
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
   function capture(event: KeyboardEvent<HTMLButtonElement>, action: string) {
     if (recording !== action) return;
     event.preventDefault(); event.stopPropagation();
@@ -66,7 +69,17 @@ export function PreferencesSettings({ section, preferences: prefs, keyboard, dis
         checked={prefs?.pipButton ?? true} disabled={disabled}
         onChange={() => void save({ method: 'settings.set', key: 'pipButton', value: !(prefs?.pipButton ?? true) })} />
     </div>
-  </section></>;
+  </section>{volumeSites.length > 0 && <section className="settings-card" aria-labelledby="site-volume-heading">
+    <h2 id="site-volume-heading">{t('settings.preference.volumeHeading')}</h2>
+    <p>{t('settings.preference.volumeDetail')}</p>
+    {volumeSites.map(([origin, percent]) => <div className="settings-option-row" key={origin}>
+      <span style={{ overflowWrap: 'anywhere' }}>{origin.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
+      <span className="settings-row-end"><span className="settings-volume-value">{percent}%</span>
+        <button type="button" className="settings-text" disabled={disabled}
+          aria-label={t('settings.preference.volumeResetSite', { site: origin })}
+          onClick={() => void save({ method: 'settings.resetSiteVolume', origin })}>{t('settings.preference.volumeReset')}</button></span>
+    </div>)}
+  </section>}</>;
   if (section === 'search') return <><section className="settings-card">
     <span className="settings-category">{t('settings.preference.searchCategory')}</span><h2>{t('settings.preference.searchTitle')}</h2>
     <p>{t('settings.preference.searchDetail')}</p>

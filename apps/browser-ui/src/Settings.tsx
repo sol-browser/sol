@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMessages } from './i18n';
 import { useIntl } from 'react-intl';
-import { integrationEnabled, integrationSettingsCatalog, unlistedIntegrations, parseSettingsSnapshot, type Backdrop, type Clock, type InterfaceLanguage, type SettingsCommand, type SettingsSnapshot } from '../../../packages/browser-contracts/src';
+import { BACKDROP_TINT, integrationEnabled, integrationSettingsCatalog, unlistedIntegrations, parseSettingsSnapshot, type Backdrop, type Clock, type InterfaceLanguage, type SettingsCommand, type SettingsSnapshot } from '../../../packages/browser-contracts/src';
 import { Settings2, Palette, ArrowUpRight, Check, Puzzle, Info, Search, Keyboard, Archive, UserRound, Languages, ShieldCheck, MonitorPlay, FlaskConical } from 'lucide-react';
 import { BlockerSettings } from './BlockerSettings';
 import { PreferencesSettings } from './PreferencesSettings';
@@ -17,6 +17,37 @@ import { ProfilesSettings } from './ProfilesSettings';
 import { SiteSearchSettings } from './SiteSearchSettings';
 import { translationLanguageName } from './TranslationPanel';
 import './settings.css';
+
+/** Transparency over Mica/Acrylic: shown as the backdrop's share (100 - tint), saved as the tint.
+ *  Each move is sent; while one is in flight only the latest value waits. */
+function BackdropTintField({ material, saved, disabled, save }: { material: 'mica' | 'acrylic'; saved: number; disabled: boolean;
+    save: (material: 'mica' | 'acrylic', percent: number) => Promise<void> }) {
+  const t = useMessages();
+  const [tint, setTint] = useState(saved);
+  const pending = useRef<number | undefined>(undefined);
+  const flying = useRef(false);
+  useEffect(() => { if (!flying.current) setTint(saved); }, [saved]);
+  function change(next: number) {
+    setTint(next); pending.current = next;
+    if (flying.current) return;
+    flying.current = true;
+    void (async () => {
+      while (pending.current !== undefined) {
+        const value = pending.current; pending.current = undefined;
+        try { await save(material, value); } catch { /* the snapshot keeps the saved value */ }
+      }
+      flying.current = false;
+    })();
+  }
+  const transparency = 100 - tint;
+  const label = t('settings.appearance.transparencyValue', { value: String(transparency) });
+  return <label className="settings-field settings-range" htmlFor="window-backdrop-tint">
+    <span>{t('settings.appearance.transparency')}<output>{label}</output></span>
+    <input id="window-backdrop-tint" type="range" disabled={disabled}
+      min={100 - BACKDROP_TINT.max} max={100 - BACKDROP_TINT.min} step={BACKDROP_TINT.step} value={transparency}
+      aria-valuetext={label} onChange={event => change(100 - event.currentTarget.valueAsNumber)} />
+  </label>;
+}
 
 function query(command: object): Promise<SettingsSnapshot> {
   return new Promise((resolve, reject) => {
@@ -121,6 +152,11 @@ export function Settings() {
     } catch (error) { if (alive.current) setError(error instanceof Error ? error.message : String(error)); }
     finally { if (alive.current) setBusy(false); }
   }
+  // The tint slider saves while it moves: Settings' one-at-a-time action() would drop steps.
+  const saveBackdropTint = useCallback(async (material: 'mica' | 'acrylic', percent: number) => {
+    const next = await query({ method: 'settings.set', key: `${material}Tint`, value: percent } satisfies SettingsCommand);
+    if (alive.current) setData(next);
+  }, []);
   const defaults = data?.defaultBrowser;
   const integrations = data?.preferences.integrations;
   const googleDocs = integrationEnabled(integrations, 'googleDocs');
@@ -273,6 +309,10 @@ export function Settings() {
                 <option value="none">{t('settings.appearance.solid')}</option><option value="mica">{t('settings.appearance.mica')}</option>
                 <option value="acrylic">{t('settings.appearance.acrylic')}</option>
               </select></label>
+            {data && data.backdrop?.available && (data.preferences.backdrop === 'mica' || data.preferences.backdrop === 'acrylic') &&
+              <BackdropTintField key={data.preferences.backdrop} material={data.preferences.backdrop} disabled={disabled}
+                saved={data.preferences[`${data.preferences.backdrop}Tint`] ?? BACKDROP_TINT[data.preferences.backdrop]}
+                save={saveBackdropTint} />}
             <p className="settings-note">{!data?.backdrop?.available ? t('settings.appearance.requirement') :
               (data.preferences.backdrop ?? 'none') !== 'none' && !data.backdrop.active ? t('settings.appearance.restart') :
               t('settings.appearance.inactive')}</p>

@@ -17,6 +17,22 @@ One short line that sums up the release. Optional; the website shows it as the h
 New things first, smaller fixes under "### Fixes". Describe the result for the user, not the code.
 -->
 
+## 0.17.0 — 2026-12-17
+
+Reader mode, a volume for each site, and reworked extension popups.
+
+- **Reader mode:** read an article as clean text with the Reader button in
+  site controls.
+- **Volume for each site:** a Volume slider in site controls.
+- **Extension popups:** popups are reworked and now open at the size they
+  have in Chrome. Drag a popup's edges to resize it, and pin it to keep it
+  open while you work.
+
+### Fixes
+
+- Text in the command bar keeps its size after you change the display scale.
+- An unloaded tab keeps its site icon.
+
 ## 0.16.0 — 2026-12-15
 
 GitHub Live Folders, and Chromium 160 with its security fixes.

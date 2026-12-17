@@ -1,4 +1,5 @@
 #include "site/site_settings.h"
+#include "site/site_volume.h"
 #include "include/cef_parser.h"
 #include "include/cef_request_context.h"
 #include "workspace/controller.h"
@@ -7,6 +8,8 @@
 #include "site/boost_store.h"
 #include "windows/boosts.h"
 #include "windows/developer_mode.h"
+#include "app/preferences.h"
+#include "reader/reader_page.h"
 namespace red {
 namespace {
 struct Permission { const char* key; cef_content_setting_types_t type; bool can_ask; };
@@ -43,7 +46,9 @@ std::string SiteOrigin(CefRefPtr<CefBrowser> browser) {
 }
 CefRefPtr<CefDictionaryValue> SiteInfo(const std::shared_ptr<State>& state) {
   auto info = CefDictionaryValue::Create();
-  const auto origin = SiteOrigin(state->content);
+  // A reader page (reader/reader_mode.h) is Sol's own page: no site, permissions or Boost for it.
+  const bool reader = state->content && IsReaderUrl(state->content->GetMainFrame()->GetURL().ToString());
+  const auto origin = reader ? std::string() : SiteOrigin(state->content);
   info->SetString("origin", origin);
   auto media = CefDictionaryValue::Create();
   const auto access = state->content ? state->media_access.find(state->content->GetIdentifier()) : state->media_access.end();
@@ -60,7 +65,12 @@ CefRefPtr<CefDictionaryValue> SiteInfo(const std::shared_ptr<State>& state) {
     }
   }
   info->SetList("permissions", list);
+  // Reader mode: the button leaves it (reader/reader_mode.h).
+  if (reader) info->SetBool("reader", true);
   if (!origin.empty() && state->content) info->SetBool("autoPip", AutoPipEnabled(state, state->content));
+  // This site's tab volume (site/site_volume.h), when the engine can set it.
+  if (!origin.empty() && SiteVolumeAvailable() && state->session && state->session->preferences)
+    info->SetInt("volume", SiteVolumePercent(state->session->preferences->Get().volume_sites, origin));
   // Developer mode for this site (windows/developer_mode.h), while the setting is on.
   if (!origin.empty() && state->content && state->session && state->session->preferences &&
       state->session->preferences->Get().developer_mode && !state->private_window)

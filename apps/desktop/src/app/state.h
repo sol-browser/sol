@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -201,6 +202,9 @@ struct State {
   int web_audio_phase = 0;
   std::string web_audio_selector;  // Live mode: the spinner to press and drag.
   CefRefPtr<CefBrowser> web_audio_page;
+  bool tab_volume_probe = false, tab_volume_done = false;
+  int tab_volume_phase = 0;
+  CefRefPtr<CefBrowser> tab_volume_page;
   bool downloads_page_probe = false, downloads_page_checks = false;
   bool extension_popup_probe = false, extension_popup_done = false;
   std::string protocols_probe, protocols_start;  // Local PDF file URL; fixture start page.
@@ -258,6 +262,16 @@ struct State {
   std::string boost_origin;
   CefRefPtr<CefRegistration> boost_observer;
   std::map<std::string, std::string> boost_seen;  // frame -> report line.
+  // --probe-reader (experiments/reader_probe.cpp).
+  bool reader_probe = false, reader_done = false, reader_busy = false;
+  int reader_index = -1, reader_generation = 0;
+  std::vector<std::string> reader_urls;
+  std::string reader_script;
+  CefRefPtr<CefBrowser> reader_page;
+  CefRefPtr<CefRegistration> reader_observer;
+  std::map<int, int> reader_calls;  // DevTools message id -> step.
+  std::chrono::steady_clock::time_point reader_sent;
+  CefRefPtr<CefDictionaryValue> reader_last;
   std::string ua_brand_probe;  // Experiment brand name, "none" for the baseline.
   bool ua_brand_done = false;
   int ua_brand_phase = 0;

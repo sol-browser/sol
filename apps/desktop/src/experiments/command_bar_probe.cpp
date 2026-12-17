@@ -4,6 +4,7 @@
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "navigation/shortcuts.h"
+#include "windows/command_edit_scale.h"
 #include "workspace/controller.h"
 #include <cmath>
 
@@ -48,8 +49,47 @@ void CommandBar::ProbeCancel() {
 void CommandBar::ProbeLauncher(const std::shared_ptr<State>& prober, const std::string& url) {
   if (!prober->probe || !detached_ || !open_) return;
   if (url.empty()) { Hide(false); return; }
+  ProbeTextScale(prober);
   if (const auto destination = ResolveCommandInput(url); destination && !destination->search)
     Execute({CommandKind::Visit, "probe", {}, {}, destination->url});
+}
+// Typed text in the real bar has the size of its placeholder on this display, and typing clears
+// the placeholder (command_edit_scale.h): the RichEdit's width for the text against the
+// placeholder font's width for the same text.
+void CommandBar::ProbeTextScale(const std::shared_ptr<State>& prober) {
+  const bool placeholder_before = placeholder_shown_;
+  const std::string text = "\xD1\x84\xD0\xB0\xD1\x8B\xD1\x84\xD0\xB2\xD0\xB0 Search or Enter URL";  // "фаыфва ..."
+  // The launcher's own State is not the probe window, so ProbeType would refuse: edit directly.
+  SetEdit(text, TextLength(text), -1);
+  input_ = EditText();
+  QueryChanged(false);
+  const auto wide = CefString(text).ToWString();
+  const auto measured = static_cast<LPARAM>(wide.size() - 1);
+  POINTL first{}, last{};
+  SendMessageW(edit_, EM_POSFROMCHAR, reinterpret_cast<WPARAM>(&first), 0);
+  SendMessageW(edit_, EM_POSFROMCHAR, reinterpret_cast<WPARAM>(&last), measured);
+  SIZE placeholder{};
+  if (const HDC dc = GetDC(edit_)) {
+    if (const HFONT font = CreateCommandTextFont(dpi_)) {
+      const HGDIOBJ previous = SelectObject(dc, font);
+      GetTextExtentPoint32W(dc, wide.c_str(), static_cast<int>(measured), &placeholder);
+      SelectObject(dc, previous);
+      DeleteObject(font);
+    }
+    ReleaseDC(edit_, dc);
+  }
+  int numerator = 0, denominator = 0;
+  SendMessageW(edit_, EM_GETZOOM, reinterpret_cast<WPARAM>(&numerator), reinterpret_cast<LPARAM>(&denominator));
+  auto details = CefDictionaryValue::Create();
+  details->SetDouble("display_dpi", dpi_);
+  details->SetInt("edit_dpi", static_cast<int>(GetDpiForWindow(edit_)));
+  details->SetInt("zoom_numerator", numerator);
+  details->SetInt("zoom_denominator", denominator);
+  details->SetInt("edit_width", static_cast<int>(last.x - first.x));
+  details->SetInt("placeholder_width", static_cast<int>(placeholder.cx));
+  details->SetBool("placeholder_before", placeholder_before);
+  details->SetBool("placeholder_cleared", !placeholder_shown_);
+  prober->Record("little_launcher_text_scale", details);
 }
 void CommandBar::ProbeInput(const std::string& input, int attempts, bool actions_checked) {
   const auto state = state_.lock();

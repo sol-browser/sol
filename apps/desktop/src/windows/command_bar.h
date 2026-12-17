@@ -29,6 +29,7 @@ class CommandBar : public std::enable_shared_from_this<CommandBar> {
   void ProbeInput(const std::string& input, int attempts = 100, bool actions_checked = false);
   void ProbeCancel();
   void ProbeLauncher(const std::shared_ptr<State>& prober, const std::string& url);
+  void ProbeTextScale(const std::shared_ptr<State>& prober);
   void ProbeType(const std::string& text, bool insertion = false);
   void ProbeHistory(std::vector<CommandVisit> visits);
   bool ProbeKey(int key, bool shift = false, bool composing = false);
@@ -77,6 +78,7 @@ class CommandBar : public std::enable_shared_from_this<CommandBar> {
   std::string_view Locale() const;
   std::string Message(InterfaceMessage id) const;
   void PaintPlaceholder();
+  void ClearPlaceholder();
   void ContextMenu(POINT screen);
   void SetEditCloaked(bool cloaked);
   LRESULT Accessible(WPARAM w, LPARAM l);
@@ -98,6 +100,7 @@ class CommandBar : public std::enable_shared_from_this<CommandBar> {
   bool detached_ = false, launcher_keep_ = false, menu_open_ = false, cloaked_ = false;
   bool edit_writing_ = false, editing_insertion_ = false, composing_ = false, preview_ = false, actions_ = false;
   bool suppress_space_ = false;
+  bool placeholder_shown_ = false;  // Drawn over the edit since its last full repaint.
   // The person picked a row since the last edit; the last edit typed at the end (may complete inline).
   bool chosen_ = false, inline_allowed_ = false;
   bool owner_moving_ = false, gesture_pending_ = false, gesture_dragged_ = false;

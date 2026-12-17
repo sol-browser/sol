@@ -787,6 +787,12 @@
   "settings.appearance.restart": {
     "defaultMessage": "Restart Sol to turn it on."
   },
+  "settings.appearance.transparency": {
+    "defaultMessage": "Transparency"
+  },
+  "settings.appearance.transparencyValue": {
+    "defaultMessage": "{value}%"
+  },
   "settings.appearance.inactive": {
     "defaultMessage": "Windows shows a solid color while Sol is not the active window."
   },
@@ -1633,6 +1639,17 @@
   "native.menu.ManageExtensions": {
     "defaultMessage": "Manage Extensions"
   },
+  "native.menu.ExtensionKeepOpen": {
+    "defaultMessage": "Keep window open",
+    "description": "Extension popup context menu: the popup stays open when you click elsewhere and follows the visible tab."
+  },
+  "native.menu.ExtensionDefaultSize": {
+    "defaultMessage": "Default size",
+    "description": "Extension popup context menu: forget the size you gave the popup."
+  },
+  "native.window.ExtensionClose": { "defaultMessage": "Close" },
+  "native.window.ExtensionPin": { "defaultMessage": "Keep open" },
+  "native.window.ExtensionUnpin": { "defaultMessage": "Close when clicking elsewhere" },
   "native.menu.PinTopBar": {
     "defaultMessage": "Pin to Top Bar"
   },
@@ -2463,6 +2480,76 @@
   "site.capture": {
     "defaultMessage": "Capture area or element"
   },
+  "site.reader": {
+    "defaultMessage": "Reader mode",
+    "description": "Site controls: button that shows the page's article as plain text (docs/reader-mode.md)."
+  },
+  "site.reading": {
+    "defaultMessage": "Reading",
+    "description": "Site controls in reader mode: heading of the reader settings."
+  },
+  "site.readingTheme": {
+    "defaultMessage": "Page color"
+  },
+  "site.readingTheme.sol": {
+    "defaultMessage": "Sol theme",
+    "description": "Reader page colors that follow Sol's theme."
+  },
+  "site.readingTheme.light": {
+    "defaultMessage": "Light"
+  },
+  "site.readingTheme.sepia": {
+    "defaultMessage": "Sepia"
+  },
+  "site.readingTheme.dark": {
+    "defaultMessage": "Dark"
+  },
+  "site.readingFont": {
+    "defaultMessage": "Font"
+  },
+  "site.readingFont.serif": {
+    "defaultMessage": "Serif"
+  },
+  "site.readingFont.sans": {
+    "defaultMessage": "Sans"
+  },
+  "site.readingSize": {
+    "defaultMessage": "Text size"
+  },
+  "site.readingSmaller": {
+    "defaultMessage": "Smaller text"
+  },
+  "site.readingLarger": {
+    "defaultMessage": "Larger text"
+  },
+  "site.readingWidth": {
+    "defaultMessage": "Width"
+  },
+  "site.readingWidth.narrow": {
+    "defaultMessage": "Narrow"
+  },
+  "site.readingWidth.medium": {
+    "defaultMessage": "Medium"
+  },
+  "site.readingWidth.wide": {
+    "defaultMessage": "Wide"
+  },
+  "site.readingSpacing": {
+    "defaultMessage": "Line spacing"
+  },
+  "site.readingSpacing.compact": {
+    "defaultMessage": "Tight"
+  },
+  "site.readingSpacing.normal": {
+    "defaultMessage": "Normal"
+  },
+  "site.readingSpacing.loose": {
+    "defaultMessage": "Loose"
+  },
+  "site.readerExit": {
+    "defaultMessage": "Leave reader mode",
+    "description": "Site controls: the reader mode button while the page is shown in reader mode."
+  },
   "site.addExtensions": {
     "defaultMessage": "Add extensions"
   },
@@ -2470,6 +2557,13 @@
     "defaultMessage": "Automatic Picture-in-Picture"
   },
   "site.developer": { "defaultMessage": "Developer mode" },
+  "site.volume": { "defaultMessage": "Volume" },
+  "site.volumeValue": { "defaultMessage": "{percent}%" },
+  "site.volumeReset": { "defaultMessage": "Back to 100%" },
+  "settings.preference.volumeHeading": { "defaultMessage": "Site volume" },
+  "settings.preference.volumeDetail": { "defaultMessage": "Each of these sites plays at its own volume in every tab. Change it in the site’s controls." },
+  "settings.preference.volumeReset": { "defaultMessage": "Reset" },
+  "settings.preference.volumeResetSite": { "defaultMessage": "Reset volume for {site}" },
   "developer.portrait": { "defaultMessage": "Portrait capture" },
   "developer.capture": { "defaultMessage": "Take screenshot" },
   "developer.padding": { "defaultMessage": "Padding" },
@@ -3580,6 +3674,18 @@
   },
   "native.window.Copied": {
     "defaultMessage": "Copied current URL"
+  },
+  "native.window.ReaderNoArticle": {
+    "defaultMessage": "No article to read on this page",
+    "description": "Toast when reader mode finds no article on the page."
+  },
+  "native.window.ReaderSettings": {
+    "defaultMessage": "Reader settings",
+    "description": "The gear on a reader page: opens the reader settings."
+  },
+  "native.window.ReaderMinutes": {
+    "defaultMessage": "{name} min read",
+    "description": "Reader mode page: estimated reading time under the title. {name} is a whole number of minutes."
   },
   "native.window.CopyClean": {
     "defaultMessage": "Copied link without trackers"

@@ -1,7 +1,7 @@
-import { Plus, Ellipsis, ChevronRight, Archive, Globe, Check, Pause, Play, FolderOpen,
+import { Share, Paintbrush, CodeXml, Plus, Ellipsis, ChevronRight, Archive, Globe, Check, Pause, Play, FolderOpen,
   Video, Mic, MapPin, Bell, Clipboard, AppWindow, LockKeyhole,
   History, VolumeX, Volume2, Trash2, Search, CornerDownLeft, ArrowDown,
-  Settings, ListFilter, Undo2, VenetianMask, Zap, Pin, PinOff, SquareTerminal, Printer, Maximize, FilePlus, FileText, NotebookPen, Mail, CalendarDays, Palette, Camera, ScanLine, Crop, GitPullRequest, GitPullRequestDraft, CircleAlert, type LucideIcon } from 'lucide-react';
+  Settings, ListFilter, Undo2, VenetianMask, Zap, Pin, PinOff, SquareTerminal, Printer, Maximize, FilePlus, FileText, NotebookPen, Mail, CalendarDays, Palette, Camera, ScanLine, Crop, GitPullRequest, GitPullRequestDraft, CircleAlert, Type, ALargeSmall, MoveHorizontal, UnfoldVertical, type LucideIcon } from 'lucide-react';
 import sidebar from '../../../icons/sidebar.svg?inline';
 import back from '../../../icons/back.svg?inline';
 import forward from '../../../icons/forward.svg?inline';
@@ -20,13 +20,14 @@ import logo from '../../../icons/sol-mark.svg?inline';
 export const authoredIcons = { logo, sidebar, back, forward, arrow: forward, reload, link, download, sliders, close, minus, split };
 
 const icons = {
+  share: Share, brush: Paintbrush, code: CodeXml,
   plus: Plus, more: Ellipsis, chevron: ChevronRight, archive: Archive, globe: Globe,
   check: Check, pause: Pause, play: Play, reveal: FolderOpen, camera: Video, mic: Mic,
   location: MapPin, bell: Bell, clipboard: Clipboard, popup: AppWindow, lock: LockKeyhole,
   history: History, muted: VolumeX, speaker: Volume2, trash: Trash2, search: Search, enter: CornerDownLeft, arrowDown: ArrowDown,
   gear: Settings, listFilter: ListFilter, undo: Undo2, private: VenetianMask, bolt: Zap,
   pin: Pin, unpin: PinOff, terminal: SquareTerminal, print: Printer, maximize: Maximize,
-  filePlus: FilePlus, fileText: FileText,
+  filePlus: FilePlus, fileText: FileText, readerFont: Type, readerSize: ALargeSmall, readerWidth: MoveHorizontal, readerSpacing: UnfoldVertical,
   note: NotebookPen,
   mail: Mail, calendar: CalendarDays,
   palette: Palette, shot: Camera, shotFull: ScanLine, crop: Crop, pullRequest: GitPullRequest, pullRequestDraft: GitPullRequestDraft, alert: CircleAlert,

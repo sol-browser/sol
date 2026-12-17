@@ -9,7 +9,26 @@ export type SiteInfo = { origin: string; media: { camera: boolean; microphone: b
   /** Developer mode for this site (absent while the setting is off or on non-web pages). */
   developer?: boolean;
   /** This host's Boost (edited in the Boost window); absent on pages that cannot have one. */
-  boost?: SiteBoost };
+  boost?: SiteBoost;
+  /** The page is shown in reader mode (docs/reader-mode.md). */
+  reader?: boolean;
+  /** This site's tab volume in percent, 0 to 200 (absent when the engine cannot set it). */
+  volume?: number };
+export const VOLUME = { min: 0, max: 200, step: 5, normal: 100 } as const;
+export const READER_FONTS = ['serif', 'sans'] as const;
+export const READER_WIDTHS = ['narrow', 'medium', 'wide'] as const;
+export const READER_SPACINGS = ['compact', 'normal', 'loose'] as const;
+export const READER_THEMES = ['sol', 'light', 'sepia', 'dark'] as const;
+export const READER_SIZE = { min: 14, max: 32, step: 2 } as const;
+export type ReaderSettings = { font: typeof READER_FONTS[number]; size: number; width: typeof READER_WIDTHS[number];
+  spacing: typeof READER_SPACINGS[number]; theme: typeof READER_THEMES[number] };
+export function parseReaderSettings(value: unknown): ReaderSettings {
+  const ok = (list: readonly string[], v: unknown): v is string => typeof v === 'string' && list.includes(v);
+  if (!object(value) || Object.keys(value).length !== 5 || !ok(READER_FONTS, value.font) || !ok(READER_WIDTHS, value.width)
+    || !ok(READER_SPACINGS, value.spacing) || !ok(READER_THEMES, value.theme) || !Number.isInteger(value.size)
+    || (value.size as number) < READER_SIZE.min || (value.size as number) > READER_SIZE.max) throw new Error('Invalid reader settings');
+  return { font: value.font, size: value.size as number, width: value.width, spacing: value.spacing, theme: value.theme } as ReaderSettings;
+}
 export type SiteBoost = { host: string; enabled: boolean; active: boolean };
 
 // Pop-ups have no "ask" state in Chrome.
@@ -40,6 +59,9 @@ export function parseSiteInfo(value: unknown): SiteInfo {
   if (!value.origin && permissions.length) throw new Error('Permissions without a site');
   if (value.autoPip !== undefined && typeof value.autoPip !== 'boolean') throw new Error('Invalid picture-in-picture setting');
   if (value.developer !== undefined && typeof value.developer !== 'boolean') throw new Error('Invalid developer mode setting');
+  if (value.reader !== undefined && value.reader !== true) throw new Error('Invalid reader mode state');
+  if (value.volume !== undefined && (!Number.isInteger(value.volume) || (value.volume as number) < VOLUME.min || (value.volume as number) > VOLUME.max))
+    throw new Error('Invalid site volume');
   let boost: SiteBoost | undefined;
   if (value.boost !== undefined) {
     const b = value.boost;
@@ -49,7 +71,9 @@ export function parseSiteInfo(value: unknown): SiteInfo {
   }
   return { origin: value.origin, media: { camera: value.media.camera, microphone: value.media.microphone }, permissions,
     ...(typeof value.autoPip === 'boolean' ? { autoPip: value.autoPip } : {}),
-    ...(typeof value.developer === 'boolean' ? { developer: value.developer } : {}), ...(boost ? { boost } : {}) };
+    ...(typeof value.developer === 'boolean' ? { developer: value.developer } : {}), ...(boost ? { boost } : {}),
+    ...(value.reader === true ? { reader: true } : {}),
+    ...(typeof value.volume === 'number' ? { volume: value.volume } : {}) };
 }
 
 export function siteHost(origin: string) {

@@ -130,7 +130,7 @@ Arc for macOS, including its signature features.
 | Website styling (CSS Boosts) | Not polished | ✓ |
 | JavaScript Boosts | No | ✓ |
 | Easels | No | ✓ |
-| GitHub Live Folders | No | ✓ |
+| GitHub Live Folders | ✓ | ✓ |
 | Air Traffic Control | ✓ | ✓ |
 | AI tools / Arc Max | No | ✓ |
 | Browser account required | No | Yes |
@@ -150,9 +150,9 @@ stay on each PC.
 ³ uBlock Origin is built in and managed in Settings > Ad blocker, with per-site control in the
 site panel.
 
-⁴ Streaming DRM is off by default. When you turn it on in Settings, Sol downloads a separate
-component, [castLabs ECS](https://github.com/sol-browser/streaming-drm) signed for Widevine, and plays
-Netflix, Spotify and other protected services in their tabs through it. Saved passwords, passkeys,
+⁴ Streaming DRM is off by default. When you turn it on in Settings, Sol plays Netflix, Spotify
+and other protected services in their tabs with Microsoft Edge's engine (WebView2), which is part
+of Windows, so nothing is downloaded. Saved passwords, passkeys,
 autofill and extensions are not available in those tabs.
 
 <details>

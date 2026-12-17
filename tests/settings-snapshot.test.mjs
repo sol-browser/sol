@@ -106,3 +106,12 @@ test('page translation settings validate the target, offer toggle and excluded s
     assert.throws(() => parseSettingsSnapshot(JSON.stringify({ ...value, preferences: { ...value.preferences, ...changed } })), /Invalid translation preferences/);
   }
 });
+
+test('Mica and Acrylic tints are optional and stay within 20-90% in steps of 5', () => {
+  const value = settings(0);
+  const read = () => parseSettingsSnapshot(JSON.stringify(value)).preferences;
+  assert.equal(read().acrylicTint, undefined);
+  Object.assign(value.preferences, { acrylicTint: 20, micaTint: 90 });
+  assert.deepEqual([read().acrylicTint, read().micaTint], [20, 90]);
+  for (const bad of [10, 95, 33, 60.5, '60']) { value.preferences.micaTint = bad; assert.throws(read, /backdrop tint/); }
+});

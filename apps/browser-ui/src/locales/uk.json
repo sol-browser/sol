@@ -783,6 +783,12 @@
   "settings.appearance.restart": {
     "defaultMessage": "Перезапустіть Sol, щоб увімкнути ефект."
   },
+  "settings.appearance.transparency": {
+    "defaultMessage": "Прозорість"
+  },
+  "settings.appearance.transparencyValue": {
+    "defaultMessage": "{value}%"
+  },
   "settings.appearance.inactive": {
     "defaultMessage": "Коли вікно Sol неактивне, Windows показує суцільний колір."
   },
@@ -1629,6 +1635,15 @@
   "native.menu.ManageExtensions": {
     "defaultMessage": "Керувати розширеннями"
   },
+  "native.menu.ExtensionKeepOpen": {
+    "defaultMessage": "Тримати вікно відкритим"
+  },
+  "native.menu.ExtensionDefaultSize": {
+    "defaultMessage": "Звичайний розмір"
+  },
+  "native.window.ExtensionClose": { "defaultMessage": "Закрити" },
+  "native.window.ExtensionPin": { "defaultMessage": "Тримати відкритим" },
+  "native.window.ExtensionUnpin": { "defaultMessage": "Закривати, коли клацнути деінде" },
   "native.menu.PinTopBar": {
     "defaultMessage": "Закріпити на верхній панелі"
   },
@@ -2459,6 +2474,72 @@
   "site.capture": {
     "defaultMessage": "Знімок області або елемента"
   },
+  "site.reader": {
+    "defaultMessage": "Режим читання"
+  },
+  "site.reading": {
+    "defaultMessage": "Читання"
+  },
+  "site.readingTheme": {
+    "defaultMessage": "Колір сторінки"
+  },
+  "site.readingTheme.sol": {
+    "defaultMessage": "Тема Sol"
+  },
+  "site.readingTheme.light": {
+    "defaultMessage": "Світла"
+  },
+  "site.readingTheme.sepia": {
+    "defaultMessage": "Сепія"
+  },
+  "site.readingTheme.dark": {
+    "defaultMessage": "Темна"
+  },
+  "site.readingFont": {
+    "defaultMessage": "Шрифт"
+  },
+  "site.readingFont.serif": {
+    "defaultMessage": "Із засічками"
+  },
+  "site.readingFont.sans": {
+    "defaultMessage": "Без засічок"
+  },
+  "site.readingSize": {
+    "defaultMessage": "Розмір тексту"
+  },
+  "site.readingSmaller": {
+    "defaultMessage": "Менший текст"
+  },
+  "site.readingLarger": {
+    "defaultMessage": "Більший текст"
+  },
+  "site.readingWidth": {
+    "defaultMessage": "Ширина"
+  },
+  "site.readingWidth.narrow": {
+    "defaultMessage": "Вузька"
+  },
+  "site.readingWidth.medium": {
+    "defaultMessage": "Середня"
+  },
+  "site.readingWidth.wide": {
+    "defaultMessage": "Широка"
+  },
+  "site.readingSpacing": {
+    "defaultMessage": "Міжрядковий інтервал"
+  },
+  "site.readingSpacing.compact": {
+    "defaultMessage": "Щільний"
+  },
+  "site.readingSpacing.normal": {
+    "defaultMessage": "Звичайний"
+  },
+  "site.readingSpacing.loose": {
+    "defaultMessage": "Вільний"
+  },
+  "site.readerExit": {
+    "defaultMessage": "Вийти з режиму читання"
+  },
   "site.addExtensions": {
     "defaultMessage": "Додати розширення"
   },
@@ -2466,6 +2547,13 @@
     "defaultMessage": "Автоматичне «картинка в картинці»"
   },
   "site.developer": { "defaultMessage": "Режим розробника" },
+  "site.volume": { "defaultMessage": "Гучність" },
+  "site.volumeValue": { "defaultMessage": "{percent}%" },
+  "site.volumeReset": { "defaultMessage": "Повернути 100%" },
+  "settings.preference.volumeHeading": { "defaultMessage": "Гучність сайтів" },
+  "settings.preference.volumeDetail": { "defaultMessage": "Ці сайти грають зі своєю гучністю в кожній вкладці. Змінити її можна в налаштуваннях сайту." },
+  "settings.preference.volumeReset": { "defaultMessage": "Скинути" },
+  "settings.preference.volumeResetSite": { "defaultMessage": "Скинути гучність для {site}" },
   "developer.portrait": { "defaultMessage": "Знімок із тлом" },
   "developer.capture": { "defaultMessage": "Знімок екрана" },
   "developer.padding": { "defaultMessage": "Відступ" },
@@ -3575,6 +3663,15 @@
   },
   "native.window.Copied": {
     "defaultMessage": "Поточну адресу скопійовано"
+  },
+  "native.window.ReaderNoArticle": {
+    "defaultMessage": "На цій сторінці немає статті для читання"
+  },
+  "native.window.ReaderSettings": {
+    "defaultMessage": "Налаштування читання"
+  },
+  "native.window.ReaderMinutes": {
+    "defaultMessage": "{name} хв читання"
   },
   "native.window.CopyClean": {
     "defaultMessage": "Посилання без трекерів скопійовано"

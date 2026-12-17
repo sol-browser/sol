@@ -29,7 +29,7 @@ import { downloadsProbe } from './downloads-probe';
 import { installPerfProbe } from './perf-probe';
 import type { ShortcutAction } from '../../../packages/browser-contracts/src';
 import './style.css';
-import { applyTheme } from './theme-apply';
+import { applyBackdropTint, applyTheme } from './theme-apply';
 import { EmptyStart } from './EmptyStart';
 import { Welcome } from './Welcome';
 import { Panel } from './Panel';
@@ -56,6 +56,7 @@ function Shell() {
   useEffect(() => applyTheme(theme, true, space), [theme, space]);
   // System backdrop (engine patch 12): transparent page background, translucent workspace tint.
   useEffect(() => { document.documentElement.dataset.backdrop = snapshot?.backdrop ?? 'none'; }, [snapshot?.backdrop]);
+  useEffect(() => applyBackdropTint(snapshot?.backdropTint), [snapshot?.backdropTint]);
   // Auto mode follows Windows: ask native to re-resolve (and repaint its own
   // window colors) when the app mode changes. Not saved; nothing changed.
   useEffect(() => {

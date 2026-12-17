@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { request, subscribe, treeCommand, type Command, type Snapshot, type TreeMutation } from './bridge';
 import { WorkspaceSidebar } from './WorkspaceSidebar';
 import { SidebarResizer } from './SidebarResizer';
-import { applyTheme } from './theme-apply';
+import { applyBackdropTint, applyTheme } from './theme-apply';
 
 /** The floating sidebar (sol://ui/peek.html): the docked sidebar's content in
  * its own owned window, shown from the left edge while the docked one is
@@ -12,6 +12,7 @@ export function Peek() {
   useLayoutEffect(() => {
     // A never-activated peek uses an opaque stand-in for the workspace's material.
     document.documentElement.dataset.backdropUnder = snapshot?.backdrop ?? 'none';
+    applyBackdropTint(snapshot?.backdropTint);
     applyTheme(snapshot?.theme, true, snapshot?.activeSpace ?? '');
     if (!snapshot?.ready || snapshot.windowClosing) return;
     // Acknowledge the committed rows/theme at the real viewport size. Native

@@ -139,6 +139,8 @@ export type Snapshot = { revision: number; canGoBack: boolean; canGoForward: boo
   privateWindow?: boolean;
   /** Windows 11 system backdrop behind a translucent window (the UI paints a tint over it). */
   backdrop?: 'mica' | 'acrylic';
+  /** Opacity of that tint in percent (Settings > Appearance), with |backdrop| only. */
+  backdropTint?: number;
   sidebarAddressBar?: boolean;
   /** The active page has a developer toolbar above its content. */
   developerPage?: boolean;
@@ -179,6 +181,11 @@ export type ThemePalette = { version: 1 | 2; count: number; radius: number; ligh
 export type Theme = { hue: number; intensity: number; mode: ThemeMode; noise: number; dark: boolean; palette?: ThemePalette };
 export type SearchEngine = 'google' | 'duckduckgo' | 'bing' | 'brave';
 export type Backdrop = 'none' | 'mica' | 'acrylic';
+/** Tint over Mica/Acrylic in percent: 20-90 in steps of 5 (defaults: Acrylic 60, Mica 50). */
+export const BACKDROP_TINT = { min: 20, max: 90, step: 5, acrylic: 60, mica: 50 } as const;
+export function validBackdropTint(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= BACKDROP_TINT.min && value <= BACKDROP_TINT.max && value % BACKDROP_TINT.step === 0;
+}
 /** Times on History and Downloads: the Windows short time format, or a fixed clock. */
 export type Clock = 'system' | '12' | '24';
 /** Windows screenshots in Library > Downloads: not asked yet, shown or hidden. */
@@ -214,7 +221,7 @@ export function parseLinkRoutingSnapshot(value: unknown): LinkRoutingSnapshot {
     throw new Error('Invalid link routing snapshot');
   return { routing: value.routing, revision: value.revision };
 }
-export type BrowserPreferences = { schema: 1; searchEngine: SearchEngine; searchSuggestions?: boolean; siteSearches?: SiteSearch[]; siteSearchActivation?: SiteSearchActivation; autoArchiveHours?: number; autoPictureInPicture?: boolean; autoPipSites?: Record<string, boolean>; pipButton?: boolean; preloadOnHover?: boolean; developerMode?: boolean; developerSites?: Record<string, boolean>; sidebarAddressBar?: boolean; spaceShortcutsAlt?: boolean; contentBlocker?: boolean; littleSolLinks?: boolean; littleSolClick?: boolean; littleSolHotkey?: boolean; unloadMinutes?: number; clock?: Clock; backdrop?: Backdrop; libraryScreenshots?: LibraryScreenshots; downloadDirectory: string; askDownload: boolean;
+export type BrowserPreferences = { schema: 1; searchEngine: SearchEngine; searchSuggestions?: boolean; siteSearches?: SiteSearch[]; siteSearchActivation?: SiteSearchActivation; autoArchiveHours?: number; autoPictureInPicture?: boolean; autoPipSites?: Record<string, boolean>; volumeSites?: Record<string, number>; pipButton?: boolean; preloadOnHover?: boolean; developerMode?: boolean; developerSites?: Record<string, boolean>; sidebarAddressBar?: boolean; spaceShortcutsAlt?: boolean; contentBlocker?: boolean; littleSolLinks?: boolean; littleSolClick?: boolean; littleSolHotkey?: boolean; unloadMinutes?: number; clock?: Clock; backdrop?: Backdrop; acrylicTint?: number; micaTint?: number; libraryScreenshots?: LibraryScreenshots; downloadDirectory: string; askDownload: boolean;
   littleSolBinding?: KeyBinding;
   linkRouting?: LinkRouting;
   notesProvider?: 'googleDocs' | 'word'; integrations?: IntegrationSettings; interfaceLanguage?: InterfaceLanguage;
@@ -231,6 +238,7 @@ export type SettingsCommand = { method: 'settings.get' | 'settings.ready' | 'set
   | { method: 'settings.set'; key: 'linkRouting'; value: LinkRouting; expectedRevision: number }
   | { method: 'settings.set'; key: 'siteSearchActivation'; value: SiteSearchActivation }
   | { method: 'settings.set'; key: 'backdrop'; value: Backdrop }
+  | { method: 'settings.set'; key: 'acrylicTint' | 'micaTint'; value: number }
   | { method: 'settings.set'; key: 'clock'; value: Clock }
   | { method: 'settings.set'; key: 'libraryScreenshots'; value: Exclude<LibraryScreenshots, 'ask'> }
   | { method: 'settings.set'; key: 'interfaceLanguage'; value: InterfaceLanguage }
@@ -241,6 +249,7 @@ export type SettingsCommand = { method: 'settings.get' | 'settings.ready' | 'set
   | { method: 'settings.set'; key: 'translationOffers'; value: boolean }
   | { method: 'settings.set'; key: 'translationKnownLanguages'; value: string[] }
   | { method: 'settings.allowTranslationSite'; origin: string }
+  | { method: 'settings.resetSiteVolume'; origin: string }
   | { method: 'settings.passwords'; profile: string; settings: boolean }
   | { method: 'profile.create'; title: string; spaceIds?: string[] }
   | { method: 'profile.rename'; id: string; title: string }
@@ -310,6 +319,8 @@ export function parseSettingsSnapshot(raw: string): SettingsSnapshot {
   if (object(prefs) && prefs.libraryScreenshots !== undefined && !['ask', 'show', 'hide'].includes(String(prefs.libraryScreenshots))) throw new Error('Invalid screenshots preference');
   if (value.systemHour12 !== undefined && typeof value.systemHour12 !== 'boolean') throw new Error('Invalid system clock');
   if (object(prefs) && prefs.backdrop !== undefined && !['none', 'mica', 'acrylic'].includes(String(prefs.backdrop))) throw new Error('Invalid backdrop preference');
+  for (const key of ['acrylicTint', 'micaTint'] as const)
+    if (object(prefs) && prefs[key] !== undefined && !validBackdropTint(prefs[key])) throw new Error('Invalid backdrop tint');
   if (value.backdrop !== undefined && (!object(value.backdrop) || typeof value.backdrop.available !== 'boolean' ||
       typeof value.backdrop.active !== 'boolean')) throw new Error('Invalid backdrop status');
   if (object(prefs) && prefs.pipButton !== undefined && typeof prefs.pipButton !== 'boolean') throw new Error('Invalid picture-in-picture button preference');
@@ -607,6 +618,7 @@ export function parseSnapshot(raw: string): Snapshot {
     if (s.sidebarAddressBar !== undefined && typeof s.sidebarAddressBar !== 'boolean') throw new Error('Invalid address bar preference');
     if (s.developerPage !== undefined && typeof s.developerPage !== 'boolean') throw new Error('Invalid developer page flag');
     if (s.backdrop !== undefined && s.backdrop !== 'mica' && s.backdrop !== 'acrylic') throw new Error('Invalid backdrop');
+    if (s.backdropTint !== undefined && (s.backdrop === undefined || !validBackdropTint(s.backdropTint))) throw new Error('Invalid backdrop tint');
     if (s.pinnedExtensions !== undefined && (!Array.isArray(s.pinnedExtensions) || s.pinnedExtensions.length > 12 || s.pinnedExtensions.some(e => {
         const v = e as Record<string, unknown>;
         return typeof v !== 'object' || !v || typeof v.id !== 'string' || !/^[a-p]{32}$/.test(v.id) || typeof v.name !== 'string' || v.name.length > 80 ||

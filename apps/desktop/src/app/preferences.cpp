@@ -147,6 +147,11 @@ bool Decode(const std::string& json, Preferences& value) {
       value.developer_sites[host] = sites->GetBool(key);
     }
   }
+  if (data->HasKey("reader")) {
+    const auto reader = data->GetType("reader") == VTYPE_DICTIONARY ? ReaderSettingsFrom(data->GetDictionary("reader")) : std::nullopt;
+    if (!reader) return false;
+    value.reader = *reader;
+  }
   if (data->HasKey("contentBlocker")) {
     if (data->GetType("contentBlocker") != VTYPE_BOOL) return false;
     value.content_blocker = data->GetBool("contentBlocker");
@@ -172,6 +177,17 @@ bool Decode(const std::string& json, Preferences& value) {
       value.auto_pip_sites[origin.ToString()] = sites->GetBool(origin);
     }
   }
+  if (data->HasKey("volumeSites")) {
+    if (data->GetType("volumeSites") != VTYPE_DICTIONARY) return false;
+    const auto sites = data->GetDictionary("volumeSites"); CefDictionaryValue::KeyList origins; sites->GetKeys(origins);
+    if (origins.size() > 500) return false;
+    for (const auto& origin : origins) {
+      if (origin.length() > 300 || sites->GetType(origin) != VTYPE_INT) return false;
+      const int percent = sites->GetInt(origin);
+      if (percent < 0 || percent > 200) return false;
+      if (percent != 100) value.volume_sites[origin.ToString()] = percent;
+    }
+  }
   if (data->HasKey("autoPictureInPicture")) {
     if (data->GetType("autoPictureInPicture") != VTYPE_BOOL) return false;
     value.auto_pip = data->GetBool("autoPictureInPicture");
@@ -179,6 +195,11 @@ bool Decode(const std::string& json, Preferences& value) {
   if (data->HasKey("backdrop")) {
     if (data->GetType("backdrop") != VTYPE_STRING || !ValidBackdrop(data->GetString("backdrop"))) return false;
     value.backdrop = data->GetString("backdrop");
+  }
+  for (const auto& [key, field] : {std::pair{"acrylicTint", &Preferences::acrylic_tint}, std::pair{"micaTint", &Preferences::mica_tint}}) {
+    if (!data->HasKey(key)) continue;
+    if (data->GetType(key) != VTYPE_INT || !ValidBackdropTint(data->GetInt(key))) return false;
+    value.*field = data->GetInt(key);
   }
   if (data->HasKey("clock")) {
     if (data->GetType("clock") != VTYPE_STRING || !ValidClock(data->GetString("clock"))) return false;
@@ -261,6 +282,10 @@ CefRefPtr<CefListValue> SiteSearchList(const std::vector<SiteSearch>& sites) {
 }
 bool ValidUnloadMinutes(int minutes) { return minutes==0 || minutes==15 || minutes==30 || minutes==60 || minutes==120 || minutes==360; }
 bool ValidBackdrop(const std::string& backdrop) { return backdrop == "none" || backdrop == "mica" || backdrop == "acrylic"; }
+bool ValidBackdropTint(int percent) { return percent >= 20 && percent <= 90 && percent % 5 == 0; }
+int BackdropTint(const Preferences& preferences, const std::string& backdrop) {
+  return backdrop == "acrylic" ? preferences.acrylic_tint : backdrop == "mica" ? preferences.mica_tint : 100;
+}
 bool ValidClock(const std::string& clock) { return clock == "system" || clock == "12" || clock == "24"; }
 bool ValidLibraryScreenshots(const std::string& value) { return value == "ask" || value == "show" || value == "hide"; }
 bool SystemTwelveHourClock() {
@@ -308,6 +333,21 @@ BrowserPreferences::BrowserPreferences(std::filesystem::path path) : path_(std::
   worker_ = CefThread::CreateThread("Browser preferences");
   if (!worker_) error_ = "Could not start the settings worker.";
 }
+CefRefPtr<CefDictionaryValue> ReaderSettingsDictionary(const ReaderSettings& value) {
+  auto data = CefDictionaryValue::Create();
+  data->SetString("font", value.font); data->SetInt("size", value.size); data->SetString("width", value.width);
+  data->SetString("spacing", value.spacing); data->SetString("theme", value.theme);
+  return data;
+}
+std::optional<ReaderSettings> ReaderSettingsFrom(CefRefPtr<CefDictionaryValue> value) {
+  if (!value || value->GetSize() != 5 || value->GetType("font") != VTYPE_STRING || value->GetType("size") != VTYPE_INT ||
+      value->GetType("width") != VTYPE_STRING || value->GetType("spacing") != VTYPE_STRING || value->GetType("theme") != VTYPE_STRING)
+    return std::nullopt;
+  ReaderSettings next;
+  next.font = value->GetString("font"); next.size = value->GetInt("size"); next.width = value->GetString("width");
+  next.spacing = value->GetString("spacing"); next.theme = value->GetString("theme");
+  return ValidReaderSettings(next) ? std::optional(next) : std::nullopt;
+}
 CefRefPtr<CefDictionaryValue> BrowserPreferences::ToDictionary(const Preferences& value) {
   auto data = CefDictionaryValue::Create(); data->SetInt("schema", 1); data->SetString("searchEngine", value.search_engine);
   data->SetString("interfaceLanguage", value.interface_language);
@@ -330,6 +370,9 @@ CefRefPtr<CefDictionaryValue> BrowserPreferences::ToDictionary(const Preferences
   auto sites = CefDictionaryValue::Create();
   for (const auto& [origin, on] : value.auto_pip_sites) sites->SetBool(origin, on);
   data->SetDictionary("autoPipSites", sites);
+  auto volumes = CefDictionaryValue::Create();
+  for (const auto& [origin, percent] : value.volume_sites) volumes->SetInt(origin, percent);
+  data->SetDictionary("volumeSites", volumes);
   data->SetBool("pipButton", value.pip_button);
   data->SetBool("sidebarAddressBar", value.sidebar_address_bar);
   data->SetBool("spaceShortcutsAlt", value.space_shortcuts_alt);
@@ -339,12 +382,15 @@ CefRefPtr<CefDictionaryValue> BrowserPreferences::ToDictionary(const Preferences
   for (const auto& [host, enabled] : value.developer_sites) developer_sites->SetBool(host, enabled);
   data->SetDictionary("developerSites", developer_sites);
   data->SetBool("contentBlocker", value.content_blocker);
+  data->SetDictionary("reader", ReaderSettingsDictionary(value.reader));
   data->SetBool("littleSolLinks", value.little_sol_links);
   if (!value.link_routing.fallback.empty()) data->SetDictionary("linkRouting", DescribeLinkRouting(value.link_routing));
   data->SetBool("littleSolClick", value.little_sol_click);
   data->SetBool("littleSolHotkey", value.little_sol_hotkey);
   data->SetInt("unloadMinutes", value.unload_minutes);
   data->SetString("backdrop", value.backdrop);
+  data->SetInt("acrylicTint", value.acrylic_tint);
+  data->SetInt("micaTint", value.mica_tint);
   data->SetString("clock", value.clock);
   data->SetString("libraryScreenshots", value.library_screenshots);
   data->SetString("startup", value.startup); data->SetString("homepage", value.homepage);

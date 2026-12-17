@@ -12,6 +12,7 @@
 #include "navigation/shortcuts.h"
 #include "trust_policy.h"
 #include "windows/command_actions.h"
+#include "windows/command_edit_scale.h"
 #include "windows/focus.h"
 #include "windows/menu_popup.h"
 #include "windows/motion.h"
@@ -83,7 +84,7 @@ bool CommandBar::Ensure(HWND owner) {
   format.cbSize = sizeof(format);
   format.dwMask = CFM_COLOR | CFM_FACE | CFM_SIZE;
   format.crTextColor = RGB(246, 243, 246);
-  format.yHeight = 210;
+  format.yHeight = kCommandTextTwips;
   wcscpy_s(format.szFaceName, L"Segoe UI");
   SendMessageW(edit_, EM_SETCHARFORMAT, SCF_DEFAULT, reinterpret_cast<LPARAM>(&format));
   SendMessageW(edit_, EM_SETEVENTMASK, 0, ENM_CHANGE | ENM_STARTCOMPOSITION | ENM_ENDCOMPOSITION);
@@ -725,7 +726,14 @@ LRESULT CALLBACK CommandBar::WindowMessage(HWND window, UINT message, WPARAM w, 
     case WM_DPICHANGED:
       PostMessageW(window, WM_APP + 1, 0, 0);
       return 0;
-    case WM_APP + 1: self->Reposition(); return 0;
+    case WM_APP + 1:
+      self->Reposition();
+      // The edit followed the window to the new DPI; Reposition may not repaint.
+      if (self->edit_ && self->open_) {
+        ApplyCommandEditZoom(self->edit_, self->dpi_);
+        InvalidateRect(self->edit_, nullptr, FALSE);
+      }
+      return 0;
     case WM_GETOBJECT: return self->Accessible(w, l);
     case WM_NCHITTEST: {
       POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
@@ -741,12 +749,18 @@ LRESULT CALLBACK CommandBar::WindowMessage(HWND window, UINT message, WPARAM w, 
       if (w == kFinishOpening && self->open_) RedrawWindow(self->edit_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ERASE);
       return 0;
     case WM_COMMAND:
-      if (reinterpret_cast<HWND>(l) == self->edit_ && HIWORD(w) == EN_CHANGE) self->Edited();
+      if (reinterpret_cast<HWND>(l) == self->edit_ && HIWORD(w) == EN_CHANGE) {
+        self->ClearPlaceholder();
+        self->Edited();
+      }
       return 0;
     case WM_NOTIFY: {
       const auto* notification = reinterpret_cast<NMHDR*>(l);
       if (notification && notification->hwndFrom == self->edit_) {
-        if (notification->code == EN_STARTCOMPOSITION) self->composing_ = true;
+        if (notification->code == EN_STARTCOMPOSITION) {
+          self->composing_ = true;
+          self->ClearPlaceholder();
+        }
         if (notification->code == EN_ENDCOMPOSITION && self->composing_) {
           self->composing_ = false;
           self->Edited();
@@ -807,7 +821,10 @@ LRESULT CALLBACK CommandBar::EditMessage(HWND window, UINT message, WPARAM w, LP
     self.ContextMenu({GET_X_LPARAM(l), GET_Y_LPARAM(l)});
     return 0;
   }
-  if (message == WM_IME_STARTCOMPOSITION) self.composing_ = true;
+  if (message == WM_IME_STARTCOMPOSITION) {
+    self.composing_ = true;
+    self.ClearPlaceholder();
+  }
   if (message == WM_IME_ENDCOMPOSITION) {
     const auto result = DefSubclassProc(window, message, w, l);
     if (self.composing_) { self.composing_ = false; self.Edited(); }
@@ -843,8 +860,8 @@ void CommandBar::PaintPlaceholder() {
   const auto text = site_ ? FormatInterfaceText(Message(InterfaceMessage::CommandSitePlaceholder), {{"name", site_->name}}) :
       Message(actions_ ? InterfaceMessage::CommandSearchActions : InterfaceMessage::CommandAddressPlaceholder);
   const auto wide = CefString(text).ToWString();
-  const auto font = CreateFontW(-MulDiv(14, static_cast<int>(dpi_), 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+  // The size of the typed text: both follow the display's DPI (command_edit_scale.h).
+  const auto font = CreateCommandTextFont(dpi_);
   if (font) {
     const auto previous = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
@@ -852,8 +869,18 @@ void CommandBar::PaintPlaceholder() {
     DrawTextW(dc, wide.c_str(), static_cast<int>(wide.size()), &bounds, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(dc, previous);
     DeleteObject(font);
+    placeholder_shown_ = true;
   }
   ReleaseDC(edit_, dc);
+}
+
+// The placeholder is drawn over the RichEdit after it paints, so the RichEdit does not know of
+// it: once text or a composition starts, the whole field is repainted. RichEdit repaints only
+// the changed line, and any part of the placeholder outside that line stayed visible.
+void CommandBar::ClearPlaceholder() {
+  if (!placeholder_shown_ || !edit_ || (!composing_ && EditText().empty())) return;
+  placeholder_shown_ = false;
+  InvalidateRect(edit_, nullptr, FALSE);
 }
 
 void CommandBar::ContextMenu(POINT screen) {
@@ -935,6 +962,8 @@ bool CommandBar::Paint() {
   scroll_ = std::min(scroll_, MaxScroll());
   const auto edit = EditBounds();
   SetWindowPos(edit_, nullptr, edit.left, edit.top, edit.right - edit.left, edit.bottom - edit.top, SWP_NOZORDER | SWP_NOACTIVATE);
+  // The text at the size of the card on this display, also when the edit's window DPI is stale.
+  ApplyCommandEditZoom(edit_, dpi_);
   if (input_.empty()) InvalidateRect(edit_, nullptr, FALSE);
   drawing_.MoveChild(scene_, edit.left - margin_, edit.top - margin_);
   const auto width = static_cast<float>(bounds_.width);

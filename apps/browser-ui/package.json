@@ -3,9 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build && node scripts/build-reader.mjs"
   },
   "dependencies": {
+    "@mozilla/readability": "0.6.0",
+    "dompurify": "3.5.1",
     "lucide-react": "1.61.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

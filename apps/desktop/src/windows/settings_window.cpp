@@ -3,6 +3,7 @@
 #include "windows/ui_context_menu.h"
 #include "app/session.h"
 #include "windows/settings_window.h"
+#include "site/site_volume.h"
 #include "app/content_blocker_settings.h"
 #include "translation/page_translator.h"
 #include "navigation/command_navigation.h"
@@ -443,6 +444,14 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
     });
     return true;
   }
+  if (method == "settings.resetSiteVolume" && data->GetSize() == 2 && data->GetType("origin") == VTYPE_STRING && state->session && state->session->preferences) {
+    // Back to 100% for the site (site/site_volume.h), at once on its pages in this window.
+    const auto origin = data->GetString("origin").ToString();
+    auto next = state->session->preferences->Get();
+    if (!next.volume_sites.erase(origin)) callback->Success(Response());
+    else { ApplyVolumeToOrigin(state, origin, kSiteVolumeDefault); SavePreferences(std::move(next), callback); }
+    return true;
+  }
   if (method == "settings.allowTranslationSite" && data->GetSize() == 2 && data->GetType("origin") == VTYPE_STRING && state->session && state->session->preferences) {
     auto next = state->session->preferences->Get();
     if (!next.translation_excluded_sites.erase(data->GetString("origin").ToString())) callback->Success(Response());
@@ -508,6 +517,8 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
       next.library_screenshots = data->GetString("value"); valid = true;
     } else if (key == "backdrop" && data->GetType("value") == VTYPE_STRING && ValidBackdrop(data->GetString("value"))) {
       next.backdrop = data->GetString("value"); valid = true;
+    } else if ((key == "acrylicTint" || key == "micaTint") && data->GetType("value") == VTYPE_INT && ValidBackdropTint(data->GetInt("value"))) {
+      (key == "acrylicTint" ? next.acrylic_tint : next.mica_tint) = data->GetInt("value"); valid = true;
     } else if (key == "startup" && data->GetType("value") == VTYPE_STRING) {
       const auto mode = data->GetString("value").ToString();
       if (mode == "restore" || mode == "newTab" || mode == "homepage") { next.startup = mode; valid = true; }

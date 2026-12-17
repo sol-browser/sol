@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSiteInfo, isCustomized, siteHost, isSecure, PERMISSIONS } from '../apps/browser-ui/src/site-model.ts';
+import { parseSiteInfo, isCustomized, siteHost, isSecure, PERMISSIONS, parseReaderSettings } from '../apps/browser-ui/src/site-model.ts';
 import { parseBoostState, isEmpty, NEUTRAL_LOOK, dotPosition, fromPadPoint, moveDot } from '../apps/browser-ui/src/boost-look.ts';
 
 const site = (patch = {}) => ({ origin: 'https://www.example.com/', media: { camera: false, microphone: false },
@@ -76,4 +76,20 @@ test('parses the Boost editor state', () => {
   assert.deepEqual(moveDot(look, 'accent', { hue: 10, tint: 20 }), { hue: 190, hue2: 10, tint2: 20 });
   const p = dotPosition({ ...look, hue: 90, tint: 100 });
   assert.deepEqual(fromPadPoint(p.x, p.y), { hue: 90, tint: 100 });
+});
+
+test('reader mode: the page state and its settings', () => {
+  const reading = { font: 'serif', size: 20, width: 'medium', spacing: 'normal', theme: 'sepia' };
+  assert.equal(parseSiteInfo(site({ origin: '', permissions: [], reader: true })).reader, true);
+  assert.deepEqual(parseReaderSettings(reading), reading);
+  for (const patch of [{ font: 'mono' }, { size: 13 }, { size: 33 }, { size: 20.5 }, { width: 'full' }, { spacing: 'double' }, { theme: 'blue' }, { extra: 1 }])
+    assert.throws(() => parseReaderSettings({ ...reading, ...patch }), /reader settings/, JSON.stringify(patch));
+  assert.throws(() => parseSiteInfo(site({ reader: false })), /reader mode/);
+});
+
+test('site volume: a whole percent from 0 to 200, absent when the engine cannot set it', () => {
+  assert.equal(parseSiteInfo(site()).volume, undefined);
+  for (const volume of [0, 35, 100, 200]) assert.equal(parseSiteInfo(site({ volume })).volume, volume);
+  for (const volume of [-5, 201, 50.5, '80', null, Number.NaN])
+    assert.throws(() => parseSiteInfo(site({ volume })), /site volume/, String(volume));
 });

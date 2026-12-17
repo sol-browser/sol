@@ -732,6 +732,7 @@ void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
 #if CEF_API_ADDED(CEF_EXPERIMENTAL)
     if (changed) browser->GetHost()->NotifyTabActivated();
 #endif
+    if (changed && state->extension_popup) state->extension_popup->VisibleTabChanged(id);
     if (changed && !state->ui_editing) FocusBrowser(browser);
     return;
   }
@@ -750,6 +751,7 @@ void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
 #if CEF_API_ADDED(CEF_EXPERIMENTAL)
     browser->GetHost()->NotifyTabActivated();
 #endif
+    if (state->extension_popup) state->extension_popup->VisibleTabChanged(id);
     const auto physical = PagePhysicalBounds(id);
     const HWND sidebar = InlineSidebar();
     SetWindowPos(handle, sidebar ? sidebar : HWND_TOP, -physical.width - 32, -physical.height - 32, physical.width, physical.height,
@@ -795,6 +797,7 @@ void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
 #if CEF_API_ADDED(CEF_EXPERIMENTAL)
   browser->GetHost()->NotifyTabActivated();
 #endif
+  if (state->extension_popup) state->extension_popup->VisibleTabChanged(id);
   const HWND sidebar = InlineSidebar();
   SetWindowPos(handle, presentation_backdrop_id_ != -1 ? backdrop : sidebar ? sidebar : HWND_TOP,
       park ? -physical.width - 32 : physical.x, park ? -physical.height - 32 : physical.y, physical.width, physical.height,

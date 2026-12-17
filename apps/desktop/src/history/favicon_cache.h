@@ -15,6 +15,8 @@ namespace red {
 class FaviconCache {
  public:
   struct Update { bool changed = false; bool seeded = false; };
+  // A site icon that changed when its page closed: the caller saves |png| for |key|.
+  struct Promoted { std::string key, png; };
 
   bool Seed(const std::string& host, const std::string& png) {
     std::lock_guard lock(mutex_);
@@ -29,6 +31,7 @@ class FaviconCache {
     page.request.NewDocument();
     const auto site = sites_.find(host);
     page.icon = site == sites_.end() ? nullptr : site->second.fallback;
+    page.key.clear();
   }
   std::optional<uint64_t> Begin(int browser, const std::string& url) {
     std::lock_guard lock(mutex_);
@@ -42,17 +45,28 @@ class FaviconCache {
     const auto icon = Intern(site, host, png);
     const Update result{found->second.icon != icon, !site.fallback};
     found->second.icon = icon;
+    found->second.key = host;
     if (result.seeded) site.fallback = icon;
     return result;
   }
   // |entry|: the sidebar entry whose page closed while showing its own address. It keeps that
   // page's icon for this session, so a closed tab shows what it showed (several apps on one
   // origin, a site's per-page icons), not the first icon the site's key got.
-  void ForgetPage(int browser, const std::string& entry = {}, const std::string& address = {}) {
+  // The last icon the page loaded also becomes its site's icon: sites change their icon (X's
+  // notification dot), and an unloaded tab must not go back to an older one. Returns that
+  // icon when the site icon changed, for the caller to save.
+  std::optional<Promoted> ForgetPage(int browser, const std::string& entry = {}, const std::string& address = {}) {
     std::lock_guard lock(mutex_);
     const auto found = pages_.find(browser);
-    if (!entry.empty() && found != pages_.end() && found->second.icon) entries_[entry] = {address, found->second.icon};
-    pages_.erase(browser);
+    if (found == pages_.end()) return std::nullopt;
+    const auto page = std::move(found->second);
+    pages_.erase(found);
+    if (!entry.empty() && page.icon) entries_[entry] = {address, page.icon};
+    if (page.key.empty() || !page.icon) return std::nullopt;
+    auto& site = sites_[page.key];
+    if (site.fallback == page.icon) return std::nullopt;
+    site.fallback = page.icon;
+    return Promoted{page.key, page.icon->png};
   }
   void ForgetEntry(const std::string& entry) {
     std::lock_guard lock(mutex_);
@@ -109,7 +123,9 @@ class FaviconCache {
     IconPtr fallback;
     std::map<uint64_t, std::weak_ptr<const Icon>> icons;
   };
-  struct Page { FaviconRequest request; IconPtr icon; };
+  // |key|: the site key of an icon the current document loaded itself; empty while it shows
+  // its site's icon.
+  struct Page { FaviconRequest request; IconPtr icon; std::string key; };
   static std::optional<std::string> IconUrl(const IconPtr& icon) {
     return icon ? std::optional(icon->url) : std::nullopt;
   }

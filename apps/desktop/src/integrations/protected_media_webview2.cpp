@@ -619,8 +619,9 @@ HANDLE ProtectedMediaHost::ShutdownWebView2() {
   if (webview2_) {
     for (const auto& [id, surface] : webview2_->surfaces) {
       UINT32 pid = 0;
-      if (surface.webview && SUCCEEDED(surface.webview->get_BrowserProcessId(&pid)) && pid &&
-          (process = OpenProcess(SYNCHRONIZE, FALSE, pid))) break;
+      if (!surface.webview || FAILED(surface.webview->get_BrowserProcessId(&pid)) || !pid) continue;
+      process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+      if (process) break;
     }
   }
   // Once no control and no environment refers to it, the engine's processes end

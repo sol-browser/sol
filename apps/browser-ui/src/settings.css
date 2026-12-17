@@ -287,3 +287,10 @@
 .layout-preview-buttons { height:4px; border-radius:2px; background:linear-gradient(90deg, #8d84a0 0 22%, transparent 22% 62%, #8d84a0 62%); }
 .layout-preview-address { height:9px; margin-bottom:3px; border-radius:3px; background:#fffc; box-shadow:0 0 0 1px #8d84a033; }
 .layout-preview-page { flex:1; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }
+
+/* Transparency over Mica/Acrylic: a plain track with the value beside the label. */
+.settings-range > span { display:flex; justify-content:space-between; }
+.settings-range output { color:var(--pop-ink); font-variant-numeric:tabular-nums; }
+.settings-range input[type=range] { width:100%; margin:0; accent-color:var(--pop-accent, currentColor); }
+.settings-row-end { display:inline-flex; align-items:center; gap:10px; flex:0 0 auto; }
+.settings-volume-value { font-variant-numeric:tabular-nums; opacity:.72; }

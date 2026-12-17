@@ -76,6 +76,7 @@ target_sources(${CEF_TARGET} PRIVATE src/experiments/browsing_probe.cpp
   src/experiments/permissions_probe.cpp
   src/experiments/site_probe.cpp
   src/site/site_settings.cpp
+  src/site/site_volume.cpp
   src/site/boost_store.cpp
   src/windows/boosts.cpp
   src/windows/boost_window.cpp
@@ -104,8 +105,11 @@ target_sources(${CEF_TARGET} PRIVATE src/experiments/browsing_probe.cpp
   src/experiments/history_probe.cpp
   src/experiments/tab_actions_probe.cpp
   src/experiments/audible_probe.cpp
+  src/experiments/reader_probe.cpp
+  src/reader/reader_mode.cpp
   src/experiments/video_frames_probe.cpp
   src/experiments/web_audio_probe.cpp
+  src/experiments/tab_volume_probe.cpp
   src/windows/page_animations.cpp
   src/experiments/downloads_page_probe.cpp
   src/experiments/extension_popup_probe.cpp
@@ -315,6 +319,12 @@ target_include_directories(tray_input_test PRIVATE src)
 target_compile_definitions(tray_input_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(tray_input_test PRIVATE /W4 /WX /EHsc /utf-8)
 add_test(NAME tray_input COMMAND tray_input_test)
+add_executable(command_edit_scale_test "${CMAKE_SOURCE_DIR}/tests/native/command_edit_scale_test.cpp")
+target_include_directories(command_edit_scale_test PRIVATE src)
+target_compile_definitions(command_edit_scale_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(command_edit_scale_test PRIVATE /W4 /WX /EHsc /utf-8)
+target_link_libraries(command_edit_scale_test PRIVATE user32 gdi32)
+add_test(NAME command_edit_scale COMMAND command_edit_scale_test)
 
 add_executable(start_with_windows_test "${CMAKE_SOURCE_DIR}/tests/native/start_with_windows_test.cpp")
 target_include_directories(start_with_windows_test PRIVATE src)
@@ -384,6 +394,10 @@ add_executable(favicon_cache_test "${CMAKE_SOURCE_DIR}/tests/native/favicon_cach
 target_include_directories(favicon_cache_test PRIVATE src)
 target_compile_options(favicon_cache_test PRIVATE /W4 /WX)
 add_test(NAME favicon_cache COMMAND favicon_cache_test)
+add_executable(reader_page_test "${CMAKE_SOURCE_DIR}/tests/native/reader_page_test.cpp")
+target_include_directories(reader_page_test PRIVATE src)
+target_compile_options(reader_page_test PRIVATE /W4 /WX)
+add_test(NAME reader_page COMMAND reader_page_test)
 add_executable(device_model_test "${CMAKE_SOURCE_DIR}/tests/native/device_model_test.cpp")
 target_include_directories(device_model_test PRIVATE src)
 target_compile_options(device_model_test PRIVATE /W4 /WX)

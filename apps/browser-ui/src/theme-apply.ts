@@ -81,3 +81,10 @@ export function applyTheme(theme: Theme | undefined, animate = true, space = '')
   root.dataset.theme = value.dark ? 'dark' : 'light';
   blend?.();
 }
+
+/** The user's tint opacity over Mica/Acrylic (percent); without one, style.css keeps each material's default. */
+export function applyBackdropTint(percent: number | undefined) {
+  const root = document.documentElement.style;
+  if (percent === undefined) root.removeProperty('--backdrop-tint');
+  else root.setProperty('--backdrop-tint', String(percent / 100));
+}

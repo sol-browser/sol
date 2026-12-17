@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/sol-browser/cef.git",
-  "revision": "e0fe9d0ed1de435ee54b12d7af96cc3ec9c6099f",
+  "revision": "c16dbd0081e34f037fb0d8b9797e95b441daaf80",
   "branch": "sol-160",
   "upstream_repository": "https://github.com/chromiumembedded/cef.git",
   "upstream_revision": "3d1e9843ea4125303fc12b68a5205bcb8059d260",

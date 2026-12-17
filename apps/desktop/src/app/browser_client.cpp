@@ -13,6 +13,8 @@
 #include "experiments/audible_probe.h"
 #include "experiments/video_frames_probe.h"
 #include "experiments/boost_probe.h"
+#include "experiments/reader_probe.h"
+#include "reader/reader_mode.h"
 #include "experiments/browsing_probe.h"
 #include "experiments/capture_mute_probe.h"
 #include "experiments/close_motion_probe.h"
@@ -46,6 +48,8 @@
 #include "experiments/theme_probe.h"
 #include "experiments/ua_brand_probe.h"
 #include "experiments/web_audio_probe.h"
+#include "experiments/tab_volume_probe.h"
+#include "site/site_volume.h"
 #include "extensions/install_notice.h"
 #include "history/favicon_cache.h"
 #include "history/history_service.h"
@@ -151,10 +155,18 @@ bool Client::OnDragEnter(CefRefPtr<CefBrowser>, CefRefPtr<CefDragData> data, Dra
     return false;
   }
 
-CefRefPtr<CefResourceRequestHandler> Client::GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
+CefRefPtr<CefResourceRequestHandler> Client::GetResourceRequestHandler(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>,
       CefRefPtr<CefRequest> request, bool is_navigation, bool, const CefString&, bool&) {
     if (shell_ || internal_page_ || foreign_ || !is_navigation || !state_->workspace) return nullptr;
     if (auto fixture=red::IntegrationFixtureResource(state_,request->GetURL().ToString()))return fixture;
+    // Reader mode: Sol answers the tab's own reader page; it never reaches the network.
+    if (!popup_ && red::IsReaderUrl(request->GetURL().ToString())) {
+      auto reader = red::ReaderResource(browser, request->GetURL().ToString());
+      if (state_->probe) CefPostTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, bool found) {
+        if (const auto state = weak.lock()) { auto data = CefDictionaryValue::Create(); data->SetBool("found", found); state->Record("reader_resource", data); }
+      }, std::weak_ptr<State>(state_), reader != nullptr));
+      if (reader) return reader;
+    }
     CefURLParts parts;
     if (!CefParseURL(request->GetURL(), parts) || !red::IsExternalProtocolScheme(CefString(&parts.scheme).ToString())) return nullptr;
     return this;
@@ -577,6 +589,7 @@ void Client::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
       if (const auto downloads = profile ? profile->downloads : state_->downloads) downloads->BrowserClosed(browser->GetIdentifier());
     }
     if (!shell_) red::ForgetPageTranslation(browser->GetIdentifier());
+    if (!shell_) red::ForgetReaderBrowser(browser->GetIdentifier());
     if (!shell_ && state_->panel_popup) state_->panel_popup->PageClosed(browser->GetIdentifier());
     if (MovablePage()) RemoveWindowSubclass(browser->GetHost()->GetWindowHandle(), PageWindowMessage, browser->GetIdentifier());
     PageClients().erase(browser->GetIdentifier());
@@ -740,6 +753,15 @@ bool Client::OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
       state_->Record("page_load_navigation", metrics);
     }
     if (shell_) return request->GetURL().ToString() != red::kUiUrl || !frame->IsMain();
+    // The gear on a reader page links to kReaderSettingsUrl: never loaded; it opens the reader settings
+    // when the tab shows its own reader page (reader/reader_mode.h). Before Link Peek routing.
+    if (request->GetURL().ToString() == red::kReaderSettingsUrl) {
+      if (!popup_ && !foreign_ && !internal_page_ && frame->IsMain() && red::Readers().Allowed(frame->GetURL().ToString(), browser->GetIdentifier()))
+        CefPostTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, int id) {
+          if (const auto state = weak.lock()) red::OpenReaderSettings(state, id);
+        }, std::weak_ptr<State>(state_), browser->GetIdentifier()));
+      return true;
+    }
     if (!popup_ && !foreign_ && !internal_page_ && state_->workspace) {
       const auto url = request->GetURL().ToString();
       if (state_->workspace->IsProtectedMedia(node_id_)) return !frame->IsMain() || url != "about:blank";
@@ -861,6 +883,9 @@ void Client::OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> 
     if (!shell_ && !popup_ && frame->IsMain() && state_->embedded) state_->embedded->SetLinkStatus(browser, "");
     if (foreign_) { if (frame->IsMain()) ResolveForeign(browser, url.ToString()); return; }
     if (!shell_ && !popup_ && !internal_page_ && frame->IsMain()) red::ScheduleIntegrationLiveCheck(state_,browser);
+    if (!shell_ && !popup_ && !foreign_ && !internal_page_ && frame->IsMain()) red::UpdateReaderBackground(browser, url.ToString());
+    // The site's own volume (site/site_volume.h); 100% on any other page.
+    if (!shell_ && !popup_ && !foreign_ && !internal_page_ && frame->IsMain()) red::ApplySiteVolume(state_, browser, url.ToString());
     if (!shell_ && !popup_ && frame->IsMain() && state_->workspace) {
       state_->workspace->OnTitleChanged(browser);
       state_->workspace->OnPageChanged(browser);
@@ -889,7 +914,7 @@ void Client::OnTitleChange(CefRefPtr<CefBrowser> browser, const CefString& title
     }
     const auto profile = red::ProfileForBrowser(state_,browser);
     const auto history = profile ? profile->history : state_->history;
-    if (!shell_ && !popup_ && !foreign_ && history && !state_->private_window) {
+    if (!shell_ && !popup_ && !foreign_ && history && !state_->private_window && !red::IsReaderUrl(browser->GetMainFrame()->GetURL().ToString())) {
       // Titles usually arrive before the load ends; remember it for the visit.
       title_url_ = browser->GetMainFrame()->GetURL().ToString(); title_ = title.ToString();
       history->UpdateTitle(title_url_, title_);
@@ -998,14 +1023,16 @@ void Client::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
         const auto url = frame->GetURL().ToString();
         const auto profile = red::ProfileForBrowser(state_,browser);
         const auto history = profile ? profile->history : state_->history;
-        if (!state_->private_window) { history->RecordVisit(url, url == title_url_ ? title_ : ""); visit_url_ = url; }
+        if (!state_->private_window && !red::IsReaderUrl(url)) { history->RecordVisit(url, url == title_url_ ? title_ : ""); visit_url_ = url; }
         red::OnPrivateProbeLoad(state_, url);
         red::OnLittleWindowProbeLoad(state_, url);
         red::OnHistoryProbeLoad(state_, browser, url);
         red::OnTabActionsProbeLoad(state_, url);
         red::OnAudibleProbeLoad(state_, browser, url);
+        red::OnReaderProbeLoad(state_, browser, url);
         red::OnVideoFramesProbeLoad(state_, browser, url);
         red::OnWebAudioProbeLoad(state_, browser, url);
+        red::OnTabVolumeProbeLoad(state_, browser, url);
         red::OnPipProbeLoad(state_, browser, url);
         red::OnSplitProbeLoad(state_, url);
         red::OnCaptureMuteProbeLoad(state_, browser, url);
