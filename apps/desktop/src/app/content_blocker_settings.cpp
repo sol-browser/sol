@@ -240,8 +240,9 @@ void ReadSiteBlocking(const std::shared_ptr<State>& state, const std::string& ur
     if (!error.empty() || !data) { done(unavailable, ""); return; }
     auto result = CefDictionaryValue::Create();
     result->SetBool("available", true);
-    result->SetBool("enabled", data->GetBool("netFilteringSwitch"));
-    // uBO 1.75: pageCounts.blocked.any (what its own popup shows).
+    // uBO 1.77 reports isTrustedSite (1.75 had the inverse, netFilteringSwitch).
+    result->SetBool("enabled", !data->GetBool("isTrustedSite"));
+    // pageCounts.blocked.any is what uBO's own popup shows.
     const auto counts = data->GetDictionary("pageCounts");
     result->SetDouble("blocked", Number(counts ? counts->GetDictionary("blocked") : nullptr, "any"));
     done(result, "");

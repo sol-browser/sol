@@ -1,21 +1,31 @@
 /* Boost editor window (sol://ui/boost.html). Dark like the other popovers, whatever the theme. */
 :root[data-ui="boost"], :root[data-ui="boost"] body { margin: 0; background: #1c1a20; color: #efedf2; color-scheme: dark; font: 13px/1.35 "Segoe UI", system-ui, sans-serif; }
 :root[data-ui="boost"] { --boost-accent: oklch(0.7037 0.1598 251.8); --boost-tile: #ffffff0d; --boost-tile-hover: #ffffff17; --boost-line: #ffffff14; }
-.boost-app { display: grid; gap: 8px; padding: 10px 10px 12px; user-select: none; }
-.boost-app[data-off="true"] :is(.boost-pad, .boost-row, .boost-fonts-box) { opacity: .55; }
+.boost-app { display: grid; gap: 7px; padding: 8px 10px 10px; user-select: none; }
+.boost-app[data-color-off="true"] .boost-pad { opacity: .45; filter: grayscale(.6); }
 .boost-app button { font: inherit; color: inherit; }
 .boost-app button:focus-visible, .boost-pad:focus-visible, .boost-css:focus-visible { outline: 2px solid var(--boost-accent); outline-offset: 2px; }
 
-.boost-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
-.boost-host { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
-.boost-power input { appearance: none; position: relative; display: block; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: #ffffff1f; box-shadow: inset 0 0 0 1px #ffffff2a; transition: background .15s; }
-.boost-power input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #d8d4de; transition: transform .15s; }
-.boost-power input:checked { background: var(--boost-accent); box-shadow: none; }
-.boost-power input:checked::after { transform: translateX(16px); background: #fff; }
-.boost-power input:disabled { opacity: .4; }
+/* Zen's header: close, the Boost's name (its menu), shuffle. */
+.boost-head { position: relative; display: flex; align-items: center; gap: 6px; min-height: 30px; }
+.boost-icon-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; opacity: .8; }
+.boost-icon-button:hover { background: var(--boost-tile-hover); opacity: 1; }
+.boost-name { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; gap: 4px; height: 28px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; font-weight: 650 !important; font-size: 13.5px !important; cursor: pointer; }
+.boost-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boost-name svg { flex: none; opacity: .55; }
+.boost-name:hover, .boost-name[aria-expanded="true"] { background: var(--boost-tile-hover); }
+.boost-name-input { flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 8px; border: 0; border-radius: 8px; background: #ffffff14; box-shadow: inset 0 0 0 1px var(--boost-accent); color: inherit; font: 650 13.5px "Segoe UI", system-ui, sans-serif; text-align: center; outline: none; user-select: text; }
+.boost-menu { position: absolute; top: 34px; left: 50%; z-index: 3; display: grid; min-width: 176px; padding: 5px; transform: translateX(-50%); border-radius: 11px; background: #2a2730; box-shadow: 0 14px 40px #000a, inset 0 0 0 1px #ffffff17; animation: boost-pop .14s cubic-bezier(.2,.8,.2,1); }
+.boost-menu hr { width: 100%; height: 1px; margin: 4px 0; border: 0; background: var(--boost-line); }
+.boost-menu-item { padding: 7px 10px; border: 0; border-radius: 7px; background: transparent; text-align: left; font-size: 12.5px !important; cursor: pointer; }
+.boost-menu-item:hover:not(:disabled) { background: var(--boost-accent); color: #fff; }
+.boost-menu-item:disabled { opacity: .4; cursor: default; }
+.boost-menu-item[data-danger="true"]:hover:not(:disabled) { background: #e11d48; }
+.boost-menu-scrim { position: fixed; inset: 0; z-index: 2; }
+@keyframes boost-pop { from { opacity: 0; transform: translate(-50%, -4px) scale(.97); } }
 
 /* Colour pad: dotted grid, a guide ring, the neutral centre and the tint dot linked to it. */
-.boost-pad { position: relative; aspect-ratio: 1; border-radius: 16px; touch-action: none; cursor: default; overflow: hidden;
+.boost-pad { position: relative; width: 78%; justify-self: center; aspect-ratio: 1; border-radius: 16px; touch-action: none; cursor: default; overflow: hidden;
   background: radial-gradient(#ffffff26 1px, transparent 1.3px) 0 0 / 11px 11px, #222027;
   box-shadow: inset 0 0 0 1px var(--boost-line), 0 0 0 3px #2b2830; }
 .boost-pad[data-dragging="true"] { cursor: grabbing; }
@@ -33,7 +43,7 @@
 .boost-row { display: grid; gap: 8px; }
 .boost-row.three { grid-template-columns: repeat(3, 1fr); }
 .boost-row.two { grid-template-columns: repeat(2, 1fr); }
-.boost-tile, .boost-wide { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 10px; border: 0; border-radius: 9px; background: var(--boost-tile); cursor: pointer; }
+.boost-tile, .boost-wide { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: var(--boost-tile); cursor: pointer; }
 .boost-tile:hover:not(:disabled), .boost-wide:hover:not(:disabled) { background: var(--boost-tile-hover); }
 .boost-tile[aria-pressed="true"], .boost-wide[aria-pressed="true"] { background: oklch(0.7037 0.1598 251.8 / .22); box-shadow: inset 0 0 0 1px oklch(0.7037 0.1598 251.8 / .7); }
 .boost-tile:disabled, .boost-wide:disabled { opacity: .4; cursor: default; }
@@ -50,24 +60,65 @@
 
 .boost-fonts-box { display: grid; gap: 6px; padding: 8px; border-radius: 12px; background: #ffffff08; }
 ul.boost-fonts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; }
-.boost-fonts button { width: 100%; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; font-size: 14px; cursor: pointer; }
+.boost-fonts button { width: 100%; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; font-size: 14px; cursor: pointer; }
 .boost-fonts button:hover { background: var(--boost-tile-hover); }
 .boost-fonts button[aria-pressed="true"] { background: oklch(0.7037 0.1598 251.8 / .28); box-shadow: inset 0 0 0 1px var(--boost-accent); }
 .boost-font-name { padding: 4px 4px 0; border-top: 1px solid var(--boost-line); font-size: 12px; font-weight: 600; opacity: .6; }
 
 .boost-hint { margin: -4px 4px 0; font-size: 12px; opacity: .7; }
-.boost-hint code, .boost-zaps code { font: 11.5px Consolas, "Cascadia Mono", monospace; }
-ul.boost-zaps { display: grid; gap: 2px; max-height: 132px; overflow: auto; margin: -4px 0 0; padding: 0; list-style: none; }
-.boost-zaps li { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 7px; background: #ffffff08; }
-.boost-zaps code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .8; }
-.boost-zaps button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
-.boost-zaps button:hover { background: var(--boost-tile-hover); }
+.boost-hint code { font: 11.5px Consolas, "Cascadia Mono", monospace; }
+
+/* Zap and Focus: two tiles, one lit while its picker runs on the page (same red/blue as the page outline). */
+.boost-tools { --zap: #f43f5e; --focus: #60a5fa; }
+.boost-tool { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 60px; padding: 8px 6px;
+  border: 0; border-radius: 11px; background: var(--boost-tile); font-weight: 600; font-size: 12.5px; line-height: 1.2; text-align: center; cursor: pointer;
+  transition: background .15s, box-shadow .15s; }
+.boost-tool:hover:not(:disabled) { background: var(--boost-tile-hover); }
+.boost-tool:disabled { opacity: .4; cursor: default; }
+.boost-wide.boost-tool { --zap: #f43f5e; --focus: #60a5fa; flex-direction: row; justify-content: space-between; gap: 6px; min-height: 34px; padding: 0 12px; font-size: 13px; }
+.boost-tool[data-mode="zap"] { --c: var(--zap); }
+.boost-tool[data-mode="focus"] { --c: var(--focus); }
+.boost-tool[aria-pressed="true"] { background: color-mix(in srgb, var(--c) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent); }
+.boost-tool[data-picking="true"] { background: color-mix(in srgb, var(--c) 24%, transparent); box-shadow: inset 0 0 0 1.5px var(--c), 0 0 18px -6px var(--c); }
+.boost-tool[data-picking="true"] svg { color: var(--c); animation: boost-blink 1.3s ease-in-out infinite; }
+@keyframes boost-blink { 50% { opacity: .4; } }
+.boost-wide .boost-count { position: static; }
+.boost-count { position: absolute; top: 6px; right: 7px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px;
+  background: var(--c, var(--zap)); color: #fff; font: 700 11px/18px "Segoe UI", system-ui, sans-serif; text-align: center; }
+.boost-live { display: flex; gap: 7px; align-items: baseline; opacity: .85; }
+.boost-live::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #f43f5e; transform: translateY(-1px); animation: boost-blink 1.3s ease-in-out infinite; }
+.boost-live[data-mode="focus"]::before { background: #60a5fa; }
+
+/* What Zap hid and what Focus keeps: readable names, the selector in the tooltip. */
+.boost-picks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: -2px; padding: 6px; border-radius: 12px; background: #ffffff08; }
+.boost-picks-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 0 6px; font-size: 11.5px; }
+.boost-picks-head span { opacity: .6; font-weight: 600; }
+.boost-picks-head button { padding: 3px 7px; border: 0; border-radius: 6px; background: transparent; font-size: 11.5px; color: #c9c4d1; cursor: pointer; }
+.boost-picks-head button:hover { background: var(--boost-tile-hover); color: #fff; }
+ul.boost-zaps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 156px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.boost-pick { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 3px 0 9px; border-radius: 8px; background: #ffffff08; }
+.boost-pick[data-mode="zap"]::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: #f43f5e; opacity: .85; }
+.boost-pick[data-mode="focus"] { padding-left: 7px; background: #60a5fa1c; }
+.boost-pick[data-mode="focus"] svg { flex: none; color: #60a5fa; }
+.boost-pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.boost-pick button { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; opacity: .7; cursor: pointer; }
+.boost-pick button:hover { background: var(--boost-tile-hover); opacity: 1; }
 
 .boost-code-box { display: grid; gap: 6px; }
 .boost-css { box-sizing: border-box; width: 100%; min-height: 140px; max-height: 50vh; margin: 0; padding: 8px; resize: vertical; border: 0; border-radius: 10px; background: #ffffff0d; box-shadow: inset 0 0 0 1px #ffffff1c; color: inherit; font: 12px/1.45 Consolas, "Cascadia Mono", monospace; tab-size: 2; user-select: text; }
 .boost-error { margin: 0; padding: 8px 10px; border-radius: 8px; background: #f43f5e22; color: #fda4af; font-size: 12px; }
-.boost-foot { display: flex; justify-content: flex-end; }
-.boost-foot button { padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: #c9c4d1; cursor: pointer; }
-.boost-foot button:hover:not(:disabled) { background: var(--boost-tile-hover); }
-.boost-foot button:disabled { opacity: .4; cursor: default; }
-@media (prefers-reduced-motion: reduce) { .boost-app * { transition: none !important; } }
+/* Footer: Zen's blue Share. */
+.boost-foot { display: flex; padding-top: 2px; }
+.boost-share { display: flex; flex: 1; align-items: center; justify-content: center; gap: 7px; height: 36px; border: 0; border-radius: 10px; background: var(--boost-accent); color: #fff !important; font-weight: 650 !important; cursor: pointer; transition: filter .12s; }
+.boost-share:hover:not(:disabled) { filter: brightness(1.08); }
+.boost-share:disabled { opacity: .4; cursor: default; }
+
+/* The code view (the window widens, as Zen's): back, the CSS, the element picker and the inspector. */
+.boost-host { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; opacity: .7; text-align: right; }
+.boost-code-view { grid-template-rows: auto 1fr auto auto; height: 100vh; box-sizing: border-box; }
+.boost-code-top { display: flex; align-items: center; gap: 10px; }
+.boost-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 9px; border: 0; border-radius: 9px; background: var(--boost-tile); font-weight: 600 !important; cursor: pointer; }
+.boost-chip:hover { background: var(--boost-tile-hover); }
+.boost-code-view .boost-css { min-height: 0; max-height: none; height: 100%; resize: none; }
+.boost-code-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .boost-app *, .boost-app *::before { transition: none !important; animation: none !important; } }

@@ -31,8 +31,15 @@ struct BoostSlot {
   std::string identifier;
   // Element picker (Zap/Focus) while the Boost editor waits for a pick; empty when not picking.
   std::string pick;
+  // The picker bar's localized texts (add, remove, done, unpick) and its numbered picks.
+  std::vector<std::string> pick_text, pick_items, pick_labels;
   bool binding = false;
   std::function<void(CefRefPtr<CefDictionaryValue>)> picked;
+  // A picture for a Zap's scatter (Page.captureScreenshot): its message id and who waits for its reply.
+  int capture = 0;
+  std::function<void(std::string)> captured;
+  std::string scatter;  // BoostScatterScript to run once with the next registration.
+  int dark = -1;        // Auto Dark Mode override sent to the page: -1 none yet, 0 cleared, 1 on.
 };
 struct WorkspaceData {
   std::filesystem::path path;

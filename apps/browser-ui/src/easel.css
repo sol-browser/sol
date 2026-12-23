@@ -1,0 +1,129 @@
+/* Easel boards (sol://ui/easel/<id>.html) and their list. The board's paper decides the
+   colors; the controls over it follow the paper's lightness. */
+.easel-page, .easel-swatch[data-paper] { --easel-paper: oklch(.25 .004 285); }
+.easel-page[data-paper=paper], .easel-swatch[data-paper=paper] { --easel-paper: oklch(.985 .002 100); }
+.easel-page[data-paper=sand], .easel-swatch[data-paper=sand] { --easel-paper: oklch(.93 .028 85); }
+.easel-page[data-paper=night], .easel-swatch[data-paper=night] { --easel-paper: oklch(.22 .035 265); }
+.easel-page[data-paper=moss], .easel-swatch[data-paper=moss] { --easel-paper: oklch(.31 .03 155); }
+.easel-page { --easel-text: oklch(.95 .003 285); --easel-muted: oklch(.73 .006 285); --easel-panel: oklch(.33 .006 285); --easel-line: oklch(1 0 0 / .09);
+  --easel-hover: oklch(1 0 0 / .09); --easel-accent: oklch(.72 .13 250);
+  --easel-red: oklch(.7 .18 25); --easel-orange: oklch(.76 .15 58); --easel-yellow: oklch(.87 .15 95); --easel-green: oklch(.77 .15 150);
+  --easel-blue: oklch(.72 .13 250); --easel-violet: oklch(.73 .14 305);
+  position: fixed; inset: 0; overflow: hidden; margin: 0; background: var(--easel-paper); color: var(--easel-text); color-scheme: dark;
+  font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; user-select: none; }
+.easel-page:is([data-paper=paper], [data-paper=sand]) { --easel-text: oklch(.27 .008 285); --easel-muted: oklch(.5 .008 285); --easel-panel: oklch(1 0 0); --easel-line: oklch(0 0 0 / .1);
+  --easel-hover: oklch(0 0 0 / .06); --easel-accent: oklch(.55 .17 250);
+  --easel-red: oklch(.57 .2 25); --easel-orange: oklch(.65 .17 50); --easel-yellow: oklch(.76 .15 88); --easel-green: oklch(.56 .14 150);
+  --easel-blue: oklch(.55 .17 250); --easel-violet: oklch(.53 .19 300); color-scheme: light; }
+.easel-page button { font: inherit; color: inherit; background: none; border: 0; cursor: default; }
+.easel-page :focus-visible { outline: 2px solid var(--easel-accent); outline-offset: 1px; }
+
+.easel-page .easel-view { position: absolute; inset: 0; overflow: hidden; touch-action: none; outline: none; }
+.easel-view[data-cursor=grab], .easel-view[data-cursor=grab] * { cursor: grab; }
+.easel-view[data-cursor=grabbing], .easel-view[data-cursor=grabbing] * { cursor: grabbing; }
+.easel-view[data-cursor=crosshair], .easel-view[data-cursor=crosshair] * { cursor: crosshair; }
+.easel-view[data-cursor=text], .easel-view[data-cursor=text] * { cursor: text; }
+.easel-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.easel-item { position: absolute; box-sizing: border-box; max-width: none; }
+.easel-drawing { overflow: visible; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.easel-drawing [data-item] { pointer-events: stroke; }
+.easel-text { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; line-height: 1.35; white-space: pre-wrap; overflow-wrap: break-word; }
+.easel-page .easel-writer { position: absolute; field-sizing: content; width: max-content; min-width: 1ch; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; background: none;
+  user-select: text; outline: 1px solid var(--easel-accent); outline-offset: 5px; }
+[data-color=auto] { color: var(--easel-text); } [data-color=red] { color: var(--easel-red); } [data-color=orange] { color: var(--easel-orange); }
+[data-color=yellow] { color: var(--easel-yellow); } [data-color=green] { color: var(--easel-green); } [data-color=blue] { color: var(--easel-blue); }
+[data-color=violet] { color: var(--easel-violet); }
+.easel-link { display: flex; align-items: center; gap: 12px; padding: 0 16px; border-radius: 12px; background: var(--easel-panel); }
+.easel-link svg { flex: none; color: var(--easel-muted); }
+.easel-link span { min-width: 0; display: grid; }
+.easel-link strong { font-size: 14px; font-weight: 600; }
+.easel-link small { font-size: 12px; color: var(--easel-muted); }
+.easel-link strong, .easel-link small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.easel-card { overflow: hidden; border-radius: 12px; background: var(--easel-panel); box-shadow: 0 0 0 1px var(--easel-line); }
+.easel-card img { display: block; width: 100%; }
+.easel-live { position: absolute; left: 0; top: 0; width: 100%; }
+.easel-live canvas { display: block; width: 100%; height: 100%; visibility: hidden; pointer-events: none; }
+.easel-live canvas[data-painted] { visibility: visible; }
+.easel-live[data-interactive] canvas { pointer-events: auto; }
+.easel-page .easel-live textarea { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; }
+.easel-card[data-live] { box-shadow: 0 0 0 1.5px var(--easel-accent); }
+.easel-card[data-state=updating] img { opacity: .6; transition: opacity .2s; }
+.easel-card-strip { box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 12px; }
+.easel-card-strip > svg { flex: none; color: var(--easel-muted); }
+.easel-card-strip span { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
+.easel-card-strip strong { font-size: 12.5px; font-weight: 600; }
+.easel-card-strip small { font-size: 11px; color: var(--easel-muted); }
+.easel-card:is([data-state=failed], [data-state=moved]) small { color: var(--easel-orange); }
+.easel-card-strip strong, .easel-card-strip small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.easel-page .easel-card-strip button { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 7px; color: var(--easel-muted); }
+.easel-page .easel-card-strip button:hover { background: var(--easel-hover); color: var(--easel-text); }
+
+.easel-marquee { position: absolute; pointer-events: none; border: 1px solid var(--easel-accent); background: color-mix(in oklch, var(--easel-accent) 14%, transparent); }
+.easel-selection { position: absolute; pointer-events: none; box-sizing: border-box; border: 1.5px solid var(--easel-accent); border-radius: 4px; }
+.easel-handle { position: absolute; right: -7px; bottom: -7px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; pointer-events: auto;
+  background: var(--easel-paper); border: 2px solid var(--easel-accent); }
+.easel-view .easel-handle { cursor: nwse-resize; }
+.easel-hint { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; color: var(--easel-muted); font-size: 15px; pointer-events: none; }
+
+.easel-bar, .easel-actions { display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; background: var(--easel-panel);
+  box-shadow: 0 0 0 1px var(--easel-line), 0 4px 16px oklch(0 0 0 / .16); }
+.easel-action { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 8px; }
+.easel-page .easel-action:hover:not(:disabled) { background: var(--easel-hover); }
+.easel-page .easel-action:disabled { opacity: .35; }
+.easel-page .easel-action[aria-pressed=true] { background: color-mix(in oklch, var(--easel-accent) 26%, transparent); }
+.easel-split { width: 1px; height: 20px; margin: 0 4px; background: var(--easel-line); }
+/* The name in the middle, the board's own buttons at the right; the paper fades in behind them over what is drawn there. */
+.easel-top { position: absolute; inset: 0 0 auto; height: 92px; box-sizing: border-box; padding: 14px 16px 0; display: flex; justify-content: flex-end; align-items: flex-start; pointer-events: none;
+  background: linear-gradient(var(--easel-paper) 45%, transparent); }
+.easel-top > .easel-bar, .easel-heading > * { pointer-events: auto; }
+.easel-heading { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); max-width: calc(100% - 420px); display: grid; justify-items: center; }
+.easel-heading > div { display: flex; align-items: center; min-height: 20px; }
+.easel-papers { position: absolute; right: 16px; top: 64px; }
+.easel-page .easel-kind { height: 34px; padding: 0 12px; border-radius: 8px; white-space: nowrap; }
+.easel-every { position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); }
+.easel-page .easel-kind[aria-pressed=true] { background: color-mix(in oklch, var(--easel-accent) 26%, transparent); }
+.easel-page .easel-kind:not([aria-pressed=true]):hover { background: var(--easel-hover); }
+.easel-name { field-sizing: content; min-width: 120px; max-width: 100%; height: 44px; box-sizing: border-box; padding: 0 14px; border: 0; border-radius: 10px; background: none; color: inherit;
+  text-align: center; text-overflow: ellipsis; font: 650 28px/1.2 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.01em; }
+/* The caret shows where typing goes: no frame around the name. */
+.easel-name:hover:not(:focus) { background: var(--easel-hover); }
+.easel-page .easel-name:focus-visible { outline: none; }
+.easel-name::placeholder { color: var(--easel-muted); }
+.easel-status { padding: 0 6px; color: var(--easel-muted); font-size: 12px; }
+.easel-status:is([data-status=failed], [data-status=conflict]) { color: var(--easel-red); }
+.easel-page .easel-reload { height: 28px; margin-right: 4px; padding: 0 10px; border-radius: 8px; background: var(--easel-hover); }
+.easel-tools { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; }
+.easel-style { gap: 10px; }
+.easel-style > div { display: flex; }
+.easel-swatch { width: 18px; height: 18px; border-radius: 50%; background: currentColor; }
+.easel-swatch[data-paper] { background: var(--easel-paper); box-shadow: 0 0 0 1px var(--easel-muted); }
+.easel-paper-now { width: 17px; height: 17px; border-radius: 5px; background: var(--easel-paper); box-shadow: 0 0 0 1.5px var(--easel-muted); }
+.easel-line { width: 18px; height: 2px; border-radius: 9px; background: currentColor; }
+.easel-line[data-width="4"] { height: 4px; }
+.easel-line[data-width="9"] { height: 8px; }
+.easel-zoom { position: absolute; right: 16px; bottom: 18px; }
+.easel-page .easel-percent { min-width: 48px; height: 34px; padding: 0; border-radius: 8px; font-variant-numeric: tabular-nums; }
+.easel-page .easel-percent:hover { background: var(--easel-hover); }
+.easel-actions { position: absolute; transform: translateX(-50%); }
+.easel-notice { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); max-width: min(520px, 90vw); margin: 0; padding: 10px 16px; border-radius: 10px;
+  background: var(--easel-text); color: var(--easel-paper); }
+.easel-problem { display: grid; place-content: center; justify-items: center; gap: 12px; }
+.easel-page.easel-problem button { height: 34px; padding: 0 14px; border-radius: 10px; background: var(--easel-panel); }
+@media (max-width: 900px) { .easel-zoom { bottom: 72px; } }
+@media (max-width: 760px) { .easel-heading { left: 16px; transform: none; max-width: calc(100% - 226px); justify-items: start; } .easel-name { min-width: 0; font-size: 21px; text-align: start; }
+  .easel-heading > div { padding-left: 8px; } .easel-zoom { bottom: 126px; } }
+
+.easels-page .hp-header, .easels-page .hp-error, .easels-list, .easels-deleted, .easels-empty { max-width: 860px; margin-left: auto; margin-right: auto; }
+.easels-list { list-style: none; margin-top: 8px; padding: 0; }
+.easels-list li { display: flex; align-items: center; border-radius: 10px; }
+.easels-list li:hover { background: var(--hp-fill); }
+.easels-page .easels-open { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 16px; padding: 14px 12px; border-radius: 10px; text-align: left; }
+.easels-open strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--hp-strong); }
+.easels-open span { flex: none; color: var(--hp-muted); }
+.easels-page .easels-delete { display: inline-grid; place-items: center; width: 34px; height: 34px; margin-right: 8px; border-radius: 8px; color: var(--hp-muted); }
+.easels-delete .icon { width: 15px; height: 15px; }
+.easels-page .easels-delete:hover { background: var(--hp-fill-strong); color: var(--hp-danger); }
+.easels-deleted { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--hp-panel); }
+.easels-empty { padding-top: 48px; color: var(--hp-muted); }
+.easels-empty h2 { margin: 0; font-size: 17px; color: var(--hp-strong); }

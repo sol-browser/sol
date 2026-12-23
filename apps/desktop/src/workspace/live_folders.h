@@ -18,6 +18,8 @@ struct LivePull {
   std::string owner, repo, title;  // title: plain text, at most 300 bytes
   int number = 0;
   bool draft = false;
+  std::string author, status, checks;
+  int comments = -1;
   bool operator==(const LivePull&) const = default;
 };
 // "https://github.com/<owner>/<repo>/pull/<number>": the row's key and its tab's URL.
@@ -36,6 +38,7 @@ std::optional<GitHubPullSearch> ParseGitHubPullSearch(std::string_view json);
 // The two searches: review requests, then the user's own pull requests.
 std::string GitHubReviewSearchUrl();
 std::string GitHubAuthoredSearchUrl();
+std::string GitHubChecksSearchUrl(std::string_view status);
 
 // "Ab<em>c</em> &amp; d" -> "Abc & d": tags removed, common entities decoded, whitespace
 // collapsed, cut at |max_bytes| on a UTF-8 boundary.

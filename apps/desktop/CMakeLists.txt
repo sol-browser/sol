@@ -53,7 +53,7 @@ target_sources(${CEF_TARGET} PRIVATE src/workspace/profiles_controller.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/experiments/profiles_probe.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/experiments/profile_settings_probe.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/experiments/site_search_probe.cpp)
-target_sources(${CEF_TARGET} PRIVATE src/integrations/live_reader.cpp src/integrations/integration_previews.cpp)
+target_sources(${CEF_TARGET} PRIVATE src/integrations/live_reader.cpp src/integrations/integration_previews.cpp src/integrations/recent_documents.cpp src/integrations/profile_cache.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/experiments/google_integrations_probe.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/experiments/integration_live_check.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/app/auto_archive.cpp src/workspace/auto_archive_controller.cpp)
@@ -80,6 +80,7 @@ target_sources(${CEF_TARGET} PRIVATE src/experiments/browsing_probe.cpp
   src/site/boost_store.cpp
   src/windows/boosts.cpp
   src/windows/boost_window.cpp
+  src/windows/boost_library.cpp
   src/windows/update_window.cpp
   src/windows/page_capture.cpp
   src/windows/capture_window.cpp
@@ -106,7 +107,13 @@ target_sources(${CEF_TARGET} PRIVATE src/experiments/browsing_probe.cpp
   src/experiments/tab_actions_probe.cpp
   src/experiments/audible_probe.cpp
   src/experiments/reader_probe.cpp
+  src/experiments/easel_probe.cpp
+  src/experiments/easel_board_probe.cpp
   src/reader/reader_mode.cpp
+  src/easels/easel_store.cpp
+  src/easels/easel_commands.cpp
+  src/easels/easel_page.cpp
+  src/easels/easel_live.cpp
   src/experiments/video_frames_probe.cpp
   src/experiments/web_audio_probe.cpp
   src/experiments/tab_volume_probe.cpp
@@ -142,7 +149,7 @@ foreach(locale en uk)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${catalog}")
   file(READ "${catalog}" catalog_${locale})
 endforeach()
-set(interface_entries "settings.title" "native.settings.title" "history.title" "settings.section.downloads")
+set(interface_entries "settings.title" "native.settings.title" "history.title" "settings.section.downloads" "easel.title" "easel.list.title" "easel.added" "easel.addFailed")
 string(JSON count LENGTH "${catalog_en}")
 math(EXPR last "${count} - 1")
 foreach(index RANGE ${last})
@@ -389,6 +396,12 @@ add_executable(boost_store_test "${CMAKE_SOURCE_DIR}/tests/native/boost_store_te
 target_include_directories(boost_store_test PRIVATE src)
 target_compile_options(boost_store_test PRIVATE /W4 /WX)
 add_test(NAME boost_store COMMAND boost_store_test)
+
+add_executable(easel_store_test "${CMAKE_SOURCE_DIR}/tests/native/easel_store_test.cpp" src/easels/easel_store.cpp)
+target_link_libraries(easel_store_test PRIVATE import_formats bcrypt)
+target_compile_options(easel_store_test PRIVATE /W4 /WX /utf-8)
+set_property(TARGET easel_store_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+add_test(NAME easel_store COMMAND easel_store_test)
 
 add_executable(favicon_cache_test "${CMAKE_SOURCE_DIR}/tests/native/favicon_cache_test.cpp")
 target_include_directories(favicon_cache_test PRIVATE src)

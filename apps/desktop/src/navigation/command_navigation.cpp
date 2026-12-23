@@ -216,7 +216,7 @@ std::optional<CommandDestination> ResolveCommandInput(std::string_view raw, std:
 }
 
 std::string_view MatchCommandInternalPage(std::string_view text) {
-  if (IsInternalPageUrl(text)) return text == kHistoryUrl ? kHistoryUrl : kDownloadsUrl;
+  if (IsInternalPageUrl(text)) return text;
   auto lower = Utf8(Lower(Wide(TrimCommandText(text))));
   while (lower.ends_with('/')) lower.pop_back();
   return InternalPageForAddress(lower);
@@ -224,7 +224,7 @@ std::string_view MatchCommandInternalPage(std::string_view text) {
 
 std::string CommandShownAddress(std::string_view url) {
   const auto page = MatchCommandInternalPage(url);
-  return page == kHistoryUrl ? "sol://history" : page == kDownloadsUrl ? "sol://downloads" : std::string(url);
+  return std::string(page.empty() ? url : ShownAddress(page));
 }
 
 const SiteSearch* MatchCommandSiteSearch(std::span<const SiteSearch> sites, std::string_view text) {

@@ -1,4 +1,6 @@
 #include "site/site_data.h"
+#include "app/browsing_profiles.h"
+#include "integrations/profile_cache.h"
 #include "include/base/cef_callback.h"
 #include "include/cef_cookie.h"
 #include "include/cef_parser.h"
@@ -12,6 +14,18 @@ std::string Host(CefRefPtr<CefBrowser> browser) {
   CefURLParts parts;
   if (!browser || SiteOrigin(browser).empty() || !CefParseURL(browser->GetMainFrame()->GetURL(), parts)) return "";
   return CefString(&parts.host).ToString();
+}
+void ClearIntegrationCache(const std::shared_ptr<State>& state, const std::string& host) {
+  auto profile = ProfileForBrowser(state, state->content);
+  if (!profile || !profile->integration_cache) return;
+  if (host == "figma.com" || host.ends_with(".figma.com")) {
+    profile->recent_documents.erase("figma.com");
+    profile->recent_documents.erase("www.figma.com");
+    profile->integration_cache->ClearFiles();
+  }
+  if (host == "mail.google.com") profile->integration_cache->ClearIndicators("gmail");
+  if (host == "calendar.google.com") profile->integration_cache->ClearIndicators("googleCalendar");
+  if (host == "github.com" || host.ends_with(".github.com")) profile->integration_cache->ClearAvatars();
 }
 void Done(const std::shared_ptr<State>& state, int browser_id, const std::wstring& title) {
   // Only if the same page is still visible.
@@ -47,6 +61,7 @@ class SiteCookies final : public CefCookieVisitor {
 void ClearSiteCookies(const std::shared_ptr<State>& state) {
   const auto host = Host(state->content);
   if (host.empty()) return;
+  ClearIntegrationCache(state, host);
   auto manager = state->content->GetHost()->GetRequestContext()->GetCookieManager(nullptr);
   if (!manager || !manager->VisitAllCookies(new SiteCookies(state, state->content->GetIdentifier(), host)))
     if (state->embedded) state->embedded->Notify("clear", L"Could not clear cookies");
@@ -54,6 +69,7 @@ void ClearSiteCookies(const std::shared_ptr<State>& state) {
 void ClearSiteCache(const std::shared_ptr<State>& state) {
   auto origin = SiteOrigin(state->content);
   if (origin.empty()) return;
+  ClearIntegrationCache(state, Host(state->content));
   origin.pop_back();  // DevTools expects the origin without the trailing slash.
   auto params = CefDictionaryValue::Create();
   params->SetString("origin", origin);

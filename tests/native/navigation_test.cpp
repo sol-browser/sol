@@ -22,26 +22,17 @@ int main() {
   check(gmail && gmail->base=="https://mail.google.com/mail/u/1/" && calendar && calendar->id=="googleCalendar","Google cards preserve account routes");
   for(const auto* url:{"https://mail.google.com.evil.test/mail/u/0/","https://mail.google.com/mail/","https://mail.google.com/mail/u/user/","https://user@mail.google.com/mail/u/0/"})check(!red::GoogleIntegration(url),"reject ambiguous/spoofed Google accounts");
   check(red::GoogleMessageId("1234567890abcdef")&&!red::GoogleMessageId("javascript:alert(1)")&&!red::CalendarEventId("x');alert(1)//"),"bounded Google row tokens");
-  const auto outlook=red::LiveIntegration("https://outlook.live.com/mail/0/inbox");
   check(red::MailboxTarget("https://mail.google.com/mail/u/2/#sent")=="https://mail.google.com/mail/u/2/#inbox"&&
-        red::MailboxTarget("https://mail.google.com/")=="https://mail.google.com/mail/u/0/#inbox"&&
-        red::MailboxTarget("https://outlook.live.com/mail/1/deleteditems?view=wide")=="https://outlook.live.com/mail/1/inbox",
+        red::MailboxTarget("https://mail.google.com/")=="https://mail.google.com/mail/u/0/#inbox",
         "mailbox preview normalizes folder while preserving the saved account");
   check(!red::MailboxTarget("https://docs.google.com/document/d/1")&&!red::MailboxTarget("https://outlook.live.com/calendar/0")&&
         red::IsMailboxInbox("https://mail.google.com/mail/u/2/#inbox","https://mail.google.com/mail/u/2/?ui=2#inbox")&&
-        !red::IsMailboxInbox("https://mail.google.com/mail/u/2/#inbox","https://mail.google.com/mail/u/1/#inbox")&&
-        !red::IsMailboxInbox("https://outlook.live.com/mail/1/inbox","https://outlook.live.com/mail/1/junkemail"),
+        !red::IsMailboxInbox("https://mail.google.com/mail/u/2/#inbox","https://mail.google.com/mail/u/1/#inbox"),
         "background reads cannot switch account or use the current folder");
-  check(red::PreviewTarget("https://outlook.live.com/mail/0/inbox")=="https://outlook.live.com/mail/"&&
-        red::IsPreviewPage("https://outlook.live.com/mail/","https://outlook.live.com/mail/")&&
-        red::IsPreviewPage("https://outlook.live.com/mail/","https://outlook.live.com/mail/0/inbox")&&
-        !red::IsPreviewPage("https://outlook.live.com/mail/","https://outlook.live.com/mail/1/inbox"),
-        "consumer Outlook starts at its working root without crossing accounts");
-  check(red::IsOutlookSignIn("https://outlook.live.com/mail/","https://login.live.com/oauth20_authorize.srf") &&
-        red::IsOutlookSignIn("https://outlook.live.com/mail/","https://login.microsoftonline.com/common/oauth2/authorize") &&
-        !red::IsOutlookSignIn("https://outlook.live.com/mail/","https://login.live.com.evil.test/") &&
-        !red::IsOutlookSignIn("https://mail.google.com/mail/u/0/#inbox","https://login.live.com/"),
-        "Outlook sign-in detection is exact and provider-scoped");
+  // Outlook Mail was removed (2026-12-21): its pins are plain tabs again, with no card or badge.
+  check(!red::MailboxTarget("https://outlook.live.com/mail/0/inbox")&&!red::PreviewTarget("https://outlook.live.com/mail/")&&
+        !red::FindIntegrationSetting("outlookMail")&&red::FindStoredIntegrationSetting("outlookMail"),
+        "removed Outlook has no preview but its saved setting still loads");
   check(red::PreviewTarget("https://calendar.google.com/calendar/")=="https://calendar.google.com/calendar/u/0/r"&&
         red::PreviewTarget("https://calendar.google.com/calendar/u/2/r/week/2025/5/20")=="https://calendar.google.com/calendar/u/2/r"&&
         red::IsPreviewPage("https://calendar.google.com/calendar/u/2/r","https://calendar.google.com/calendar/u/2/r/week/2025/5/20")&&
@@ -58,12 +49,8 @@ int main() {
   check(red::GmailInboxSearch(gmail_inbox,true).ends_with("#search/in%3Ainbox+is%3Aunread+newer_than%3A7d") &&
         !red::IsGmailInboxSearch(gmail_inbox,"https://mail.google.com/mail/u/2/#search/in%3Ainbox+is%3Aunread",true),
         "Gmail unread search covers the last week only; the old unbounded query is not accepted");
-  check(outlook&&outlook->id=="outlookMail"&&outlook->IsMail()&&
-        red::IntegrationRowToken(*outlook,"AAMk/Owned+Row==")&&!red::IntegrationRowToken(*outlook,"with spaces")&&
-        !red::IntegrationRowToken(*outlook,std::string(1025,'a')),"Outlook accepts bounded opaque conversation IDs");
-  for(const auto* url:{"https://outlook.live.com/calendar/","https://outlook.live.com/mailbox/","https://outlook.office.com/mail/",
-                      "https://outlook.live.com.evil.test/mail/","https://user@outlook.live.com/mail/","https://outlook.live.com:444/mail/"})
-    check(!red::LiveIntegration(url),"reject unsupported or spoofed Outlook sources");
+  for(const auto* url:{"https://outlook.live.com/mail/0/inbox","https://outlook.live.com/calendar/","https://outlook.office.com/mail/"})
+    check(!red::LiveIntegration(url),"Outlook is not a live integration");
   check(red::IntegrationJoinUrl("https://meet.google.com/abc-defg-hij")&&!red::IntegrationJoinUrl("https://meet.google.com.evil.test/abc")&&!red::IntegrationJoinUrl("https://user:pass@meet.google.com/abc")&&!red::IntegrationJoinUrl("http://zoom.us/j/123"),"strict meeting destinations");
   check(red::CommandDocumentUrl("newGoogleDoc")=="https://docs.new/" && red::CommandDocumentUrl("newWordDoc")=="https://word.new/", "fixed document creation URLs");
   check(red::CommandDocumentUrl("newFigmaDesign")=="https://figma.new/" && red::CommandShortcut("newFigmaDesign")==Shortcut::NewTab,
@@ -117,7 +104,9 @@ int main() {
   check(figma && red::RecentIntegrationPage(*figma,"https://www.figma.com/files/team/123/drafts") &&
         !red::RecentIntegrationPage(*figma,"https://figma.com/design/new") &&
         !red::RecentIntegrationPage(*figma,"https://figma.com.evil.test/files/team/123/drafts"),"Figma Drafts is allowed alongside files, creation and spoof hosts are excluded");
-  for (const auto* url : {"https://notion.so/", "https://team.notion.site/", "https://linear.app/team", "https://team.atlassian.net/wiki/"})
+  check(red::RecentIntegration("https://app.notion.com/").has_value() &&
+        red::RecentIntegration("https://www.notion.so/").has_value(), "Notion workspace pins");
+  for (const auto* url : {"https://team.notion.site/", "https://linear.app/team", "https://team.atlassian.net/wiki/"})
     check(!red::RecentIntegration(url) && red::IntegrationForUrl(url).empty(), "Paused provider is unavailable in both the card and pin menu");
   check(red::XNotificationSite("https://x.com/home") && red::XNotificationSite("https://twitter.com/notifications") &&
         !red::XNotificationSite("https://x.com.evil.test/") && !red::XNotificationSite("https://user@x.com/") &&
@@ -191,18 +180,9 @@ int main() {
     check(!red::StartupBadgeFor(url, false), "X startup excludes links and other origins");
   for(const auto* url:{"http://figma.com/","https://figma.com.evil.test/","https://user:secret@figma.com/","https://figma.com:444/","https://team.atlassian.net/wiki-other"})check(!red::RecentIntegration(url),"integration origin policy");
   check(figma && !red::RecentIntegrationPage(*figma,"https://www.figma.com/login"),"exclude login pages");
-  check(red::FigmaFileKey("https://www.figma.com/design/QPMgAbc123/Abyss-Cup?node-id=0-1") == "QPMgAbc123" &&
-        red::FigmaFileKey("https://www.figma.com/design/QPMgAbc123?fuid=1") == "QPMgAbc123" &&
-        red::FigmaFileKey("https://www.figma.com/proto/FxzM9/Deck?node-id=0-1") == "FxzM9" &&
-        red::FigmaFileKey("https://www.figma.com/file/new?fuid=1").empty() &&
-        red::FigmaFileKey("https://www.figma.com/files/team/123/drafts").empty() &&
-        red::FigmaFileKey("https://figma.com.evil.test/design/QPMgAbc123").empty(), "Figma file keys ignore node, query and slug");
-  check(red::FigmaTitleName("Abyss Cup \xE2\x80\x93 Figma") == "Abyss Cup" && red::FigmaTitleName("Abyss Cup - Figma") == "Abyss Cup" &&
-        red::FigmaTitleName("Figma").empty() && red::FigmaTitleName("  Figma ").empty() &&
-        red::FigmaTitleName("Figma Design System \xE2\x80\x93 Figma") == "Figma Design System", "Figma titles drop Figma's own suffix");
-  check(red::FigmaUrlName("https://www.figma.com/design/QPMgAbc123/Abyss-Cup?node-id=0-1") == "Abyss Cup" &&
-        red::FigmaUrlName("https://www.figma.com/design/QPMgAbc123/%D0%9C%D0%B0%D0%BA%D0%B5%D1%82") == "\xD0\x9C\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82" &&
-        red::FigmaUrlName("https://www.figma.com/design/QPMgAbc123?fuid=1").empty(), "Figma file names come from the address slug");
+  check(figma && figma->query.empty(), "Figma has no profile history source");
+  check(figma && red::RecentIntegrationPage(*figma, "https://www.figma.com/file/abc") &&
+        !red::RecentIntegrationPage(*figma, "https://example.org/file/abc"), "Figma account file origins");
   check(red::ShortcutKey('L', true, false, false) == Shortcut::Address, "Ctrl+L");
   check(red::ShortcutKey(9, true, false, false) == Shortcut::RecentTab, "Ctrl+Tab goes by recent use");
   check(red::ShortcutKey(9, true, true, false) == Shortcut::RecentTabBack, "Ctrl+Shift+Tab goes back by recent use");

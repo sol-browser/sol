@@ -1,17 +1,26 @@
-import { useRef, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { DownloadAction, DownloadItem } from '../../../packages/browser-contracts/src';
 import { useMessages } from './i18n';
 import { Icon } from './Icon';
 import { extensionLabel, fraction, isActive, overallProgress, statusLine } from './downloads-model';
 import { FileIcon } from './FileIcon';
+import { useDownloadFlights } from './DownloadFlight';
 
-/** Top-bar button beside the sidebar toggle; a ring shows combined progress, a pulse marks a new download. */
+/** Top-bar button beside the sidebar toggle (or in the sidebar header); a ring
+ * shows combined progress. A new download flies in from the page
+ * (DownloadFlight) and the button takes it with a short response. |pulse| is
+ * the session's started-downloads counter. */
 export function DownloadsButton({ downloads, pulse, onOpen }: { downloads: DownloadItem[]; pulse: number; onOpen: (button: HTMLElement) => void }) {
   const t = useMessages();
   const { active, fraction: progress } = overallProgress(downloads);
-  return <button className="icon-button downloads-button" type="button" data-action="downloads" aria-label={t('settings.section.downloads')}
+  const button = useRef<HTMLButtonElement>(null);
+  // Each landing restarts the response (a new element replays its animation).
+  const [received, setReceived] = useState(0);
+  const flights = useDownloadFlights(pulse, downloads, button, () => setReceived(count => count + 1));
+  return <button ref={button} className="icon-button downloads-button" type="button" data-action="downloads" aria-label={t('settings.section.downloads')}
     aria-description={active ? t('downloads.progressCount', { count: active }) : undefined} onClick={e => onOpen(e.currentTarget)}>
-    <DownloadRing active={active > 0} fraction={progress} key={pulse} pulse={pulse > 0}><Icon name="download" /></DownloadRing>
+    <DownloadRing active={active > 0} fraction={progress} key={received} pulse={received > 0}><Icon name="download" /></DownloadRing>
+    {flights}
   </button>;
 }
 

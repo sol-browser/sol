@@ -60,6 +60,20 @@
   "library.title": {
     "defaultMessage": "Бібліотека"
   },
+  "library.boosts": { "defaultMessage": "Boosts" },
+  "library.boostsSearch": { "defaultMessage": "Шукати Boosts" },
+  "library.boostsEmpty": { "defaultMessage": "Boosts ще немає. Відкрийте керування сайтом і виберіть «Новий Boost»." },
+  "library.boostsNoMatch": { "defaultMessage": "Немає Boosts за цим пошуком" },
+  "library.boostEditHint": { "defaultMessage": "Відкрити сайт і редагувати цей Boost" },
+  "library.boostTurnOnHint": { "defaultMessage": "Увімкнути цей Boost" },
+  "library.boostDeleteNamed": { "defaultMessage": "Видалити {name}" },
+  "library.boostColors": { "defaultMessage": "кольори" },
+  "library.boostText": { "defaultMessage": "текст" },
+  "library.boostCss": { "defaultMessage": "CSS" },
+  "library.boostFocus": { "defaultMessage": "фокус" },
+  "library.boostZaps": { "defaultMessage": "{count, plural, one {# прихований} few {# приховані} many {# прихованих} other {# прихованого}}" },
+  "site.boostTurnOnNamed": { "defaultMessage": "Увімкнути {name}" },
+  "site.boostTurnOffNamed": { "defaultMessage": "Вимкнути {name}" },
   "library.routes": { "defaultMessage": "Маршрути" },
   "library.searchRoutes": { "defaultMessage": "Пошук маршрутів" },
   "library.newRoute": { "defaultMessage": "Новий маршрут" },
@@ -382,6 +396,9 @@
   },
   "sidebar.spaces": {
     "defaultMessage": "Простори"
+  },
+  "sidebar.create": {
+    "defaultMessage": "Створити…"
   },
   "sidebar.space.new": {
     "defaultMessage": "Новий простір"
@@ -1903,8 +1920,32 @@
   "sidebar.live.updated": {
     "defaultMessage": "Оновлено {time}"
   },
+  "sidebar.live.open": {
+    "defaultMessage": "Відкрито"
+  },
+  "sidebar.live.success": {
+    "defaultMessage": "Перевірки пройдено"
+  },
+  "sidebar.live.pending": {
+    "defaultMessage": "Очікування перевірок"
+  },
+  "sidebar.live.failure": {
+    "defaultMessage": "Перевірки не пройдено"
+  },
   "sidebar.live.draft": {
     "defaultMessage": "Чернетка"
+  },
+  "sidebar.live.statusApproved": {
+    "defaultMessage": "Схвалено"
+  },
+  "sidebar.live.statusChangesRequested": {
+    "defaultMessage": "Потрібні зміни"
+  },
+  "sidebar.live.statusReviewRequired": {
+    "defaultMessage": "Потрібне рев’ю"
+  },
+  "sidebar.live.statusInReview": {
+    "defaultMessage": "На рев’ю"
   },
   "native.sidebar.ResetAddress": {
     "defaultMessage": "Повернутися до збереженої адреси"
@@ -2563,7 +2604,7 @@
     "defaultMessage": "Редагувати Boost"
   },
   "site.boostCreate": {
-    "defaultMessage": "Оформити сайт через Boost"
+    "defaultMessage": "Новий Boost"
   },
   "site.on": {
     "defaultMessage": "Увімкнено"
@@ -2910,6 +2951,18 @@
     "defaultMessage": "Ні",
     "description": "Bold first word of a Yes/No setup choice; the rest follows it."
   },
+  "welcome.favorites.title": {
+    "defaultMessage": "Оберіть улюблені сайти"
+  },
+  "welcome.favorites.detail": {
+    "defaultMessage": "Ці сайти будуть угорі бічної панелі в усіх просторах цього профілю."
+  },
+  "welcome.favorites.skip": {
+    "defaultMessage": "Пропустити"
+  },
+  "welcome.favorites.full": {
+    "defaultMessage": "Вільних місць немає. Ви можете змінити обрані сайти на бічній панелі."
+  },
   "welcome.theme.title": {
     "defaultMessage": "Оберіть колір",
     "description": "First-run setup (Welcome.tsx)."
@@ -3129,6 +3182,51 @@
   },
   "theme.brightness": {
     "defaultMessage": "Яскравість"
+  },
+  "theme.cosmos": {
+    "defaultMessage": "Космос"
+  },
+  "theme.texture": {
+    "defaultMessage": "Текстура"
+  },
+  "theme.material": {
+    "defaultMessage": "Матеріал"
+  },
+  "theme.scene": {
+    "defaultMessage": "Картина"
+  },
+  "theme.strength": {
+    "defaultMessage": "Сила"
+  },
+  "theme.sand": {
+    "defaultMessage": "Пісок"
+  },
+  "theme.linen": {
+    "defaultMessage": "Льон"
+  },
+  "theme.denim": {
+    "defaultMessage": "Денім"
+  },
+  "theme.tweed": {
+    "defaultMessage": "Твід"
+  },
+  "theme.paper": {
+    "defaultMessage": "Папір"
+  },
+  "theme.aurora": {
+    "defaultMessage": "Полярне сяйво"
+  },
+  "theme.dunes": {
+    "defaultMessage": "Дюни"
+  },
+  "theme.silk": {
+    "defaultMessage": "Шовк"
+  },
+  "theme.peaks": {
+    "defaultMessage": "Гори"
+  },
+  "theme.storageError": {
+    "defaultMessage": "Не вдалося зберегти текстуру на цьому пристрої."
   },
   "theme.grain": {
     "defaultMessage": "Зернистість"
@@ -3367,6 +3465,21 @@
   "capture.download": {
     "defaultMessage": "Завантажити"
   },
+  "integrations.startsIn": {
+    "defaultMessage": "За {minutes} хв"
+  },
+  "integrations.inProgress": {
+    "defaultMessage": "Триває"
+  },
+  "integrations.joinShort": {
+    "defaultMessage": "Увійти"
+  },
+  "integrations.dismiss": {
+    "defaultMessage": "Приховати нагадування про зустріч"
+  },
+  "integrations.newEvent": {
+    "defaultMessage": "Нова подія"
+  },
   "integrations.now": {
     "defaultMessage": "Поточний місцевий час: {time}"
   },
@@ -3394,12 +3507,6 @@
   "integrations.loading": {
     "defaultMessage": "Завантаження попереднього перегляду…"
   },
-  "integrations.outlook": {
-    "defaultMessage": "Увійдіть до Outlook."
-  },
-  "integrations.outlookSignIn": {
-    "defaultMessage": "Увійти до Outlook"
-  },
   "integrations.openPinned": {
     "defaultMessage": "Відкрийте закріплену вкладку, щоб завантажити попередній перегляд."
   },
@@ -3411,6 +3518,15 @@
   },
   "integrations.noMail": {
     "defaultMessage": "За останній тиждень немає непрочитаних листів."
+  },
+  "integrations.tileMinutes": {
+    "defaultMessage": "{minutes} хв"
+  },
+  "integrations.tileNow": {
+    "defaultMessage": "Зараз"
+  },
+  "integrations.noAccountItems": {
+    "defaultMessage": "У цьому акаунті немає нещодавніх файлів."
   },
   "integrations.noPages": {
     "defaultMessage": "Тут з’являться сторінки, відвідані в цьому профілі."
@@ -3424,14 +3540,29 @@
   "settings.integration.gmail": {
     "defaultMessage": "Перегляд пошти й написання листів"
   },
-  "settings.integration.outlookMail": {
-    "defaultMessage": "Перегляд пошти й написання листів"
-  },
   "settings.integration.googleCalendar": {
     "defaultMessage": "Розклад і посилання на зустрічі"
   },
+  "settings.integration.notion": {
+    "defaultMessage": "Останні сторінки та створення нових"
+  },
+  "integrations.newPage": {
+    "defaultMessage": "Нова сторінка Notion"
+  },
+  "integrations.signIn": {
+    "defaultMessage": "Увійдіть у {name}, щоб бачити останні документи."
+  },
+  "integrations.accountUnavailable": {
+    "defaultMessage": "Не вдалося завантажити останні документи."
+  },
+  "integrations.accountRecents": {
+    "defaultMessage": "Показати останні з мого акаунта {name}"
+  },
+  "integrations.useHistory": {
+    "defaultMessage": "Локальна історія"
+  },
   "settings.integration.figma": {
-    "defaultMessage": "Нещодавні сторінки й нові дизайни"
+    "defaultMessage": "Нещодавні файли акаунта й нові дизайни"
   },
   "settings.integration.whatsapp": {
     "defaultMessage": "Позначка непрочитаних і перевірка під час запуску"
@@ -3623,7 +3754,7 @@
     "defaultMessage": "Приховати елементи"
   },
   "boost.zapHint": {
-    "defaultMessage": "Натискайте елементи сторінки, щоб приховати їх. Esc завершує вибір."
+    "defaultMessage": "Клацайте елементи сторінки, щоб прибрати їх. Панель унизу сторінки повертає їх."
   },
   "boost.hidden": {
     "defaultMessage": "Приховані елементи"
@@ -3644,7 +3775,7 @@
     "defaultMessage": "Зосередитися"
   },
   "boost.focusHint": {
-    "defaultMessage": "Натисніть частину сторінки, яку хочете залишити. Решту буде приховано."
+    "defaultMessage": "Клацайте частини сторінки, які залишити; решту буде приховано. Панель унизу їх відпускає."
   },
   "boost.code": {
     "defaultMessage": "Код"
@@ -3655,8 +3786,101 @@
   "boost.closed": {
     "defaultMessage": "Початкову сторінку закрито. Щоб приховати елементи або зосередитися на частині сторінки, відкрийте її знову."
   },
+  "boost.barZap": {
+    "defaultMessage": "Клацайте елементи сторінки, щоб прибрати їх"
+  },
+  "boost.barUnzap": {
+    "defaultMessage": "Клацніть номер, щоб повернути елемент"
+  },
+  "boost.barFocus": {
+    "defaultMessage": "Клацайте частини сторінки, які залишити"
+  },
+  "boost.barUnfocus": {
+    "defaultMessage": "Клацніть номер, щоб більше не залишати частину"
+  },
+  "boost.barCss": {
+    "defaultMessage": "Клацніть елемент, щоб додати його селектор у CSS"
+  },
+  "boost.barDone": {
+    "defaultMessage": "Готово"
+  },
+  "boost.barCancel": {
+    "defaultMessage": "Скасувати"
+  },
+  "boost.unfocusPart": {
+    "defaultMessage": "Більше не залишати цю частину"
+  },
+  "boost.stopFocus": {
+    "defaultMessage": "Завершити фокусування"
+  },
+  "boost.back": {
+    "defaultMessage": "Назад"
+  },
+  "boost.cssPlaceholder": {
+    "defaultMessage": "CSS для {host} і його піддоменів"
+  },
+  "boost.pickSelector": {
+    "defaultMessage": "Вибрати елемент"
+  },
+  "boost.inspect": {
+    "defaultMessage": "Дослідити сторінку"
+  },
+  "boost.close": {
+    "defaultMessage": "Закрити"
+  },
+  "boost.rename": {
+    "defaultMessage": "Перейменувати"
+  },
+  "boost.shuffle": {
+    "defaultMessage": "Перемішати"
+  },
+  "boost.load": {
+    "defaultMessage": "Завантажити з файлу…"
+  },
+  "boost.save": {
+    "defaultMessage": "Зберегти у файл…"
+  },
+  "boost.delete": {
+    "defaultMessage": "Видалити Boost"
+  },
+  "boost.colorOff": {
+    "defaultMessage": "Вимкнути зміни кольорів"
+  },
+  "boost.colorOn": {
+    "defaultMessage": "Знову ввімкнути зміни кольорів"
+  },
+  "boost.sizeHint": {
+    "defaultMessage": "Розмір сторінки: 110%, 125%, 150%, 90%, як є"
+  },
+  "boost.share": {
+    "defaultMessage": "Поділитися"
+  },
+  "boost.shareHint": {
+    "defaultMessage": "Зберегти цей Boost у файл, щоб поділитися; «Завантажити з файлу» додає його в Sol, також Boost із Zen"
+  },
+  "site.boosts": {
+    "defaultMessage": "Boosts"
+  },
+  "site.boostOn": {
+    "defaultMessage": "Увімкнено"
+  },
+  "site.boostOff": {
+    "defaultMessage": "Вимкнено"
+  },
+  "site.boostTurnOn": {
+    "defaultMessage": "Увімкнути цей Boost"
+  },
+  "site.boostTurnOff": {
+    "defaultMessage": "Вимкнути цей Boost"
+  },
+  "site.boostEditNamed": {
+    "defaultMessage": "Редагувати {name}"
+  },
   "boost.reset": {
     "defaultMessage": "Скинути Boost"
+  },
+  "boost.zapCount": {
+    "defaultMessage": "{count, plural, one {# прихований елемент} few {# приховані елементи} many {# прихованих елементів} other {# прихованого елемента}}"
   },
   "native.window.ProtectedMediaOffer": {
     "defaultMessage": "{name} відтворюється лише з DRM для стримінгу. Його можна встановити в Налаштуваннях."
@@ -3696,6 +3920,12 @@
   },
   "native.window.CaptureCopied": {
     "defaultMessage": "Знімок екрана скопійовано"
+  },
+  "native.window.BoostSaved": {
+    "defaultMessage": "Boost збережено у файл"
+  },
+  "native.window.BoostLoaded": {
+    "defaultMessage": "Boost завантажено"
   },
   "native.window.CaptureSaved": {
     "defaultMessage": "Знімок екрана збережено"
@@ -4118,5 +4348,302 @@
   },
   "settings.appearance.layoutSidebarDetail": {
     "defaultMessage": "Адреса вгорі бічної панелі, без верхньої панелі. Кнопки вікна з’являються біля верхнього краю."
+  },
+  "native.menu.NewEasel": {
+    "defaultMessage": "Новий мольберт"
+  },
+  "native.menu.Easels": {
+    "defaultMessage": "Мольберти"
+  },
+  "easel.title": {
+    "defaultMessage": "Мольберт"
+  },
+  "easel.list.title": {
+    "defaultMessage": "Мольберти"
+  },
+  "easel.list.subtitle": {
+    "defaultMessage": "Дошки для начерків, нотаток, зображень і посилань"
+  },
+  "easel.list.empty": {
+    "defaultMessage": "Мольбертів ще немає"
+  },
+  "easel.list.emptyDetail": {
+    "defaultMessage": "Створіть перший, щоб малювати, писати та збирати зображення й посилання."
+  },
+  "easel.list.search": {
+    "defaultMessage": "Пошук мольбертів"
+  },
+  "easel.list.noMatch": {
+    "defaultMessage": "Немає мольбертів за цим запитом"
+  },
+  "easel.list.edited": {
+    "defaultMessage": "Змінено {when}"
+  },
+  "easel.list.deleted": {
+    "defaultMessage": "«{name}» видалено. Він зберігається 30 днів."
+  },
+  "easel.list.delete": {
+    "defaultMessage": "Видалити {name}"
+  },
+  "easel.new": {
+    "defaultMessage": "Новий мольберт"
+  },
+  "easel.untitled": {
+    "defaultMessage": "Мольберт без назви"
+  },
+  "easel.name": {
+    "defaultMessage": "Назва мольберта"
+  },
+  "easel.undo": {
+    "defaultMessage": "Скасувати"
+  },
+  "easel.redo": {
+    "defaultMessage": "Повторити"
+  },
+  "easel.saving": {
+    "defaultMessage": "Збереження…"
+  },
+  "easel.added": {
+    "defaultMessage": "Додано на мольберт"
+  },
+  "easel.addFailed": {
+    "defaultMessage": "Не вдалося додати це на мольберт."
+  },
+  "capture.easel": {
+    "defaultMessage": "На мольберт"
+  },
+  "capture.easelNew": {
+    "defaultMessage": "Новий мольберт"
+  },
+  "capture.easelChoose": {
+    "defaultMessage": "Виберіть мольберт"
+  },
+  "easel.card": {
+    "defaultMessage": "Картка сторінки: {title}"
+  },
+  "easel.card.updated": {
+    "defaultMessage": "Оновлено {when}"
+  },
+  "easel.card.now": {
+    "defaultMessage": "щойно"
+  },
+  "easel.card.updating": {
+    "defaultMessage": "Оновлення…"
+  },
+  "easel.card.failed": {
+    "defaultMessage": "Не вдалося оновити. Знімок зроблено {when}"
+  },
+  "easel.card.moved": {
+    "defaultMessage": "Відкрився вхід або інша сторінка. Знімок зроблено {when}"
+  },
+  "easel.card.refresh": {
+    "defaultMessage": "Оновити зараз"
+  },
+  "easel.card.auto": {
+    "defaultMessage": "Оновлювати автоматично"
+  },
+  "easel.card.every5": {
+    "defaultMessage": "Кожні 5 хв"
+  },
+  "easel.card.every15": {
+    "defaultMessage": "Кожні 15 хв"
+  },
+  "easel.card.every60": {
+    "defaultMessage": "Щогодини"
+  },
+  "easel.card.every0": {
+    "defaultMessage": "Ніколи"
+  },
+  "easel.card.open": {
+    "defaultMessage": "Відкрити як вкладку"
+  },
+  "easel.card.live": {
+    "defaultMessage": "Наживо"
+  },
+  "easel.card.wake": {
+    "defaultMessage": "Користуватися сторінкою тут"
+  },
+  "easel.card.sleep": {
+    "defaultMessage": "Повернути до знімка"
+  },
+  "easel.card.play": {
+    "defaultMessage": "Відтворити"
+  },
+  "easel.card.pause": {
+    "defaultMessage": "Пауза"
+  },
+  "easel.card.previous": {
+    "defaultMessage": "Попередній трек"
+  },
+  "easel.card.next": {
+    "defaultMessage": "Наступний трек"
+  },
+  "easel.card.tooMany": {
+    "defaultMessage": "Уже грають три картки. Спершу поверніть одну з них до знімка."
+  },
+  "easel.saved": {
+    "defaultMessage": "Збережено"
+  },
+  "easel.saveFailed": {
+    "defaultMessage": "Не збережено. Sol спробує ще раз."
+  },
+  "easel.conflict": {
+    "defaultMessage": "Цей мольберт змінено в іншій вкладці."
+  },
+  "easel.reload": {
+    "defaultMessage": "Завантажити збережену версію"
+  },
+  "easel.missing": {
+    "defaultMessage": "Цього мольберта немає на цьому комп’ютері."
+  },
+  "easel.showAll": {
+    "defaultMessage": "Усі мольберти"
+  },
+  "easel.unavailable": {
+    "defaultMessage": "Мольберти недоступні в приватних вікнах."
+  },
+  "easel.tools": {
+    "defaultMessage": "Інструменти"
+  },
+  "easel.tool.select": {
+    "defaultMessage": "Вибір"
+  },
+  "easel.tool.hand": {
+    "defaultMessage": "Пересування дошки"
+  },
+  "easel.tool.pen": {
+    "defaultMessage": "Малювання"
+  },
+  "easel.tool.text": {
+    "defaultMessage": "Текст"
+  },
+  "easel.tool.rect": {
+    "defaultMessage": "Прямокутник"
+  },
+  "easel.tool.ellipse": {
+    "defaultMessage": "Еліпс"
+  },
+  "easel.tool.arrow": {
+    "defaultMessage": "Стрілка"
+  },
+  "easel.tool.picture": {
+    "defaultMessage": "Додати зображення"
+  },
+  "easel.color": {
+    "defaultMessage": "Колір"
+  },
+  "easel.color.auto": {
+    "defaultMessage": "Стандартний колір"
+  },
+  "easel.color.red": {
+    "defaultMessage": "Червоний"
+  },
+  "easel.color.orange": {
+    "defaultMessage": "Помаранчевий"
+  },
+  "easel.color.yellow": {
+    "defaultMessage": "Жовтий"
+  },
+  "easel.color.green": {
+    "defaultMessage": "Зелений"
+  },
+  "easel.color.blue": {
+    "defaultMessage": "Синій"
+  },
+  "easel.color.violet": {
+    "defaultMessage": "Фіолетовий"
+  },
+  "easel.width": {
+    "defaultMessage": "Товщина лінії"
+  },
+  "easel.width.thin": {
+    "defaultMessage": "Тонка"
+  },
+  "easel.width.medium": {
+    "defaultMessage": "Середня"
+  },
+  "easel.width.thick": {
+    "defaultMessage": "Товста"
+  },
+  "easel.textSize": {
+    "defaultMessage": "Розмір тексту"
+  },
+  "easel.textSize.small": {
+    "defaultMessage": "Малий"
+  },
+  "easel.textSize.medium": {
+    "defaultMessage": "Середній"
+  },
+  "easel.textSize.large": {
+    "defaultMessage": "Великий"
+  },
+  "easel.paper": {
+    "defaultMessage": "Колір дошки"
+  },
+  "easel.paper.graphite": {
+    "defaultMessage": "Графіт"
+  },
+  "easel.paper.paper": {
+    "defaultMessage": "Папір"
+  },
+  "easel.paper.sand": {
+    "defaultMessage": "Пісок"
+  },
+  "easel.paper.night": {
+    "defaultMessage": "Ніч"
+  },
+  "easel.paper.moss": {
+    "defaultMessage": "Мох"
+  },
+  "easel.zoomIn": {
+    "defaultMessage": "Збільшити"
+  },
+  "easel.zoomOut": {
+    "defaultMessage": "Зменшити"
+  },
+  "easel.zoomFit": {
+    "defaultMessage": "Показати все"
+  },
+  "easel.export": {
+    "defaultMessage": "Зберегти дошку"
+  },
+  "easel.export.pdf": {
+    "defaultMessage": "PDF з посиланнями"
+  },
+  "easel.export.png": {
+    "defaultMessage": "Зображення PNG"
+  },
+  "easel.exportEmpty": {
+    "defaultMessage": "Поки що нічого зберігати"
+  },
+  "easel.front": {
+    "defaultMessage": "На передній план"
+  },
+  "easel.back": {
+    "defaultMessage": "На задній план"
+  },
+  "easel.duplicate": {
+    "defaultMessage": "Дублювати"
+  },
+  "easel.deleteItems": {
+    "defaultMessage": "Видалити"
+  },
+  "easel.openLink": {
+    "defaultMessage": "Відкрити посилання"
+  },
+  "easel.board": {
+    "defaultMessage": "Дошка"
+  },
+  "easel.textItem": {
+    "defaultMessage": "Текст"
+  },
+  "easel.pictureItem": {
+    "defaultMessage": "Зображення"
+  },
+  "easel.pictureFailed": {
+    "defaultMessage": "Не вдалося додати зображення. Підтримуються PNG, JPEG, WebP і GIF до 24 МБ."
+  },
+  "easel.hint": {
+    "defaultMessage": "Оберіть інструмент або вставте текст, посилання чи зображення"
   }
 }

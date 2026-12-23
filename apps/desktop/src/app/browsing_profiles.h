@@ -8,7 +8,11 @@
 #include <vector>
 
 namespace red {
+class RecentDocuments;
+class IntegrationCache;
 struct BrowsingProfile {
+  std::map<std::string, std::shared_ptr<RecentDocuments>> recent_documents;
+  std::shared_ptr<IntegrationCache> integration_cache;
   // Views browser creation requires a fully initialized request context.
   bool initialized = false;
   std::vector<std::function<void()>> on_initialized;

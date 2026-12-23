@@ -347,7 +347,42 @@ bool CanSelectInSpace(const TreeSnapshot& tree, const TreeNode& node, const Spac
       (node.favorite ? node.profile == space.profile : SpaceOf(tree, node) == space.id);
 }
 bool TreeStore::Exec(const char* sql) { return sqlite3_exec(db_, sql, nullptr, nullptr, nullptr) == SQLITE_OK; }
-TreeResult TreeStore::Open(const std::filesystem::path& path) {
+namespace {
+int RootEnd(const TreeSnapshot& tree) {
+  int end = 0;
+  for (const auto& node : tree.nodes) if (node.parent.empty()) end = std::max(end, node.position + 1);
+  return end;
+}
+void AddGuides(TreeSnapshot& tree, const Space& space, bool uk) {
+  auto folder = [&](const char* name, bool expanded, std::initializer_list<std::pair<const char*,const char*>> guides) {
+    TreeNode root;
+    root.id = NewId(); root.title = name; root.folder = root.pinned = true;
+    root.expanded = expanded; root.space = space.id; root.profile = space.profile;
+    root.position = RootEnd(tree);
+    int position = 0;
+    for (const auto& [slug, title] : guides) {
+      const auto url = std::string("https://sol-browser.app/help/#") + slug;
+      if (std::any_of(tree.nodes.begin(), tree.nodes.end(), [&](const auto& n) {
+            return n.pinned && n.url == url && SpaceOf(tree, n) == space.id;
+          })) continue;
+      if (!position) tree.nodes.push_back(root);
+      TreeNode page;
+      page.id = NewId(); page.parent = root.id; page.pinned = page.custom_title = true;
+      page.title = title; page.url = url; page.profile = space.profile; page.position = position++;
+      tree.nodes.push_back(std::move(page));
+    }
+  };
+  folder(uk ? "Знайомство із Sol" : "Getting started", true, {
+    {"first-five-minutes", uk ? "Перші п’ять хвилин" : "Your first five minutes"},
+    {"save-tabs", uk ? "Закріплені й обрані вкладки" : "Pinned tabs and Favorites"},
+    {"spaces", uk ? "Як працюють простори" : "Create and switch Spaces"}});
+  folder(uk ? "Можливості Sol" : "Explore Sol", false, {
+    {"command-bar", uk ? "Панель команд" : "Command Bar"},
+    {"split-view", uk ? "Розділений перегляд" : "Split View"},
+    {"link-peek", uk ? "Перегляд посилань" : "Link Peek"}});
+}
+}  // namespace
+TreeResult TreeStore::Open(const std::filesystem::path& path, std::string starter_locale, bool fresh) {
   if (db_) return Error(500, "Store already open");
   const auto encoded = path.u8string();
   if (sqlite3_open_v2(reinterpret_cast<const char*>(encoded.c_str()), &db_,
@@ -506,6 +541,21 @@ TreeResult TreeStore::Open(const std::filesystem::path& path) {
   Statement check(db_, "PRAGMA quick_check(1)");
   if (!check.value || sqlite3_step(check.value) != SQLITE_ROW || Text(check.value, 0) != "ok")
     return Error(500, "Workspace integrity check failed");
+  check.Finish();
+  starter_locale_ = std::move(starter_locale);
+  // Local only. A profile created without a Space may wait across restarts.
+  if (!starter_locale_.empty() && !Exec("CREATE TABLE IF NOT EXISTS pending_guides("
+      "profile TEXT PRIMARY KEY REFERENCES browsing_profiles(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED)"))
+    return Error(500, "Cannot prepare profile guides");
+  if (fresh && !starter_locale_.empty() && schema == 0) {
+    if (!Exec("BEGIN IMMEDIATE")) return Error(503, "Workspace database busy");
+    auto result = Load();
+    if (!result) { Exec("ROLLBACK"); return result; }
+    const auto before = result.snapshot;
+    AddGuides(result.snapshot, *before.ActiveSpace(), starter_locale_ == "uk");
+    if (!Valid(result.snapshot)) { Exec("ROLLBACK"); return Error(500, "Invalid starter guides"); }
+    return Save(std::move(result), before);
+  }
   return Read();
 }
 TreeResult TreeStore::Load(TreeApplyTiming* timing) {
@@ -649,7 +699,25 @@ TreeResult TreeStore::Apply(const TreeCommand& command, const TreeSnapshot* wind
   const bool space_command = command.action == TreeAction::CreateSpace || command.action == TreeAction::EditSpace ||
       command.action == TreeAction::DeleteSpace || command.action == TreeAction::SwitchSpace || command.action == TreeAction::MoveSpace;
   const bool split_command = command.action >= TreeAction::CreateSplit && command.action <= TreeAction::SwapSplit;
-  if (command.action == TreeAction::CreateProfile) {
+  if (command.action == TreeAction::AddWelcomeFavorites) {
+    const auto profile = BrowsingProfileId(tree);
+    std::set<std::string> ids, urls;
+    int count = 0;
+    for (const auto& n : tree.nodes) if (n.favorite && n.profile == profile) {
+      ++count; urls.insert(n.url);
+    }
+    for (const auto& id : command.welcome_favorites) {
+      const auto site = std::find_if(std::begin(kWelcomeSites), std::end(kWelcomeSites),
+          [&](const auto& entry) { return id == entry.id; });
+      if (site == std::end(kWelcomeSites) || !ids.insert(id).second) return rollback(400, "Invalid welcome site");
+      if (!urls.insert(site->url).second) continue;
+      if (++count > 12) return rollback(409, "Too many Favorites");
+      TreeNode n;
+      n.id = NewId(); n.url = site->url; n.title = site->name; n.profile = profile;
+      n.favorite = n.pinned = true; n.position = RootEnd(tree);
+      tree.nodes.push_back(std::move(n));
+    }
+  } else if (command.action == TreeAction::CreateProfile) {
     if (tree.profiles.size() >= 24 || !SafeText(command.title,40)) return rollback(400,"Invalid profile name or profile limit reached");
     std::set<std::string> selected;
     for (const auto& space : command.spaces)
@@ -1085,6 +1153,23 @@ TreeResult TreeStore::Apply(const TreeCommand& command, const TreeSnapshot* wind
     return std::any_of(split.pages.begin(),split.pages.end(),[&](const auto& id) { const auto* page = FindConst(tree,id); return !page || !page->archived; });
   });
   if (auto* space = FindSpace(tree, tree.active_space); space && !tree.active_id.empty()) space->active_id = tree.active_id;
+  if (!starter_locale_.empty() && (command.action == TreeAction::CreateProfile ||
+      command.action == TreeAction::CreateSpace || command.action == TreeAction::SetSpaceProfile)) {
+    if (command.action == TreeAction::CreateProfile) {
+      Statement mark(db_, "INSERT INTO pending_guides VALUES(?)");
+      if (!mark.value) return rollback(500, "Cannot prepare guides");
+      mark.Text(1, result.created_id);
+      if (sqlite3_step(mark.value) != SQLITE_DONE) return rollback(500, "Cannot schedule guides");
+    }
+    Statement consume(db_, "DELETE FROM pending_guides WHERE profile=?");
+    if (!consume.value) return rollback(500, "Cannot prepare guides");
+    for (const auto& space : tree.spaces) {
+      consume.Text(1, space.profile);
+      if (sqlite3_step(consume.value) != SQLITE_DONE) return rollback(500, "Cannot assign guides");
+      if (sqlite3_changes(db_)) AddGuides(tree, space, starter_locale_ == "uk");
+      sqlite3_reset(consume.value);
+    }
+  }
   change.Stop();
   StoreTimer validation(timing ? &timing->validation_ms : nullptr);
   if (!Valid(tree)) return rollback(400, "Tree limits or invariants violated (10000 nodes, 64 levels)");

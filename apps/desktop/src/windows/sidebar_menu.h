@@ -1,14 +1,19 @@
 #pragma once
+#include <optional>
+#include <string_view>
 #include "app/state.h"
 #include "include/wrapper/cef_message_router.h"
 #include "workspace/context_menu_model.h"
 #include "windows/menu_popup.h"
 namespace red {
+enum class SidebarMenuKind { Context, Space, Create };
+// Of "workspace.contextMenu", "workspace.spaceMenu" and "workspace.createMenu"; nullopt for any other method.
+std::optional<SidebarMenuKind> SidebarMenuMethod(std::string_view method);
 class SidebarMenu : public std::enable_shared_from_this<SidebarMenu> {
  public:
   explicit SidebarMenu(std::weak_ptr<State> state) : state_(std::move(state)) {}
   void Open(const std::string& id, int x, int y, int64_t query, CefRefPtr<CefMessageRouterBrowserSide::Callback> callback,
-            CefRefPtr<CefBrowser> source = nullptr, bool space_menu = false, const std::string& space = "");
+            CefRefPtr<CefBrowser> source = nullptr, SidebarMenuKind kind = SidebarMenuKind::Context, const std::string& space = "");
   void Cancel(int64_t query = -1, bool reply = true);
   void Execute(unsigned generation, int command);
   // A row chosen in Red's menu: remember it, then finish as a closing menu does.

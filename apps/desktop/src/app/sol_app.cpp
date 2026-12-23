@@ -224,6 +224,7 @@ class App final : public CefApp, public CefBrowserProcessHandler, public CefRend
     // Probe only: fake camera/microphone so tests never open real devices.
     if (type.empty() && state_->site_probe) command->AppendSwitch("use-fake-device-for-media-stream");
     // Probe only: audio tests never play through the speakers.
+    if (type.empty() && !state_->easel_board_probe.empty()) command->AppendSwitch("mute-audio");
 #if !CEF_API_ADDED(CEF_EXPERIMENTAL)
     // The renderer detector reads element state. Chromium's own audible state
     // (engine patch 04) measures output levels, which --mute-audio zeroes: the

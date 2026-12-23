@@ -2,6 +2,7 @@
 #include "app/session.h"
 #include "app/auto_archive.h"
 #include "app/browsing_profiles.h"
+#include "integrations/profile_cache.h"
 #include "app/sync_service.h"
 #include "workspace/controller.h"
 #include "windows/command_bar.h"
@@ -35,7 +36,23 @@ void SaveIntegrationPreference(const std::shared_ptr<State>& state, std::string 
   auto next = session->preferences->Get();
   next.integrations[id] = enabled;
   session->preferences->Save(std::move(next), [weak = std::weak_ptr<AppSession>(session), id = std::move(id), done = std::move(done)](const std::string& error) {
-    if (error.empty()) if (const auto owner = weak.lock()) for (const auto& window : owner->Windows()) {
+    const auto owner = weak.lock();
+    if (error.empty() && owner && owner->profiles && (id == "figma" || id == "notion") &&
+        !IntegrationEnabled(owner->preferences->Get().integrations, id)) {
+      for (const auto& profile : owner->profiles->All()) {
+        if (id == "figma" && profile->integration_cache) profile->integration_cache->ClearFiles();
+        std::erase_if(profile->recent_documents, [&](const auto& entry) {
+          const auto policy = RecentIntegration("https://" + entry.first);
+          return policy && policy->id == id;
+        });
+      }
+    }
+    if (error.empty() && owner && owner->profiles && (id == "gmail" || id == "googleCalendar") &&
+        !IntegrationEnabled(owner->preferences->Get().integrations, id)) {
+      for (const auto& profile : owner->profiles->All())
+        if (profile->integration_cache) profile->integration_cache->ClearIndicators(id);
+    }
+    if (error.empty() && owner) for (const auto& window : owner->Windows()) {
       if (window->workspace) window->workspace->Refresh();
       if (window->command_bar) window->command_bar->Refresh();
       if (id == "googleMeet") RefreshPipIntegrations(window);

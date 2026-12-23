@@ -3,6 +3,8 @@ import { StableSidebar, type SidebarProps } from './Sidebar';
 import { sidebarPresentation, type SidebarSurface } from './sidebar-presentation';
 import { request } from './bridge';
 import type { ToolbarPanel } from './SidebarToolbar';
+import { useDownloadArrivalRecord } from './DownloadFlight';
+const NO_DOWNLOADS: NonNullable<Snapshot['downloads']> = [];
 type Props = {
   snapshot: Snapshot; surface: SidebarSurface;
   command: (command: Command) => void;
@@ -11,19 +13,24 @@ type Props = {
 };
 /** Shared connection to state/actions: neither host binds Sidebar props itself. */
 export function WorkspaceSidebar({ snapshot, surface, command, mutate, panel }: Props) {
+  // Both hosts: the download flight's record of what this document has seen.
+  useDownloadArrivalRecord(snapshot.downloadsStarted ?? 0, snapshot.downloads ?? NO_DOWNLOADS);
   const props = {
     ...sidebarPresentation(snapshot, surface),
     integrations: snapshot.integrations,
     xUnread: snapshot.xUnread,
     whatsappUnread: snapshot.whatsappUnread,
     redditUnread: snapshot.redditUnread,
+    mailUnread: snapshot.privateWindow ? undefined : snapshot.mailUnread,
+    meetings: snapshot.privateWindow ? undefined : snapshot.meetings,
+    meetingAction: (method, {id, revision, index}) => command({ method, id, revision, index }),
     toolbarCommand: command,
     toolbarPanel: (kind: ToolbarPanel, anchor: HTMLElement) => panel(kind, anchor),
     openNewTab: () => command({ method: 'browser.shortcut', action: 'newTab' }),
-    previewIntegration: (id: string, anchor: HTMLElement) => {
+    previewIntegration: (id: string, anchor: HTMLElement, pull?: string) => {
       if (snapshot.privateWindow) return;
       const r = anchor.getBoundingClientRect();
-      void request({ method: 'integration.preview', id, x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }).catch(() => {});
+      void request({ method: 'integration.preview', id, ...(pull ? { pull } : {}), x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }).catch(() => {});
     },
     action: mutate,
     openArchive: (anchor: HTMLElement) => panel('archive', anchor),

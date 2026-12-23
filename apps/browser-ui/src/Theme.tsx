@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { useMessages } from './i18n';
 import { Monitor, Sun, Moon, RotateCcw, RotateCw, Check } from 'lucide-react';
 import { DEFAULT_THEME, type Theme } from '../../../packages/browser-contracts/src';
-import { applyTheme } from './theme-apply';
+import { applyTheme, previewTexture } from './theme-apply';
+import { isScene, saveTexture, startingStrength, watchTexture, type Texture } from './theme-texture';
+import { materials, scenes } from './texture-art';
+import { texturePreviews } from './texture-previews';
 import type { ThemeChoice } from './theme-model';
 import { circleSaturation, circleRgb, clamp, themeCommand } from './palette-model';
 import { ORBIT_PRESETS, orbitPalette, orbitGeometry, orbitMove, orbitResize, orbitEdge, orbitHit, orbitRotation, paintOrbit, type OrbitPalette } from './orbit-model';
@@ -136,7 +139,30 @@ export function ThemePanel({theme,spaceId,probe,command,heading,intro,footer,lab
   };
   const grainEnd=(event:PointerEvent<HTMLDivElement>)=>{if(grainDrag.current!==event.pointerId)return;grainDrag.current=null;event.currentTarget.dataset.dragging='false';finish();};
   const ring=Math.min(fieldSize.width,fieldSize.height)*.43;
-  const reset=()=>update(DEFAULT_THEME,true,'Theme reset');
+  const textureSpace = draft ? undefined : spaceId;
+  const [texture,setTexture] = useState<Texture>('grain');
+  const [textureGroup,setTextureGroup] = useState<'material'|'scene'>('material');
+  const [textureHover,setTextureHover] = useState<Texture>();
+  const [textureError,setTextureError] = useState('');
+  useEffect(()=>{
+    if (textureSpace) return watchTexture(textureSpace, value=>{
+      setTexture(value);
+      setTextureGroup(isScene(value)?'scene':'material');
+      previewTexture(value);
+    });
+  },[textureSpace]);
+  // Previews follow the palette in 10-degree steps, not every pointer move.
+  const previewHue = Math.round(choice.hue/10)*10;
+  const previews = useMemo(()=>textureSpace ? texturePreviews(previewHue,dark) : undefined,[textureSpace,previewHue,dark]);
+  const selectTexture = (next: Texture, reset = false) => {
+    if (!textureSpace) return;
+    try {
+      saveTexture(textureSpace,next);
+      setTextureError('');
+      if (!reset && !latest.current.noise) update({...latest.current,noise:startingStrength(next)},true);
+    } catch { setTextureError(t('theme.storageError')); }
+  };
+  const reset=()=>{selectTexture('grain',true);update(DEFAULT_THEME,true,'Theme reset');};
   const done=()=>{
     if(draft){if(!draft.ready)return;finish();void send.drain().then(()=>draft.create(latest.current)).catch(e=>setError(e instanceof Error?e.message:String(e)));return;}
     finish();void send.drain().then(()=>closeOnDone?command({method:'panel.close'}):setAnnouncement(t('theme.saved'))).catch(e=>setError(String(e)));
@@ -163,15 +189,32 @@ export function ThemePanel({theme,spaceId,probe,command,heading,intro,footer,lab
       <div className="orbit-presets" role="group" aria-label={t('theme.presets')}>{ORBIT_PRESETS.map(preset=><button key={preset.name} type="button" className="orbit-preset" title={preset.name} aria-label={preset.name} aria-pressed={p.kind===preset.kind&&p.circles.every((c,i)=>c.hue===preset.hues[i])}
         style={{background:`linear-gradient(135deg,${preset.hues.map(h=>`rgb(${circleRgb({hue:h,distance:850,size:43},{...p,kind:preset.kind},dark).join(' ')})`).join(',')})`}}
         onClick={()=>{const next=orbitPalette(latest.current);paletteUpdate({...next,kind:preset.kind,circles:next.circles.map((c,i)=>({...c,hue:preset.hues[i]}))},true);}}/>)}</div></div>
+    {textureSpace && previews && <div className="orbit-textures">
+      {/* Materials and pictures share one row of large swatches; the switch
+          picks which set it shows, and the name of the swatch under the
+          pointer (or the chosen one) sits beside it. */}
+      <div className="orbit-texture-head">
+        <div className="orbit-texture-sets" role="group" aria-label={t('theme.texture')}>
+          {(['material','scene'] as const).map(set=><button type="button" key={set} data-texture-set={set} aria-pressed={textureGroup===set} onClick={()=>setTextureGroup(set)}>{t(`theme.${set}`)}</button>)}
+        </div>
+        <span className="orbit-texture-name" aria-hidden="true">{t(`theme.${textureHover??texture}`)}</span>
+      </div>
+      {(['material','scene'] as const).map(set=><div key={set} className="orbit-texture-row" data-set={set} role="group" aria-label={t(`theme.${set}`)} hidden={textureGroup!==set}>
+        {(set==='material'?materials:scenes).map(kind=><button type="button" key={kind} data-texture={kind} aria-label={t(`theme.${kind}`)} title={t(`theme.${kind}`)}
+          aria-pressed={texture===kind} onClick={()=>selectTexture(kind)} onPointerEnter={()=>setTextureHover(kind)} onPointerLeave={()=>setTextureHover(undefined)}
+          onFocus={()=>setTextureHover(kind)} onBlur={()=>setTextureHover(undefined)}><img alt="" src={previews[kind]}/></button>)}
+      </div>)}
+    </div>}
+    {textureError && <p role="alert" className="popover-error">{textureError}</p>}
     <div className="orbit-materials"><div className="orbit-brightness">
       <div className="orbit-level"><Sun size={17} aria-hidden="true"/><output aria-hidden="true">{p.fill}%</output></div>
       <div className="orbit-fill-well"><div className="orbit-bars" aria-hidden="true">{Array.from({length:17},(_,i)=><span key={i} data-on={p.fill>0&&i/16*100<=p.fill}/>)}</div>
         <input className="palette-fill" type="range" min={0} max={100} value={p.fill} aria-label={t('theme.brightness')} aria-valuetext={`${p.fill}%`} onChange={e=>paletteUpdate({...orbitPalette(latest.current),fill:Number(e.currentTarget.value)})} onPointerUp={finish} onPointerCancel={finish} onKeyUp={finish} onBlur={finish}/></div>
-    </div><div className="palette-dial orbit-dial" title={t('theme.grain')} onPointerDown={e=>{if(e.button!==0||grainDrag.current!==null)return;e.preventDefault();grainDrag.current=e.pointerId;e.currentTarget.querySelector('input')?.focus();e.currentTarget.setPointerCapture(e.pointerId);e.currentTarget.dataset.dragging='true';grainMove(e);}}
+    </div><div className="palette-dial orbit-dial" title={t(textureSpace?'theme.strength':'theme.grain')} onPointerDown={e=>{if(e.button!==0||grainDrag.current!==null)return;e.preventDefault();grainDrag.current=e.pointerId;e.currentTarget.querySelector('input')?.focus();e.currentTarget.setPointerCapture(e.pointerId);e.currentTarget.dataset.dragging='true';grainMove(e);}}
       onPointerMove={grainMove} onPointerUp={grainEnd} onPointerCancel={grainEnd} onLostPointerCapture={grainEnd}>
       <svg viewBox="0 0 150 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true">{Array.from({length:41},(_,i)=>{const a=Math.PI+i*Math.PI/40,r=67,inner=r-(i%5===0?14:9);return <line key={i} x1={75+Math.cos(a)*inner} y1={88+Math.sin(a)*inner} x2={75+Math.cos(a)*r} y2={88+Math.sin(a)*r} stroke={choice.noise>0&&i/40*100<=choice.noise?`hsl(${38-i*2.1} 66% 67%)`:'var(--orbit-tick)'} strokeWidth={i%5===0?2:1.35} strokeLinecap="round"/>;})}</svg>
       <span className="orbit-dial-core"><output aria-hidden="true">{choice.noise}<small>%</small></output></span>
-      <input className="palette-noise" type="range" min={0} max={100} value={choice.noise} aria-label={t('theme.grain')} aria-valuetext={`${choice.noise}%`} onChange={e=>update({...latest.current,noise:Number(e.currentTarget.value)},false)} onKeyUp={finish} onBlur={finish}/>
+      <input className="palette-noise" type="range" min={0} max={100} value={choice.noise} aria-label={t(textureSpace?'theme.strength':'theme.grain')} aria-valuetext={`${choice.noise}%`} onChange={e=>update({...latest.current,noise:Number(e.currentTarget.value)},false)} onKeyUp={finish} onBlur={finish}/>
     </div></div>
     <div className="orbit-bottom"><div className="orbit-modes" role="group" aria-label={t('settings.section.appearance')}>{modes.map(({mode,Icon})=><button key={mode} data-mode={mode} type="button" aria-label={t(`theme.mode.${mode}`)} title={t(`theme.mode.${mode}`)} aria-pressed={choice.mode===mode} onClick={()=>update({...latest.current,mode},true,t(`theme.mode.${mode}`))}><Icon size={16}/></button>)}</div>
       <button type="button" className="orbit-done" disabled={!!draft&&!draft.ready} onClick={done}>{draft?.current?t('theme.done'):creating||draft?t('theme.create'):closeOnDone?t('theme.done'):t('common.save')}<Check size={15}/></button></div>

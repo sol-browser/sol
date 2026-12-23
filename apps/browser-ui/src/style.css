@@ -7,11 +7,11 @@
 }
 :root[data-theme="dark"] { color-scheme: dark; }
 /* Theme grain (theme-apply.ts) blends into the background gradient below it. */
-.workspace, .peek-root { background-blend-mode: overlay, normal; isolation: isolate; }
+.workspace, .peek-root { background-blend-mode: var(--texture-blend, overlay), normal, normal; isolation: isolate; }
 /* The previous space's background, faded out over the new one (theme-apply.ts). */
 .workspace::before, .peek-root::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
   background-color: var(--theme-previous-color, transparent); background-image: var(--theme-previous-image, none); background-size: var(--theme-previous-size, auto);
-  background-position: var(--theme-previous-position, 0 0); background-repeat: var(--theme-previous-repeat, repeat); background-blend-mode: overlay, normal; }
+  background-position: var(--theme-previous-position, 0 0); background-repeat: var(--theme-previous-repeat, repeat); background-blend-mode: var(--theme-previous-blend, overlay, normal, normal); }
 * { box-sizing: border-box; }
 body { margin: 0; }
 button, input { font: inherit; color: inherit; }
@@ -112,6 +112,16 @@ html:has(.devtools-window-header), html:has(.devtools-window-header) body { back
 .device-resizer::after { content: ''; position: absolute; background: #8889; border-radius: 2px; width: 3px; height: 28px; top: calc(50% - 14px); left: 3px; }
 .device-resizer[data-edge="bottom"]::after { width: 28px; height: 3px; top: 3px; left: calc(50% - 14px); }
 .device-resizer[data-edge="corner"]::after { width: 5px; height: 5px; top: 2px; left: 2px; }
+.meeting-reminder {
+  display: flex; align-items: center; gap: 6px; margin: 5px 4px; padding: 7px;
+  border-radius: 11px; background: light-dark(#ffffff66, #ffffff14); font-size: 12px;
+}
+.meeting-reminder > div { min-width: 0; flex: 1; }
+.meeting-reminder strong, .meeting-reminder span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meeting-reminder span { font-size: 11px; opacity: .76; }
+.meeting-reminder button { display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: inherit; padding: 4px; cursor: pointer; }
+.meeting-reminder .meeting-join { padding: 5px 7px; background: light-dark(#20232d, #fff); color: light-dark(white, #16161a); font: inherit; font-weight: 600; }
+.meeting-reminder button:hover { opacity: .78; }
 .sidebar-fixed { flex: 0 0 auto; padding: 0 2px; }
 /* Docked: the page starts 8 px beyond the sidebar and the tab list uses that
    gutter (see .sidebar-scroll). Favorites, the space heading and the bottom bar
@@ -146,7 +156,7 @@ html:has(.devtools-window-header), html:has(.devtools-window-header) body { back
 .today-divider[data-confirming="true"] .today-clear { min-height: 22px; height: auto; max-width: 100%; overflow-wrap: anywhere; }
 .today-clear { flex: none; display: none; align-items: center; gap: 3px; height: 22px; padding: 0 2px; border: 0; background: none; font: inherit; font-size: 10px; font-weight: 550; cursor: default;
   color: oklch(calc(0.5741 + var(--theme-dark, 0) * 0.1119) calc(0.0461 * var(--theme-text-chroma, 0)) calc(var(--theme-hue, 307) + 2.9)); transition: color .12s; }
-.sidebar:hover .today-clear, .today-divider:focus-within .today-clear, .today-divider[data-confirming="true"] .today-clear { display: flex; }
+.sidebar:hover .today-clear, .today-divider:has(:focus-visible) .today-clear, .today-divider[data-confirming="true"] .today-clear { display: flex; }
 .sidebar .today-clear .icon { width: 10px; height: 10px; flex: none; }
 .today-clear:hover:not(:disabled), .today-clear:focus-visible { color: oklch(calc(0.2763 + var(--theme-dark, 0) * 0.6469) calc(0.0324 * var(--theme-text-chroma, 0)) calc(var(--theme-hue, 307) - 2.0)); outline: none; }
 .today-clear.danger:hover:not(:disabled), .today-clear.danger:focus-visible { color: #ff8fa3; }
@@ -283,10 +293,13 @@ html:has(.devtools-window-header), html:has(.devtools-window-header) body { back
 .row-action .icon { width: 13px; height: 13px; }
 .row-action:last-child { margin-right: 3px; }
 .row-action:hover { background: oklch(calc(0.7525 + var(--theme-dark, 0) * -0.2762) calc(0.0523 * var(--theme-chroma, 1)) calc(var(--theme-hue, 307) + 3.2) / 0.200); }
-.tree-row:hover .row-action, .tree-row:focus-within .row-action { opacity: 1; }
+/* Keyboard focus shows a row's buttons; a mouse press does not (a right-click
+   focuses the row, and the close button then stayed after the pointer left). */
+.tree-row:hover .row-action, .tree-row:has(:focus-visible) .row-action { opacity: 1; }
 .tree-children { margin-left: 20px; }
 .active-peek { opacity: .95; }
-.favorites { margin: 0 4px; }
+/* No side margin: the tiles' edges line up with the tab rows' (user, 2026-12-21). */
+.favorites { margin: 0; }
 .favorites > .tree { position: relative; display: grid; grid-template-columns: repeat(var(--favorite-columns, 4), minmax(0, 1fr)); gap: 7px; }
 .drop-slot { position: relative; height: 0; list-style: none; pointer-events: none; }
 .drop-slot[data-drop-kind="line"] > span { position: absolute; top: 0; left: 7px; right: 7px; height: 2px; border-radius: 2px; background: var(--accent); }
@@ -324,6 +337,12 @@ html:has(.devtools-window-header), html:has(.devtools-window-header) body { back
 @media (prefers-reduced-motion: reduce) { .favorites .tree-row[data-tinted="true"][data-active="true"]::after { animation: none; } }
 .favorites .tree-row:has(.node-name:focus-visible) { outline: none; box-shadow: inset 0 0 0 2px oklch(calc(0.5631 + var(--theme-dark, 0) * 0.0813) min(calc(0.1030 * var(--theme-chroma, 1)), 0.24) calc(var(--theme-hue, 307) + 0.8)); }
 .favorites .node-icon { width: 100%; height: 48px; margin-right: 0; z-index: 1; pointer-events: none; }
+.favorites .tree-row:has(.calendar-tile) .node-icon { translate: 0 -6px; }
+.calendar-pin-time { flex: none; padding-inline: 5px; font-size: 11px; font-weight: 600;
+  font-variant-numeric: tabular-nums; pointer-events: none; }
+.calendar-tile { position: absolute; z-index: 1; inset-inline: 1px; bottom: 2px; pointer-events: none;
+  text-align: center; font-size: 10px; line-height: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .favorites .site-mark { transition: transform 260ms var(--motion-settle), opacity 180ms ease; }
 .favorites .tree-row:hover .site-mark { transform: translateY(-1px) scale(1.08); }
 .favorites .tree-row:active .site-mark { transform: scale(.91); transition-duration: 90ms; }
@@ -386,7 +405,7 @@ kbd { margin-left: auto; font-family: inherit; font-size: 10px; color: oklch(cal
 .space-title-edit input:focus-visible { outline: 0; }
 .space-edit { flex: 0 0 auto; height: 24px; padding: 0 2px; font:inherit; font-size: 11px; font-weight: 500; border:0; border-radius:0; box-shadow:none; background:none;
   color:color-mix(in oklch,currentColor 50%,transparent); opacity: 0; pointer-events: none; transition: opacity 120ms ease, color 120ms ease; }
-.sidebar-heading:hover .space-edit, .sidebar-heading:focus-within .space-edit { opacity: 1; pointer-events: auto; }
+.sidebar-heading:hover .space-edit, .sidebar-heading:has(:focus-visible) .space-edit { opacity: 1; pointer-events: auto; }
 .space-edit:hover:enabled, .space-edit:focus-visible { color:var(--sidebar-text,inherit); background:none; }
 @media (hover: none) { .space-edit { opacity: 1; pointer-events: auto; } }
 .space-mark { flex: 0 0 auto; }
@@ -658,7 +677,22 @@ body:has(.panel-root) { background: oklch(0.2607 calc(0.0193 * var(--theme-chrom
 .downloads-glyph { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; }
 .downloads-glyph .icon { width: 16px; height: 16px; }
 .downloads-glyph[data-active="true"] .icon { width: 11px; height: 11px; color: oklch(calc(0.5251 + var(--theme-dark, 0) * 0.1505) min(calc(0.0982 * var(--theme-chroma, 1)), 0.24) calc(var(--theme-hue, 307) + 0.9)); }
-.downloads-glyph[data-pulse="true"] { animation: download-pulse .6s ease-out; }
+/* A download lands (DownloadFlight): the glyph dips as it takes the file and
+   settles back, while a thin accent ring spreads once and fades. */
+.downloads-glyph[data-pulse="true"] { animation: download-receive .48s cubic-bezier(.3, .7, .25, 1); }
+.downloads-glyph::before { content: ''; position: absolute; inset: 1px; border-radius: 50%; pointer-events: none; opacity: 0;
+  box-shadow: 0 0 0 1.5px oklch(calc(0.6382 + var(--theme-dark, 0) * 0.0719) min(calc(0.1196 * var(--theme-chroma, 1)), 0.24) calc(var(--theme-hue, 307) + 0.6)); }
+.downloads-glyph[data-pulse="true"]::before { animation: download-halo .56s cubic-bezier(.2, .7, .3, 1); }
+/* The flying file: placed by its transform (sampled along the arc), above all chrome. */
+.download-flight { position: fixed; left: 0; top: 0; z-index: 2147483000; width: 34px; height: 34px; pointer-events: none; opacity: 0;
+  transform-origin: 50% 50%; will-change: transform, opacity; contain: layout style;
+  filter: drop-shadow(0 8px 14px oklch(0.18 0.02 var(--theme-hue, 307) / .28)) drop-shadow(0 1px 2px oklch(0.18 0.02 var(--theme-hue, 307) / .22)); }
+.download-flight > .file-icon { width: 34px; height: 34px; }
+@media (prefers-reduced-motion: reduce) {
+  .downloads-glyph[data-pulse="true"] { animation: none; }
+  .downloads-glyph[data-pulse="true"]::before { animation: download-halo-still .5s ease-out; }
+  .download-flight { display: none; }
+}
 .downloads-ring { position: absolute; inset: 0; width: 24px; height: 24px; transform: rotate(-90deg); }
 .downloads-ring circle { fill: none; stroke-width: 2; }
 .downloads-ring .track { stroke: oklch(calc(0.6838 + var(--theme-dark, 0) * -0.1443) min(calc(0.0640 * var(--theme-chroma, 1)), 0.24) calc(var(--theme-hue, 307) + 2.0) / 0.227); }
@@ -700,7 +734,9 @@ body:has(.panel-root) { background: oklch(0.2607 calc(0.0193 * var(--theme-chrom
 .download-progress[data-paused="true"] > span { background: oklch(0.5766 calc(0.0356 * var(--theme-chroma, 1)) calc(var(--theme-hue, 307) + 0.8)); }
 .download-progress[data-indeterminate="true"] > span { animation: download-slide 1.2s ease-in-out infinite; }
 @keyframes download-slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
-@keyframes download-pulse { 0% { transform: translateY(-3px) scale(1.15); } 60% { transform: translateY(1px); } 100% { transform: none; } }
+@keyframes download-receive { 0% { transform: none; } 32% { transform: translateY(1.5px) scale(.84); } 68% { transform: translateY(-.5px) scale(1.06); } 100% { transform: none; } }
+@keyframes download-halo { 0% { opacity: 0; transform: scale(.72); } 22% { opacity: .7; } 100% { opacity: 0; transform: scale(1.55); } }
+@keyframes download-halo-still { 0% { opacity: 0; } 30% { opacity: .65; } 100% { opacity: 0; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes breathe { from { opacity: .35; } to { opacity: 1; } }
 /* Keep small labels readable across the lavender frame's gradient. */
@@ -909,7 +945,20 @@ html:has(.peek-root), body:has(.peek-root) { margin: 0; height: 100%; overflow: 
 @media (prefers-reduced-motion:no-preference) { .peek-mark { animation:peek-mark-in 180ms ease-out; } }
 @keyframes peek-mark-in { from { opacity:0; transform:scale(.6); } }
 
-/* Site popover: the Boost entry (the editor is its own window, boost.css). */
+/* Site popover: the Boost entry (the editor is its own window, boost.css) and the site's Boosts. */
+.site-boosts ul { display: grid; gap: 2px; margin: 0; padding: 0 4px; list-style: none; }
+.site-boost { display: flex; align-items: center; gap: 2px; border-radius: 9px; }
+.site-boost:hover { background: #ffffff0d; }
+.site-boost-toggle { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; padding: 6px 6px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.site-boost-icon { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #ffffff12; transition: background .15s, color .15s; }
+.site-boost-icon .icon { width: 15px; height: 15px; }
+.site-boost[data-active="true"] .site-boost-icon { background: oklch(0.7037 0.1598 251.8); color: #fff; }
+.site-boost-text { display: grid; min-width: 0; }
+.site-boost-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.site-boost-text small { font-size: 11px; opacity: .6; }
+.site-boost-edit { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin-right: 4px; padding: 0; border: 0; border-radius: 7px; background: none; color: inherit; opacity: .65; cursor: pointer; }
+.site-boost-edit:hover { background: #ffffff17; opacity: 1; }
+.site-boost-toggle:focus-visible, .site-boost-edit:focus-visible { outline: 2px solid oklch(0.7037 0.1598 251.8); outline-offset: -2px; }
 
 /* Private window badge (top bar), on the window's dark violet theme. */
 .private-badge { display: inline-flex; align-items: center; gap: 5px; height: 22px; margin-left: 4px; padding: 0 8px; border-radius: 11px;
@@ -950,8 +999,24 @@ html:has(.peek-root), body:has(.peek-root) { margin: 0; height: 100%; overflow: 
 /* Paint the workspace at full size and show the portion behind the resting panel.
    Grain keeps its tile size and shares the field's origin. */
 .peek-root {
-  background-size: auto, var(--peek-field-size, 100% 100%), var(--peek-field-size, 100% 100%);
+  --peek-field-size: var(--peek-field-width, 100%) var(--peek-field-height, 100%);
+  --peek-field-origin: var(--peek-field-x, 0px) var(--peek-field-y, 0px);
+  background-size: var(--texture-size, auto), var(--peek-field-size), var(--peek-field-size);
   background-position: var(--peek-field-origin, 0 0);
+}
+/* A scene (texture-art.ts) covers the entire client area once, undistorted.
+   The floating sidebar sees the same crop, offset by its position in the
+   main window. */
+:root[data-scene] :is(.workspace, .peek-root),
+:root[data-scene] .welcome-field::after {
+  --field-w: var(--peek-field-width, 100vw);
+  --field-h: var(--peek-field-height, 100vh);
+  --scene-w: max(var(--field-w), var(--field-h) * var(--scene-aspect));
+  --scene-h: max(var(--field-h), var(--field-w) / var(--scene-aspect));
+  background-size: var(--scene-w) var(--scene-h), var(--peek-field-size, 100% 100%), var(--peek-field-size, 100% 100%);
+  background-position: calc((var(--field-w) - var(--scene-w)) / 2 + var(--peek-field-x, 0px))
+      calc((var(--field-h) - var(--scene-h)) / 2 + var(--peek-field-y, 0px)),
+    var(--peek-field-origin, 0 0), var(--peek-field-origin, 0 0);
 }
 /* Floating sidebar: the same translucent tint over an opaque stand-in for the
    material (DWM's dark/light Acrylic and Mica greys), so it matches the docked one. */

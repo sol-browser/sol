@@ -112,6 +112,7 @@
 .library-sections button:nth-of-type(2) { animation: library-rail-item-in 380ms var(--lib-snap) 100ms backwards; }
 .library-sections button:nth-of-type(3) { animation: library-rail-item-in 380ms var(--lib-snap) 140ms backwards; }
 .library-sections button:nth-of-type(4) { animation: library-rail-item-in 380ms var(--lib-snap) 180ms backwards; }
+.library-sections button:nth-of-type(n+5) { animation: library-rail-item-in 380ms var(--lib-snap) 220ms backwards; }
 .library-rail > .library-icon-button { position: absolute; left: 10px; bottom: 10px; }
 
 /* Content sits on the window's theme background, like the sidebar. It slides
@@ -145,7 +146,7 @@
 .library-content :is(.library-list > li, .library-space):nth-child(9) { --library-row: 8; }
 .library-content :is(.library-list > li, .library-space):nth-child(10) { --library-row: 9; }
 .library-content .library-list .library-list > li { animation: none; }
-.library-archive, .library-routes { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.library-archive, .library-routes, .library-easels { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .library-scroll {
   min-width: 0;
   min-height: 0;
@@ -154,7 +155,7 @@
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--lib-muted) 35%, transparent) transparent;
 }
-.library-archive > .library-scroll, .library-route-scroll { flex: 1; padding: 0 6px 12px; }
+.library-archive > .library-scroll, .library-easels > .library-scroll, .library-route-scroll { flex: 1; padding: 0 6px 12px; }
 
 /* Toolbar: search plus one secondary control. */
 .library-toolbar { display: flex; gap: 6px; align-items: center; flex: none; padding: 10px 10px 8px; }
@@ -290,6 +291,9 @@
 }
 .library-notice[role="alert"] { color: var(--lib-danger); background: color-mix(in oklab, var(--lib-danger) 10%, transparent); }
 .library-notice .library-action { height: 28px; margin-inline-start: 4px; }
+.library-easel-deleted { display: flex; align-items: center; justify-content: space-between; }
+.library-easel-deleted > span { min-width: 0; overflow-wrap: anywhere; }
+.library-easel-deleted .library-action { flex: none; }
 .library-confirm strong { color: var(--lib-ink); font-size: 13px; font-weight: 650; }
 .library-confirm p { margin: 4px 0 10px; }
 .library-confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
@@ -882,3 +886,29 @@
   .library-toolbar { padding-inline: 8px; }
   .library-search { padding-inline: 8px; }
 }
+
+/* Library → Boosts (after Zen's section): the site's mark, the Boost's name and what it changes; delete,
+   "…" and the switch. Delete and "…" show on hover or focus, the switch always. */
+.library-boost { position: relative; display: flex; align-items: center; gap: 4px; padding-right: 8px; border-radius: 10px; transition: background-color 120ms ease; }
+.library-boost:is(:hover, :focus-within) { background: var(--lib-hover); }
+.library-boost-open { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 48px; padding: 7px 10px; border-radius: 10px; text-align: start; }
+.library-boost-mark { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--lib-line); transition: opacity 150ms ease; }
+.library-boost-mark :is(img, .site-mark) { width: 18px; height: 18px; }
+.library-boost[data-active="false"] :is(.library-boost-mark, .library-row-text) { opacity: .55; }
+.library-boost-actions { display: flex; flex: none; align-items: center; gap: 2px; }
+.library-boost-actions > .library-icon-button { opacity: 0; transition: opacity 120ms ease; }
+.library-boost:is(:hover, :focus-within) .library-boost-actions > .library-icon-button,
+.library-boost-actions > .library-icon-button[aria-expanded="true"] { opacity: 1; }
+.library-boost-delete:hover:enabled { color: #f43f5e !important; }
+/* Library's own switch: drawn with the Library's ink, so it reads on light and dark themes alike. */
+.library-boost-switch { display: flex; align-items: center; padding-left: 6px; }
+.library-switch { appearance: none; position: relative; flex: none; width: 34px; height: 20px; margin: 0; border-radius: 10px; cursor: pointer;
+  background: color-mix(in srgb, var(--lib-ink) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lib-ink) 22%, transparent);
+  transition: background 150ms ease, box-shadow 150ms ease; }
+.library-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--lib-muted); box-shadow: 0 1px 2px #0003; transition: transform 200ms var(--lib-snap), background 150ms ease; }
+.library-switch:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lib-ink) 38%, transparent); }
+.library-switch:checked { background: var(--lib-accent); box-shadow: none; }
+.library-switch:checked::after { transform: translateX(14px); background: #fff; }
+.library-switch:focus-visible { outline: 2px solid var(--lib-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .library-boost, .library-boost-mark, .library-boost-actions > .library-icon-button, .library-switch, .library-switch::after { transition: none; } }

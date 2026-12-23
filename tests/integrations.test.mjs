@@ -1,20 +1,52 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { integrationCatalog, recentIntegration, googleIntegration, hoverIntegration, pinnedIntegration, integrationJoinUrl, parseIntegrationCard, integrationUnread, redditInboxPin, redditCountUnread, xHomePin, xCountUnread, whatsAppHomePin, whatsAppCountUnread } from '../apps/browser-ui/src/integrations.ts';
+import { integrationCatalog, recentIntegration, googleIntegration, hoverIntegration, pinnedIntegration, integrationJoinUrl, panelIntegration, parseIntegrationCard, pullStatusKey, integrationUnread, redditInboxPin, redditCountUnread, xHomePin, xCountUnread, whatsAppHomePin, whatsAppCountUnread } from '../apps/browser-ui/src/integrations.ts';
 import { parseSettingsSnapshot } from '../packages/browser-contracts/src/index.ts';
 import { integrationEnabled, integrationSettingsCatalog, unlistedIntegrations, validIntegrationSettings } from '../packages/browser-contracts/src/integration-settings.ts';
-test("catalog covers Arc's 17 services plus Reddit, with four recent-page providers", () => {
-  assert.equal(integrationCatalog.length, 18);
-  assert.equal(new Set(integrationCatalog.map(p => p.id)).size, 18);
+// Arc's 17 services plus Reddit, minus Outlook Mail and Outlook Calendar (removed 2026-12-21).
+test("catalog covers Arc's services without Outlook, plus Reddit, with four recent-page providers", () => {
+  assert.equal(integrationCatalog.length, 16);
+  assert.equal(new Set(integrationCatalog.map(p => p.id)).size, 16);
+  assert.ok(!integrationCatalog.some(p => p.id.startsWith('outlook')));
   assert.equal(integrationCatalog.filter(p => p.kind === 'recent').length, 4);
 });
 test('recent providers require HTTPS, authentic hosts and their normal port', () => {
   assert.equal(recentIntegration('https://www.figma.com/files'),'figma');
   for (const url of ['http://figma.com/','https://figma.com.evil.test/','https://figma.com@evil.test/','https://user:secret@figma.com/','https://linear.app:444/','https://atlassian.net/wiki/','https://team.atlassian.net/wiki-other']) assert.equal(recentIntegration(url),undefined);
 });
+test('Figma reads the account directly and rejects the old prompt and local history', () => {
+  const card = {node:'11111111-1111-4111-8111-111111111111',service:'figma',name:'Figma',loading:false,source:'account',items:[]};
+  assert.deepEqual(parseIntegrationCard(card),card);
+  assert.throws(() => parseIntegrationCard({...card, source:'history'}));
+  assert.throws(() => parseIntegrationCard({...card, source:'connect'}));
+});
+test('the GitHub card uses the visible folder and rejects remote avatar URLs', () => {
+  const row = {key:'https://github.com/sol-browser/sol/pull/42',title:'Original title'};
+  const folder = {id:'f',expanded:true,liveFolder:{rows:[row]}};
+  const input = {node:'f',service:'github',pull:row.key,avatar:'https://example.org/test.png',title:'Wrong'};
+  const snapshot = {nodes:[folder]};
+  const card = panelIntegration(input, snapshot);
+  assert.equal(card.pull.title, row.title);
+  assert.equal(card.avatar, undefined);
+  const avatar='data:image/png;base64,iVBORw0KGgo=';
+  assert.equal(panelIntegration({...input,avatar},snapshot).avatar, avatar);
+  assert.throws(() => panelIntegration(input,{...snapshot,privateWindow:true}));
+  assert.throws(() => panelIntegration({...input,pull:'forged'},snapshot));
+  assert.throws(() => panelIntegration(input,{nodes:[{...folder,expanded:false}]}));
+});
+test('Notion account recents are confined to workspace hosts and signed-out cards carry no data', () => {
+  for (const host of ['notion.so', 'www.notion.so', 'app.notion.com']) assert.equal(pinnedIntegration('https://' + host), 'notion');
+  for (const host of ['team.notion.site', 'app.notion.com.evil', 'www.notion.com']) assert.equal(hoverIntegration('https://' + host), undefined);
+  const card = {node:'11111111-1111-4111-8111-111111111111',service:'notion',name:'Notion',loading:false,source:'account',
+    items:[{title:'Draft',url:'https://app.notion.com/12345678123456781234567812345678',visitedAt:123456}]};
+  assert.deepEqual(parseIntegrationCard(card), card);
+  assert.throws(() => parseIntegrationCard({...card, source:'signedOut'}));
+  assert.throws(() => parseIntegrationCard({...card, source:'unknown'}));
+  assert.throws(() => parseIntegrationCard(card, {notion:false}));
+});
 test('paused cards are not requested or accepted for existing pins', () => {
   const node = '11111111-1111-4111-8111-111111111111';
-  for (const [service, url] of [['notion','https://notion.so/'], ['notion','https://team.notion.site/'],
+  for (const [service, url] of [
     ['linear','https://linear.app/team'], ['confluence','https://team.atlassian.net/wiki/spaces/A']]) {
     assert.equal(pinnedIntegration(url), undefined);
     assert.equal(pinnedIntegration(url, undefined, {[service]:true}), undefined);
@@ -31,6 +63,8 @@ test('Spotify and YouTube stay readable but are not offered in Settings', () => 
 });
 test('available providers can be switched off and on', () => {
   assert.equal(integrationSettingsCatalog.length, 12);
+  // Native drops the retired Outlook value from saved preferences before the UI sees them.
+  assert.equal(validIntegrationSettings({outlookMail:true}), false);
   assert.equal(integrationEnabled(undefined, 'gmail'), true);
   assert.equal(integrationEnabled(undefined, 'linear'), false);
   assert.equal(validIntegrationSettings({github:true}), false);
@@ -98,25 +132,26 @@ test('live cards cannot provide arbitrary navigation URLs or cross-service meeti
     assert.throws(()=>parseIntegrationCard({...calendar,items:[{...calendar.items[0],...timing}]}));
   assert.throws(()=>parseIntegrationCard({...card,items:[{...card.items[0],startMinute:600}]}));
 });
-test('Outlook hover stays on consumer mail and conversation IDs never become navigation URLs', () => {
-  assert.equal(hoverIntegration('https://outlook.live.com/mail/0/inbox'), 'outlookMail');
-  for (const url of ['http://outlook.live.com/mail/', 'https://outlook.live.com/calendar/',
-    'https://outlook.live.com/mailbox/', 'https://outlook.office.com/mail/', 'https://outlook.live.com.evil.test/mail/',
-    'https://user@outlook.live.com/mail/', 'https://outlook.live.com:444/mail/']) assert.equal(hoverIntegration(url), undefined);
+test('known GitHub review statuses are translated; unknown ones stay as GitHub wrote them', () => {
+  assert.equal(pullStatusKey('In review'), 'sidebar.live.statusInReview');
+  assert.equal(pullStatusKey(' approved '), 'sidebar.live.statusApproved');
+  assert.equal(pullStatusKey('Changes requested'), 'sidebar.live.statusChangesRequested');
+  assert.equal(pullStatusKey('Review required'), 'sidebar.live.statusReviewRequired');
+  assert.equal(pullStatusKey('Merge queued'), undefined);
+  assert.equal(pullStatusKey('constructor'), undefined);
+});
+test('Outlook Mail is gone: no hover card, no card shape, no sign-in state', () => {
+  for (const url of ['https://outlook.live.com/mail/0/inbox', 'https://outlook.live.com/mail/', 'https://outlook.office.com/mail/'])
+    assert.equal(hoverIntegration(url), undefined);
   const card = {node:'11111111-1111-4111-8111-111111111111',service:'outlookMail',name:'Outlook Mail',
     kind:'mail',status:'ready',loading:false,revision:2,composeAvailable:true,items:[{title:'Owned unread',token:'AAMk/Owned+Row=='}]};
-  assert.deepEqual(parseIntegrationCard(card), card);
-  const signIn = {...card, status:'signInRequired', composeAvailable:false, items:[]};
-  assert.deepEqual(parseIntegrationCard(signIn), signIn);
-  assert.throws(() => parseIntegrationCard({...signIn, service:'gmail'}));
-  assert.throws(() => parseIntegrationCard({...signIn, items:card.items}));
-  for (const item of [{...card.items[0],token:'with space'}, {...card.items[0],token:'a'.repeat(1025)},
-    {...card.items[0],url:'https://outlook.live.com/mail/'}, {...card.items[0],join:'https://meet.google.com/abc-defg-hij'}])
-    assert.throws(() => parseIntegrationCard({...card,items:[item]}));
+  assert.throws(() => parseIntegrationCard(card));
+  const gmail = {...card, service:'gmail', name:'Gmail', status:'signInRequired', composeAvailable:false, items:[]};
+  assert.throws(() => parseIntegrationCard(gmail));
 });
 test('mailbox preview uses the saved pin even if the active page is a different site or account', () => {
   assert.equal(pinnedIntegration('https://mail.google.com/','https://docs.google.com/document/d/owned'), 'gmail');
-  assert.equal(pinnedIntegration('https://outlook.live.com/mail/1/inbox','https://mail.google.com/mail/u/0/#inbox'), 'outlookMail');
+  assert.equal(pinnedIntegration('https://outlook.live.com/mail/1/inbox','https://mail.google.com/mail/u/0/#inbox'), undefined);
   assert.equal(pinnedIntegration('https://docs.google.com/document/d/owned','https://mail.google.com/mail/u/0/#inbox'), undefined);
   assert.equal(pinnedIntegration('https://mail.google.com.evil.test/mail/u/0/'), undefined);
   assert.equal(pinnedIntegration('https://calendar.google.com/calendar/u/0/r'), 'googleCalendar');

@@ -1,7 +1,11 @@
 #include "windows/sidebar_actions.h"
+#include "integrations/integration_previews.h"
+#include "integrations/providers.h"
+#include <ctime>
 #include <cmath>
 #include "app/updates.h"
 #include "app/session.h"
+#include "easels/easel_commands.h"
 #include "navigation/shortcuts.h"
 #include "windows/settings_window.h"
 #include "windows/tab_history_menu.h"
@@ -43,6 +47,15 @@ bool PointerOverSidebar(const State& state, CefRefPtr<CefBrowser> source) {
   const double scale = GetDpiForWindow(root) / 96.0;
   const int width = SidebarWidth(state.sidebar_width, state.window->GetClientAreaBoundsInScreen().width);
   return cursor.x < std::lround(width * scale) && cursor.y >= std::lround(WorkspaceTop(state.sidebar_address) * scale);
+}
+// The pointer is over |source|'s own window (not the page, a popup or another
+// app). The page is not a child of the chrome's widget, so a hit there is not.
+bool PointerOverDocument(CefRefPtr<CefBrowser> source) {
+  const auto widget = source ? source->GetHost()->GetWindowHandle() : nullptr;
+  POINT cursor{};
+  if (!widget || !GetCursorPos(&cursor)) return false;
+  const HWND hit = WindowFromPoint(cursor);
+  return hit == widget || IsChild(widget, hit);
 }
 // x/y/width/height (DIP in |source|, the docked or floating sidebar) as root client DIP.
 // False when they are not numbers inside that sidebar document.
@@ -117,6 +130,29 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
     else cb->Success(!s->workspace->WindowClosing() && PointerOverSidebar(*s, source) ? "true" : "false");
     return true;
   }
+  // Hover guard (both chrome documents, hover-guard.ts): crossing from the chrome
+  // into the native page (or releasing a button held over it elsewhere) can skip
+  // Chromium's mouse-leave, and :hover then stays on a button or a tab's close
+  // button (user, 2026-12-21). While the pointer is away from this document's
+  // window, give the document the leave it missed. A held button means a drag
+  // or a press owns the pointer: leave it alone. No coordinates are returned.
+  if (method == "workspace.pointerGuard") {
+    if (!s || !s->workspace || persistent || d->GetSize() != 1) { cb->Failure(400, "Invalid pointer guard request"); return true; }
+    const bool held = ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000) != 0;
+    const bool over = held || PointerOverDocument(source);
+    if (!over && source) {
+      CefMouseEvent away;
+      away.x = -1; away.y = -1;
+      source->GetHost()->SendMouseMoveEvent(away, true);
+    }
+    if (s->input_probe) {
+      auto details = CefDictionaryValue::Create(); details->SetBool("over", over); details->SetBool("held", held);
+      details->SetString("host", source && source->GetIdentifier() == s->peek_id ? "floating" : "shell");
+      s->Record("pointer_guard_checked", details);
+    }
+    cb->Success(over ? "true" : "false");
+    return true;
+  }
   const bool new_tab=method=="browser.shortcut" && d->GetType("action")==VTYPE_STRING && d->GetString("action")=="newTab";
   const bool address = method == "browser.shortcut" && d->GetType("action") == VTYPE_STRING && d->GetString("action") == "address";
   const bool navigation = method == "navigation.back" || method == "navigation.forward" ||
@@ -140,17 +176,20 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
   const bool confirm_move=method=="tab.confirmMoveToSpace";
   const bool batch=home || method=="tab.copyLink" || method=="tab.archiveOthers" || method=="tab.archiveBelow" || method=="tab.clearToday" || method=="tab.moveToNewSpace";
   const bool mute=method=="tab.mute", duplicate=method=="tab.duplicate";
+  const bool dismiss_meeting = method == "integration.dismissMeeting";
+  const bool meeting = dismiss_meeting || method == "integration.joinMeeting";
   const bool integration=method=="integration.preview";
   const bool x_badge=method=="tab.setXBadgeHidden";
   const bool toggle_integration=method=="tab.setIntegration";
   const bool preload=method=="tab.preload";
   const bool library=method=="library.setOpen" || method=="library.setSection";
   const bool creating=method=="space.startCreate" || method=="space.createDraft" || method=="space.cancelDraft";
+  const bool new_easel=method=="easel.new";
   const bool confirm_delete=method=="space.confirmDelete";
   const bool folder_icon=method=="folder.chooseIcon";
   const bool folder_delete=method=="folder.confirmDelete";
   if (!navigation && !history && !visibility && !page_chrome && !open_address &&
-      !library && !creating && !confirm_delete && !folder_icon && !folder_delete && !new_tab && !address && !drag && !batch && !edit_pinned && !confirm_move && !mute && !duplicate && !integration && !x_badge && !toggle_integration && !preload && method!="browser.restartToUpdate" && method!="settings.openProfiles")return false;
+      !library && !creating && !new_easel && !confirm_delete && !folder_icon && !folder_delete && !new_tab && !address && !drag && !batch && !edit_pinned && !confirm_move && !mute && !duplicate && !meeting && !integration && !x_badge && !toggle_integration && !preload && method!="browser.restartToUpdate" && method!="settings.openProfiles")return false;
   if(!s || !s->workspace || persistent){cb->Failure(400,"Invalid sidebar action");return true;}
   if(s->workspace->WindowClosing()){cb->Failure(409,"Window is closing");return true;}
   if (from_peek && (navigation || history || visibility || page_chrome || open_address) &&
@@ -223,6 +262,13 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
                           s->workspace->SetLibrarySection(d->GetString("section").ToString())))
       cb->Failure(409, "Library action is unavailable in this window");
     else respond();
+    return true;
+  }
+  if (new_easel) {
+    if (d->GetSize() != 1) { cb->Failure(400, "Invalid Easel command"); return true; }
+    if (s->standalone_window || s->private_window) { cb->Failure(403, "Easels are unavailable in this window"); return true; }
+    // A board that could not be written has already said so in a toast.
+    if (OpenNewEasel(s)) respond(); else cb->Failure(500, "Could not make an Easel");
     return true;
   }
   if (confirm_delete) {
@@ -304,6 +350,38 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
     s->workspace->PreloadSaved(d->GetString("id").ToString());
     cb->Success("{}"); return true;
   }
+  if (meeting) {
+    if (s->private_window || s->standalone_window || d->GetSize() != 4 || d->GetType("id") != VTYPE_STRING ||
+        d->GetString("id").length() != 36 || d->GetType("revision") != VTYPE_INT || d->GetType("index") != VTYPE_INT ||
+        d->GetInt("index") < 0 || d->GetInt("index") >= 8) {
+      cb->Failure(400, "Invalid meeting selection"); return true;
+    }
+    const auto id = d->GetString("id").ToString();
+    const auto node = s->workspace->DetachedSeed(id);
+    const auto target = s->workspace->SavedPreview(id);
+    const auto cache = s->workspace->integration_previews();
+    const auto value = target && target->starts_with("https://calendar.google.com/") && cache ? cache->Cached(*target) : nullptr;
+    const auto items = value ? value->GetList("items") : nullptr;
+    const auto index = static_cast<size_t>(d->GetInt("index"));
+    const auto item = items && index < items->GetSize() ? items->GetDictionary(index) : nullptr;
+    const auto now = static_cast<double>(std::time(nullptr)) * 1000;
+    if (!node || !node->favorite || !item || !s->workspace->ProfileForNode(id) ||
+        s->workspace->ProfileForNode(id) != s->workspace->ProfileForNode("") ||
+        value->GetInt("revision") != d->GetInt("revision") || value->GetDouble("expiresAt") <= now ||
+        !item->HasKey("startAt") || item->GetBool("reminderDismissed") ||
+        now < item->GetDouble("startAt") - (dismiss_meeting ? 3600000 : 600000) || now >= item->GetDouble("endAt") ||
+        !IntegrationJoinUrl(item->GetString("join").ToString())) {
+      cb->Failure(409, "Meeting changed or expired"); return true;
+    }
+    if (dismiss_meeting) {
+      item->SetBool("reminderDismissed", true);
+      cache->SaveIndicator(*target);
+      s->workspace->Refresh();
+    } else {
+      s->workspace->OpenLink(item->GetString("join").ToString(), true);
+    }
+    respond(); return true;
+  }
   if (toggle_integration) {
     if (s->private_window || s->standalone_window || d->GetSize()!=4 || d->GetType("id")!=VTYPE_STRING ||
         d->GetString("id").length()!=36 || d->GetType("enabled")!=VTYPE_BOOL || d->GetType("provider")!=VTYPE_STRING ||
@@ -328,7 +406,10 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
       if(s->probe){auto event=CefDictionaryValue::Create();event->SetString("reason",reason);s->Record("integration_route_rejected",event);}
       cb->Failure(code,reason);return true;
     };
-    if(d->GetSize()!=6 || d->GetType("id")!=VTYPE_STRING || d->GetString("id").length()!=36) {cb->Failure(400,"Invalid integration anchor");return true;}
+    const bool pull = d->HasKey("pull");
+    if (d->GetSize() != (pull ? 7u : 6u) || d->GetType("id") != VTYPE_STRING || d->GetString("id").length() != 36 ||
+        (pull && (d->GetType("pull") != VTYPE_STRING || d->GetString("pull").empty() || d->GetString("pull").length() > 512)))
+      return reject(400, "Invalid integration anchor");
     for(const auto* key:{"x","y","width","height"})if(d->GetType(key)!=VTYPE_INT || d->GetInt(key)<0 || d->GetInt(key)>16384){cb->Failure(400,"Invalid integration bounds");return true;}
     const bool floating=source && source->GetIdentifier()==s->peek_id;
     if(!source || !s->window || !s->panel_popup ||
@@ -339,7 +420,7 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
     if(!handle || !GetClientRect(handle,&client) || !ClientToScreen(handle,&origin) || !ClientToScreen(root,&parent) ||
        w<1 || h<1 || w>480 || h>200 || (x+w)*scale>client.right+2 || (y+h)*scale>client.bottom+2) return reject(400,"Integration anchor is outside sidebar");
     const CefRect anchor(x+static_cast<int>((origin.x-parent.x)/scale),y+static_cast<int>((origin.y-parent.y)/scale),w,h);
-    if(!s->panel_popup->PreviewIntegration(d->GetString("id"),anchor,handle))return reject(409,"Integration is unavailable");
+    if(!s->panel_popup->PreviewIntegration(d->GetString("id"),anchor,handle,pull ? d->GetString("pull").ToString() : std::string{}))return reject(409,"Integration is unavailable");
     respond();return true;
   }
   if(method=="browser.restartToUpdate") {

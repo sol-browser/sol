@@ -26,6 +26,7 @@
 #include "site/site_settings.h"
 #include "site/site_volume.h"
 #include "windows/boost_window.h"
+#include "windows/boosts.h"
 #include "windows/page_capture.h"
 #include "windows/ui_context_menu.h"
 #include "windows/main_menu.h"
@@ -34,6 +35,8 @@
 #include "integrations/providers.h"
 #include "integrations/live_reader.h"
 #include "integrations/integration_previews.h"
+#include "integrations/recent_documents.h"
+#include "integrations/profile_cache.h"
 #include "integrations/protected_media_host.h"
 #include "integrations/protected_media_installer.h"
 #include <set>
@@ -54,6 +57,25 @@
 namespace red {
 namespace {
 constexpr int kPanelWidth = 320, kHistoryWidth = 420;
+
+// Download only a public GitHub avatar in the browsing profile. The trusted
+// renderer receives a bounded, re-encoded PNG and never a remote image URL.
+class PullAvatar final : public CefDownloadImageCallback {
+ public:
+  explicit PullAvatar(std::function<void(std::string)> publish) : publish_(std::move(publish)) {}
+  void OnDownloadImageFinished(const CefString&, int status, CefRefPtr<CefImage> image) override {
+    if (status != 200 || !image || image->IsEmpty()) return;
+    int width = 0, height = 0;
+    const auto png = image->GetAsPNG(1.0f, true, width, height);
+    if (!png || width < 1 || height < 1 || width > 80 || height > 80 || png->GetSize() > 32768) return;
+    std::string bytes(png->GetSize(), 0);
+    if (png->GetData(bytes.data(), bytes.size(), 0) == bytes.size())
+      publish_("data:image/png;base64," + CefBase64Encode(bytes.data(), bytes.size()).ToString());
+  }
+ private:
+  std::function<void(std::string)> publish_;
+  IMPLEMENT_REFCOUNTING(PullAvatar);
+};
 
 class PanelClient final : public CefClient, public CefLifeSpanHandler, public CefLoadHandler, public CefDisplayHandler,
     public CefRequestHandler, public CefKeyboardHandler, public CefMessageRouterBrowserSide::Handler {
@@ -76,7 +98,7 @@ class PanelClient final : public CefClient, public CefLifeSpanHandler, public Ce
   bool OnConsoleMessage(CefRefPtr<CefBrowser>, cef_log_severity_t, const CefString& message, const CefString&, int) override {
     // Probe evidence of what the popover actually rendered (fixed JSON from our UI).
     const auto text = message.ToString();
-    if (auto s=state_.lock();s && s->probe && s->sidebar_peek_probe && text.starts_with("RED_INTEGRATION:")) {
+    if (auto s=state_.lock();s && s->probe && (s->sidebar_peek_probe || s->live_folders_probe) && text.starts_with("RED_INTEGRATION:")) {
       const auto v=CefParseJSON(text.substr(16),JSON_PARSER_RFC);
       if(v && v->GetType()==VTYPE_DICTIONARY)s->Record("integration_document",v->GetDictionary());
     }
@@ -277,7 +299,7 @@ void PanelPopup::Destroyed() {
   CancelExtensionInstall();
   RestoreModalOwner(); presentation_.Reset(); window_ = nullptr; ready_ = prepared_ = presented_ = false;
 }
-void PanelPopup::Reposition() {
+void PanelPopup::Reposition(bool moving_card) {
   if (hover_ && hover_->is_open()) hover_->Reposition();
   auto p = parent(); if (!p || !window_) return;
   if (presentation_.closing()) { presentation_.Conceal(); return; }
@@ -289,10 +311,9 @@ void PanelPopup::Reposition() {
   // Center on the opening button where possible. At the window edges retain
   // the button's actual horizontal position as the growth origin, rather than
   // making the card grow from its unrelated geometric center.
-  const bool compact_integration = hover_only_ && integration_ &&
-      (integration_->HasKey("kind") || integration_->GetString("service") == "figma");
+  const bool compact_integration = hover_only_ && integration_;
   const bool modal = this->modal();
-  const int desired=kind_=="folderIcon" ? 288 : kind_=="translation" ? 292 : kind_=="selectionTranslation" || kind_=="moveToProfile" || kind_=="deleteSpace" || kind_=="deleteFolder" ? 360 : kind_=="installExtension" || kind_=="protectedMedia" ? 400 : kind_=="history" || modal ? kHistoryWidth : compact_integration ? 248 : kPanelWidth;
+  const int desired=kind_=="folderIcon" ? 288 : kind_=="translation" ? 292 : kind_=="selectionTranslation" || kind_=="moveToProfile" || kind_=="deleteSpace" || kind_=="deleteFolder" ? 360 : kind_=="installExtension" || kind_=="protectedMedia" ? 400 : kind_=="history" || modal ? kHistoryWidth : compact_integration ? 280 : kPanelWidth;
   // spaceTheme: the theme of a Space being created in the sidebar (preview only).
   const bool editor=kind_=="space" || kind_=="newSpace" || kind_=="theme" || kind_=="spaceTheme";
   const auto page=WorkspaceContentArea(root.width,root.height,state && state->sidebar_visible,state?state->sidebar_width:kSidebarWidth,
@@ -328,7 +349,27 @@ void PanelPopup::Reposition() {
       state->Record("site_popup_resized", details);
     }
     if (presented_) presentation_.Settle();
-    window_->SetBounds(target);
+    if (hover_only_ && presented_ && moving_card && NativeMotionEnabled() &&
+        (current.x != target.x || current.y != target.y)) {
+      // Set the final viewport size immediately so the renderer can measure it.
+      // Stop interpolating if another opening or a resize takes ownership.
+      if (state && state->probe) state->Record("integration_move_started");
+      CefRect previous(current.x, current.y, target.width, target.height);
+      window_->SetBounds(previous);
+      for (int frame = 1; frame <= 8; ++frame) {
+        const double t = 1.0 - frame / 8.0;
+        CefRect next = target;
+        next.x += static_cast<int>(std::lround((current.x - target.x) * t * t * t));
+        next.y += static_cast<int>(std::lround((current.y - target.y) * t * t * t));
+        CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<PanelPopup> weak, int request,
+                                                     CefRect from, CefRect to) {
+          const auto self = weak.lock();
+          if (self && self->open_ && self->request_ == request && self->window_ &&
+              self->window_->GetBounds() == from) self->window_->SetBounds(to);
+        }, weak_from_this(), request_, previous, next), frame * 15);
+        previous = next;
+      }
+    } else window_->SetBounds(target);
   }
   if (modal_owner_ && state && state->embedded) state->embedded->SetModalShade(true);
 }
@@ -582,6 +623,7 @@ void PanelPopup::ReadSiteBlocker() {
         const bool changed = !self->site_blocker_ || !self->site_blocker_->IsEqual(result);
         self->site_blocker_ = result;
         if (changed) self->Publish();
+        if (const auto state = self->state_.lock(); state && state->probe) state->Record("site_blocker_read", result->Copy(false));
         // The count grows while the page loads: follow it while the popover is open.
         if (result->GetBool("available"))
           CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<PanelPopup> weak, int opening) {
@@ -669,7 +711,7 @@ void PanelPopup::ShowSelectionTranslation(CefRefPtr<CefBrowser> page, const CefS
   selection_document_ = PageTranslationDocumentId(page);
 }
 void PanelPopup::Ready() { ready_ = true; Publish(); }
-bool PanelPopup::PreviewIntegration(const std::string& node, const CefRect& anchor, HWND surface) {
+bool PanelPopup::PreviewIntegration(const std::string& node, const CefRect& anchor, HWND surface, const std::string& pull) {
   const auto s = state_.lock();
   if (!s || !s->workspace || s->private_window || s->workspace->WindowClosing() ||
       s->window->IsMinimized() || !IsWindowVisible(surface) || shutdown_) return false;
@@ -677,7 +719,87 @@ bool PanelPopup::PreviewIntegration(const std::string& node, const CefRect& anch
     if (open_ || presentation_.closing()) return false;
     if (!hover_ || (hover_->shutting_down() && !hover_->browser() && !hover_->window()))
       hover_.reset(new PanelPopup(state_, true));
-    return hover_->PreviewIntegration(node, anchor, surface);
+    return hover_->PreviewIntegration(node, anchor, surface, pull);
+  }
+  POINT cursor{};
+  const HWND root = s->window->GetWindowHandle();
+  if (!GetCursorPos(&cursor) || GetAncestor(WindowFromPoint(cursor),GA_ROOT) != GetAncestor(surface,GA_ROOT) ||
+      !ScreenToClient(root,&cursor)) return false;
+  const float scale = GetDpiForWindow(root)/96.f;
+  const float x = cursor.x/scale, y = cursor.y/scale;
+  if (x < anchor.x || x >= anchor.x+anchor.width || y < anchor.y || y >= anchor.y+anchor.height) return false;
+  // Reuse an already presented hover surface when moving along the sidebar.
+  // A new request invalidates the previous card's callbacks and clicks.
+  const bool move = open_ && presented_ && window_ && integration_surface_ == surface;
+  const auto show = [&] {
+    integration_left_ = 0;
+    if (!move) { Toggle("integration", anchor); return; }
+    anchor_ = anchor;
+    ++request_;
+    opened_ms_ = GetTickCount64();
+    prepared_ = false;
+    Publish();
+  };
+  if (!pull.empty()) {
+    const auto owner = s->workspace->ProfileForNode(node);
+    if (!owner || owner != s->workspace->ProfileForNode("") || !s->workspace->HasLivePull(node, pull)) return false;
+    if (open_ && integration_ && integration_->GetString("pull") == pull &&
+        integration_->GetString("node") == node && integration_surface_ == surface) return true;
+    if (open_ && !move) Hide(false);
+    integration_ = CefDictionaryValue::Create();
+    integration_->SetString("service", "github");
+    integration_->SetString("node", node);
+    integration_->SetString("pull", pull);
+    integration_source_.clear();
+    integration_profile_ = owner;
+    integration_cached_ = integration_favorite_ = false;
+    integration_surface_ = surface;
+    const auto content = s->content;
+    const bool fixture = s->probe && s->live_folders_probe && s->initial_url.starts_with("http://127.0.0.1:") &&
+        s->profile.filename() == L"profile" && s->profile.parent_path().parent_path().filename() == L"artifacts";
+    if (!s->probe || fixture) {
+      const auto snapshot = s->workspace->Snapshot();
+      const auto nodes = snapshot->GetList("nodes");
+      for (size_t i = 0; nodes && i < nodes->GetSize(); ++i) {
+        const auto folder = nodes->GetDictionary(i);
+        if (folder->GetString("id") != node) continue;
+        const auto live = folder->GetDictionary("liveFolder");
+        const auto rows = live ? live->GetList("rows") : nullptr;
+        for (size_t j = 0; rows && j < rows->GetSize(); ++j) {
+          const auto row = rows->GetDictionary(j);
+          if (row->GetString("key") != pull) continue;
+          auto login = row->GetString("author").ToString();
+          if (login.ends_with("[bot]")) login.resize(login.size() - 5);
+          if (login.empty() || login.size() > 39 ||
+              login.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != login.npos) break;
+          const auto cache = owner->integration_cache;
+          if (!cache) break;
+          if (const auto hit = cache->Avatar(login); !hit.empty()) {
+            integration_->SetString("avatar", hit);
+            break;
+          }
+          if (!content || !content->IsValid() || !owner->context ||
+              !owner->context->IsSame(content->GetHost()->GetRequestContext())) break;
+          const auto avatar = fixture ? s->initial_url + "/avatar.png" : "https://github.com/" + login + ".png?size=40";
+          content->GetHost()->DownloadImage(avatar, true, 40, false,
+              new PullAvatar([weak = weak_from_this(), profile = std::weak_ptr<BrowsingProfile>(owner),
+                              login, generation = cache->AvatarGeneration(), card = integration_](std::string png) {
+                const auto owner = profile.lock();
+                if (!owner || !owner->integration_cache || generation != owner->integration_cache->AvatarGeneration()) return;
+                owner->integration_cache->StoreAvatar(login, png);
+                const auto self = weak.lock();
+                if (!self || !self->open_ || self->integration_ != card || self->integration_profile_.lock() != owner) return;
+                self->integration_->SetString("avatar", png);
+                self->Publish();
+              }));
+          break;
+        }
+        break;
+      }
+    }
+    show();
+    WatchIntegration(request_);
+    return true;
   }
   const auto target = s->workspace->SavedPreview(node);
   const auto seed = s->workspace->DetachedSeed(node);
@@ -686,17 +808,18 @@ bool PanelPopup::PreviewIntegration(const std::string& node, const CefRect& anch
   const auto live = target ? LiveIntegration(*target) : std::nullopt;
   const auto profile = provider || live ? s->workspace->ProfileForNode(node) : nullptr;
   if ((!provider && !live) || !BrowserIntegrationEnabled(s, live ? live->id : provider->id) ||
-      !profile || (!live && !profile->history) || profile != s->workspace->ProfileForNode("")) return false;
-  POINT cursor{};
-  const HWND root = s->window->GetWindowHandle();
-  if (!GetCursorPos(&cursor) || GetAncestor(WindowFromPoint(cursor),GA_ROOT) != GetAncestor(surface,GA_ROOT) ||
-      !ScreenToClient(root,&cursor)) return false;
-  const float scale = GetDpiForWindow(root)/96.f;
-  const float x = cursor.x/scale, y = cursor.y/scale;
-  if (x < anchor.x || x >= anchor.x+anchor.width || y < anchor.y || y >= anchor.y+anchor.height) return false;
+      !profile || (provider && !provider->query.empty() && !profile->history) || profile != s->workspace->ProfileForNode("")) return false;
   if (open_ && integration_ && integration_->GetString("node") == node && integration_surface_ == surface &&
       integration_favorite_ == seed->favorite) return true;
-  if (open_) Hide(false);
+  CefRefPtr<CefListValue> cached;
+  if (provider) {
+    if (provider->id == "figma" && !profile->recent_documents.contains(provider->host))
+      profile->recent_documents.emplace(provider->host,
+          std::make_shared<RecentDocuments>(provider->host, profile->integration_cache));
+    const auto found = profile->recent_documents.find(provider->host);
+    if (found != profile->recent_documents.end() && found->second) cached = found->second->Cached();
+  }
+  if (open_ && !move) Hide(false);
   integration_ = CefDictionaryValue::Create();
   integration_->SetString("node", node); integration_->SetString("service", live ? live->id : provider->id); integration_->SetString("name", live ? live->name : provider->name);
   if (live) { integration_->SetString("kind", live->IsMail() ? "mail" : "calendar"); integration_->SetString("status", "loading"); }
@@ -708,54 +831,81 @@ bool PanelPopup::PreviewIntegration(const std::string& node, const CefRect& anch
   integration_favorite_ = seed->favorite;
   integration_cache_revision_ = -1;
   integration_surface_ = surface;
-  Toggle("integration", anchor); integration_left_ = 0;
+  if (cached) {
+    integration_->SetString("source", "account");
+    integration_->SetList("items", cached);
+    integration_->SetBool("loading", false);
+  }
+  show();
   const int opening = request_;
   if (live) {
     // The card shows the last snapshot at once; one older than 30 s is read again and replaces it.
     if (const auto cache = s->workspace->integration_previews()) cache->RefreshIfOlder(integration_source_, std::chrono::seconds(30));
     WatchIntegration(opening); return true;
   }
+  if (provider->query.empty() || profile->recent_documents.contains(provider->host)) {
+    ReadRecentDocuments(opening, false);
+    WatchIntegration(opening);
+    return true;
+  }
+  integration_->SetString("source", "history");
   profile->history->Suggest(provider->query, 300, [weak = weak_from_this(), opening, node, policy = *provider, profile](std::vector<Visit> visits) {
     const auto self = weak.lock(); if (!self || !self->open_ || self->request_ != opening || !self->integration_) return;
     const auto state = self->state_.lock();
     const auto current = state && state->workspace ? state->workspace->DetachedSeed(node) : std::nullopt;
     if (!current || !BrowserIntegrationEnabled(state, policy.id) || current->url != self->integration_source_ ||
         state->workspace->ProfileForNode(node) != profile || state->workspace->ProfileForNode("") != profile) { self->Hide(false); return; }
-    // Visits arrive newest first. A Figma file appears once (its latest visit), named after the file:
-    // the newest visit whose title carries the name, else the name in its address, else "Untitled".
-    struct Row { std::string url, title; int64_t visited_at; bool named; };
-    std::vector<Row> rows; std::map<std::string, size_t> seen;
-    const bool figma = policy.id == "figma";
-    for (const auto& visit : visits) {
-      if (!RecentIntegrationPage(policy, visit.url)) continue;
-      const auto file = figma ? FigmaFileKey(visit.url) : std::string();
-      const auto key = file.empty() ? visit.url : "file:" + file;
-      std::string title = visit.title; bool named = true;
-      if (figma && !file.empty()) {
-        title = FigmaTitleName(visit.title);
-        if (title.empty()) { title = FigmaUrlName(visit.url); named = false; }
-      }
-      if (const auto found = seen.find(key); found != seen.end()) {
-        auto& row = rows[found->second];
-        if (!row.named && (named || row.title.empty()) && !title.empty()) { row.title = title; row.named = named; }
-        continue;
-      }
-      if (rows.size() == 8) continue;
-      seen.emplace(key, rows.size());
-      rows.push_back({visit.url, title, visit.visited_at, named});
-    }
+    if (self->integration_->GetString("source") != "history") return;
     auto items = CefListValue::Create();
-    for (const auto& entry : rows) {
-      auto row = CefDictionaryValue::Create(); row->SetString("url", entry.url);
-      row->SetString("title", (entry.title.empty() && figma ? std::string("Untitled") : entry.title).substr(0, 400));
-      if (figma && entry.visited_at >= 0 && entry.visited_at <= 8640000000000000LL)
-        row->SetDouble("visitedAt", static_cast<double>(entry.visited_at));
+    std::set<std::string> seen;
+    for (const auto& visit : visits) {
+      if (!RecentIntegrationPage(policy, visit.url) || !seen.insert(visit.url).second) continue;
+      auto row = CefDictionaryValue::Create();
+      row->SetString("url", visit.url);
+      row->SetString("title", visit.title.substr(0, 400));
+      if (visit.visited_at >= 0 && visit.visited_at <= 8640000000000000LL)
+        row->SetDouble("visitedAt", static_cast<double>(visit.visited_at));
       items->SetDictionary(items->GetSize(), row);
+      if (items->GetSize() == 8) break;
     }
     self->integration_->SetList("items", items); self->integration_->SetBool("loading", false); self->Publish();
   });
   WatchIntegration(opening); return true;
 }
+void PanelPopup::ReadRecentDocuments(int opening, bool force) {
+  const auto profile = integration_profile_.lock();
+  const auto policy = RecentIntegration(integration_source_);
+  if (!profile || !policy || !integration_) return;
+  auto& reader = profile->recent_documents[policy->host];
+  if (!reader) reader = std::make_shared<RecentDocuments>(policy->host, profile->integration_cache);
+  integration_->SetString("source", "account");
+  if (integration_->GetBool("loading") || (force && !reader->Cached())) {
+    integration_->SetBool("loading", true);
+    integration_->SetList("items", CefListValue::Create());
+    Publish();
+  }
+  const auto state = state_.lock();
+  reader->Read(state && (!state->probe || state->google_integrations_probe) ? profile->context : nullptr, force, [weak = weak_from_this(), opening, policy = *policy]
+      (const std::string& source, CefRefPtr<CefListValue> rows) {
+    const auto self = weak.lock();
+    if (!self || !self->open_ || self->request_ != opening || !self->integration_) return;
+    const auto state = self->state_.lock();
+    const auto owner = self->integration_profile_.lock();
+    const auto node = state && state->workspace ?
+        state->workspace->DetachedSeed(self->integration_->GetString("node")) : std::nullopt;
+    if (!node || !node->pinned || node->archived || node->url != self->integration_source_ ||
+        !owner || !owner->recent_documents.contains(policy.host) || !BrowserIntegrationEnabled(state, policy.id) ||
+        state->workspace->ProfileForNode(node->id) != owner || state->workspace->ProfileForNode("") != owner) {
+      self->Hide(false); return;
+    }
+    self->integration_->SetInt("revision", self->integration_->GetInt("revision") + 1);
+    self->integration_->SetString("source", source);
+    self->integration_->SetList("items", rows);
+    self->integration_->SetBool("loading", false);
+    self->Publish();
+  });
+}
+
 bool PanelPopup::DismissIntegration() {
   if (hover_) return hover_->DismissIntegration();
   if (!hover_only_ || !open_) return false;
@@ -930,17 +1080,26 @@ void PanelPopup::WatchIntegration(int opening) {
   if (!open_ || request_ != opening || kind_ != "integration") return;
   const auto s = state_.lock();
   if (!s || !s->workspace || s->workspace->WindowClosing() || !IntegrationOwnerVisible()) { Hide(false); return; }
-  if (integration_cached_) {
+  if (integration_ && integration_->HasKey("pull")) {
+    const auto id = integration_->GetString("node").ToString();
+    if (s->workspace->ProfileForNode("") != integration_profile_.lock() ||
+        !s->workspace->HasLivePull(id, integration_->GetString("pull"))) { Hide(false); return; }
+  } else if (integration_cached_) {
     if (!PreviewOpeningValid(s)) { Hide(false); return; }
   } else {
     const auto node = integration_ ? s->workspace->DetachedSeed(integration_->GetString("node")) : std::nullopt;
     if (!node || !node->pinned || node->archived || node->url != integration_source_ ||
-        s->workspace->ProfileForNode(node->id) != s->workspace->ProfileForNode("")) { Hide(false); return; }
+        !BrowserIntegrationEnabled(s, integration_->GetString("service").ToString()) ||
+        !integration_profile_.lock() || s->workspace->ProfileForNode(node->id) != integration_profile_.lock() ||
+        s->workspace->ProfileForNode("") != integration_profile_.lock()) { Hide(false); return; }
+    const auto provider = RecentIntegration(node->url);
+    if (!provider || (integration_->GetString("source") != "history" &&
+        !integration_profile_.lock()->recent_documents.contains(provider->host))) { Hide(false); return; }
   }
   // A short grace period spans the gap between the tile and the owned card.
   if (PointerOverIntegration()) integration_left_ = 0;
   else if (!integration_left_) integration_left_ = GetTickCount64();
-  else if (GetTickCount64() - integration_left_ > 350) { Hide(false); return; }
+  else if (GetTickCount64() - integration_left_ > 320) { Hide(false); return; }
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<PanelPopup> weak, int request) {
     if (auto self = weak.lock()) self->WatchIntegration(request);
   }, weak_from_this(), opening), 100);
@@ -1101,9 +1260,12 @@ std::string PanelPopup::Response(CefRefPtr<CefDictionaryValue> theme) const {
 }
 void PanelPopup::Publish(CefRefPtr<CefDictionaryValue> theme) {
   if (hover_) hover_->Publish(theme);
-  if (open_ && kind_ == "integration" && integration_ &&
+  if (open_ && kind_ == "integration" && integration_ && !integration_->HasKey("pull") &&
       !BrowserIntegrationEnabled(state_.lock(), integration_->GetString("service").ToString())) { Hide(false); return; }
   if (open_ && integration_cached_) SyncIntegrationPreview();
+  // Measure a cold Figma card only after the account result arrives.
+  if (open_ && kind_ == "integration" && integration_ && !presented_ &&
+      integration_->GetString("service") == "figma" && integration_->GetBool("loading")) return;
   if (open_ && kind_ == "translation") {
     const auto s = state_.lock();
     const auto offer = s ? DescribePageTranslationOffer(s, s->content) : nullptr;
@@ -1203,12 +1365,14 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
       details->SetInt("height", height); details->SetBool("composed", presentation_.composed());
       s->Record("site_popup_resize_requested", details);
     }
-    presentation_.ResizeAfterOpening(base::BindOnce([](std::weak_ptr<PanelPopup> weak, int height) {
-      if (auto self = weak.lock(); self && self->open_ && self->window_) {
+    const bool moving_card = hover_only_ && presented_ && !prepared_;
+    if (moving_card) presentation_.Settle();
+    presentation_.ResizeAfterOpening(base::BindOnce([](std::weak_ptr<PanelPopup> weak, int height, int opening, bool move) {
+      if (auto self = weak.lock(); self && self->open_ && self->window_ && self->request_ == opening) {
         self->height_ = height;
-        self->Reposition(); self->window_->Layout();
+        self->Reposition(move); self->window_->Layout();
       }
-    }, weak_from_this(), height));
+    }, weak_from_this(), height, request_, moving_card));
     // Cloaking a staged active window can move foreground away from its owner.
     // The modal appears at once at its final size, so it needs no staging.
     prepared_ = true; if (!presented_ && !modal()) presentation_.Stage();
@@ -1218,6 +1382,7 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
     if (!translation_probe && !(hover_only_ ? PointerOverIntegration() : PopupOwnerIsForeground(s->window))) {
       Hide(false); cb->Failure(409, "Panel opener is unavailable"); return true;
     }
+    const bool reused = hover_only_ && presented_;
     if (!presented_) {
       presented_ = true;
       if (kind_ == "installExtension") install_shown_at_ = GetTickCount64();
@@ -1265,7 +1430,7 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
       details->SetBool("keyboard_focus", GetAncestor(GetFocus(), GA_ROOT) == window_->GetWindowHandle());
       details->SetBool("command", false); s->Record("popup_presented", details);
     }
-    cb->Success(PopupViewport(window_, request_, presentation_.composed(), origin_x_, kind_ == "archive", !modal(),
+    cb->Success(PopupViewport(window_, request_, presentation_.composed(), origin_x_, kind_ == "archive", !modal() && !reused,
                              hover_only_ ? integration_origin_y_ : -1.f)); return true;
   }
   if (!open_ || !s->workspace || s->workspace->WindowClosing()) { cb->Failure(409, "Panel is not open"); return true; }
@@ -1441,6 +1606,26 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
     if (code) { saving_pin_ = false; cb->Failure(code, error); }
     return true;
   }
+  if (kind_ == "integration" && method.starts_with("integration.") && integration_ && integration_->HasKey("pull")) {
+    const auto id = integration_->GetString("node").ToString();
+    const auto key = integration_->GetString("pull").ToString();
+    if (!open_ || !presented_ || method != "integration.control" || d->GetSize() != 3 ||
+        d->GetType("request") != VTYPE_INT || d->GetInt("request") != request_ ||
+        d->GetType("action") != VTYPE_STRING || d->GetString("action") != "open" ||
+        !s->workspace || !integration_profile_.lock() || s->workspace->ProfileForNode("") != integration_profile_.lock() ||
+        s->workspace->ProfileForNode(id) != integration_profile_.lock() || !s->workspace->HasLivePull(id, key)) {
+      cb->Failure(409, "Pull request changed"); return true;
+    }
+    auto command = CefDictionaryValue::Create();
+    command->SetString("method", "live.open");
+    command->SetString("id", id);
+    command->SetString("key", key);
+    Hide(false);
+    s->workspace->Handle(command, [cb](int code, const std::string& error, CefRefPtr<CefDictionaryValue>) {
+      if (code) cb->Failure(code, error); else cb->Success("{}");
+    });
+    return true;
+  }
   if (kind_ == "integration" && method.starts_with("integration.") && integration_ &&
       !BrowserIntegrationEnabled(s, integration_->GetString("service").ToString())) { cb->Failure(409, "Integration is disabled"); return true; }
   if (kind_ == "integration" && (method == "integration.open" || method == "integration.join")) {
@@ -1467,9 +1652,13 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
     }
     const auto node = s->workspace->DetachedSeed(integration_->GetString("node"));
     const auto provider = node ? RecentIntegration(node->url) : std::nullopt;
+    const auto owner = integration_profile_.lock();
     if (method != "integration.open" || index < 0 || !items || static_cast<size_t>(index) >= items->GetSize() ||
         !node || !node->pinned || node->archived || !provider || node->url != integration_source_ ||
-        s->workspace->ProfileForNode(node->id) != s->workspace->ProfileForNode("")) { cb->Failure(409, "Integration is unavailable"); return true; }
+        !owner || s->workspace->ProfileForNode(node->id) != owner || s->workspace->ProfileForNode("") != owner ||
+        (integration_->GetString("source") != "history" && !owner->recent_documents.contains(provider->host))) {
+      cb->Failure(409, "Integration is unavailable"); return true;
+    }
     const auto url = items->GetDictionary(index)->GetString("url").ToString();
     if (!RecentIntegrationPage(*provider,url)) { cb->Failure(403,"Page is outside this integration"); return true; }
     OpenPreviewInPin(url,{},false,cb);
@@ -1481,6 +1670,12 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
     if (integration_cached_) {
       if (!PreviewOpeningValid(s)) { cb->Failure(409,"Preview changed"); return true; }
       const auto cache = s->workspace->integration_previews();
+      if (action == "createEvent") {
+        const auto provider = GoogleIntegration(integration_source_);
+        if (!provider || provider->id != "googleCalendar") { cb->Failure(400, "Not a calendar"); return true; }
+        OpenPreviewInPin(provider->base + "r/eventedit", {}, false, cb);
+        return true;
+      }
       if (action == "refresh" && cache && cache->Queued(integration_source_)) {
         cache->Refresh(integration_source_); cb->Success("{}"); return true;
       }
@@ -1490,14 +1685,30 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
       }
       cb->Failure(400,"Invalid preview control"); return true;
     }
-    if (action == "createFigma" && integration_->GetString("service") == "figma") {
+    if (action == "createFigma" || action == "createNotion" || action == "account" ||
+        action == "history" || action == "refresh" || action == "open") {
       const auto node = s->workspace->DetachedSeed(integration_->GetString("node"));
       const auto provider = node ? RecentIntegration(node->url) : std::nullopt;
       const auto profile = integration_profile_.lock();
-      if (!node || !node->pinned || node->archived || !provider || provider->id != "figma" ||
+      if (!node || !node->pinned || node->archived || !provider || provider->id != integration_->GetString("service").ToString() ||
           node->url != integration_source_ || !profile || s->workspace->ProfileForNode(node->id) != profile ||
-          s->workspace->ProfileForNode("") != profile) { cb->Failure(409,"Figma tab changed"); return true; }
-      OpenPreviewInPin(std::string(CommandDocumentUrl("newFigmaDesign")),{},false,cb);
+          s->workspace->ProfileForNode("") != profile) { cb->Failure(409,"Document tab changed"); return true; }
+      if (action == "history" && provider->id == "notion") {
+        profile->recent_documents.erase(provider->host);
+        cb->Success("{}"); Hide(false); return true;
+      }
+      if ((action == "account" && provider->id == "notion") || action == "refresh") {
+        if (integration_->GetBool("loading") || (action == "refresh" && !profile->recent_documents.contains(provider->host))) {
+          cb->Failure(409, "Document source changed"); return true;
+        }
+        ReadRecentDocuments(request_, true); cb->Success("{}"); return true;
+      }
+      if (action == "createFigma" && provider->id == "figma")
+        OpenPreviewInPin(std::string(CommandDocumentUrl("newFigmaDesign")),{},false,cb);
+      else if (action == "createNotion" && provider->id == "notion")
+        OpenPreviewInPin("https://" + provider->host + "/new",{},false,cb);
+      else if (action == "open") OpenPreviewInPin(node->url,{},false,cb);
+      else cb->Failure(400, "Invalid document action");
       return true;
     }
     cb->Failure(400,"Invalid integration control");return true;
@@ -1671,11 +1882,21 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
       if (!started) cb->Failure(409, "Developer mode is off or this page is not a website");
       return true;
     }
-    else if (method == "site.boostEditor" && d->GetSize() == 1 && s->content) {
-      // The editor is its own window bound to this page's host (windows/boost_window.cpp).
+    else if (method == "site.boostEditor" && (d->GetSize() == 1 || (d->GetSize() == 2 && d->GetType("id") == VTYPE_STRING)) && s->content) {
+      // The editor is its own window bound to this page's host (windows/boost_window.cpp): a Boost of the
+      // site by id, or a new one (Zen's Boost button).
       const auto page = s->content;
       cb->Success(Response()); Hide(false);
-      ShowBoostEditor(s, page); return true;
+      ShowBoostEditor(s, page, d->GetSize() == 2 ? d->GetString("id").ToString() : ""); return true;
+    }
+    else if (method == "site.boostToggle" && d->GetSize() == 2 && d->GetType("id") == VTYPE_STRING && s->content && s->session && s->session->boosts) {
+      // Zen's site panel: a Boost's row turns it on (the others off) or off.
+      const auto key = BoostKeyFromOrigin(SiteOrigin(s->content));
+      if (key.empty() || !s->session->boosts->Find(key, d->GetString("id"))) { cb->Failure(409, "The page changed; reopen site controls"); return true; }
+      s->session->boosts->ToggleActive(key, d->GetString("id"));
+      if (const auto failure = SaveBoosts(*s->session); !failure.empty()) { cb->Failure(500, failure); return true; }
+      RefreshBoosts(*s->session);
+      cb->Success(Response()); Publish(); return true;
     }
     else if (method == "site.reload" && d->GetSize() == 1 && s->content) {
       s->content->Reload(); cb->Success(Response()); Hide(true); return true;

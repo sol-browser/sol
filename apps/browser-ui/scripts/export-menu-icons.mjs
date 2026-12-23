@@ -16,7 +16,7 @@ const names = {
   globe: 'Globe', gear: 'Settings', sidebar: 'PanelLeft', listFilter: 'ListFilter', popup: 'AppWindow', bolt: 'Zap',
   unpin: 'PinOff', back: 'ArrowLeft', forward: 'ArrowRight', terminal: 'SquareTerminal', clipboard: 'Clipboard',
   crop: 'Crop', shot: 'Camera', shotFull: 'ScanLine', maximize: 'Maximize', filePlus: 'FilePlus', fileText: 'FileText',
-  note: 'NotebookPen', enter: 'CornerDownLeft',
+  note: 'NotebookPen', enter: 'CornerDownLeft', easel: 'Presentation', pullRequest: 'GitPullRequest',
 };
 const license = readFileSync(new URL('../node_modules/lucide-react/LICENSE', import.meta.url), 'utf8');
 const entries = Object.entries(names).map(([name, icon]) => {

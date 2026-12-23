@@ -8,7 +8,7 @@ export type SiteInfo = { origin: string; media: { camera: boolean; microphone: b
   autoPip?: boolean;
   /** Developer mode for this site (absent while the setting is off or on non-web pages). */
   developer?: boolean;
-  /** This host's Boost (edited in the Boost window); absent on pages that cannot have one. */
+  /** This host's Boosts (Zen's model: named, at most one active); absent on pages that cannot have one. */
   boost?: SiteBoost;
   /** The page is shown in reader mode (docs/reader-mode.md). */
   reader?: boolean;
@@ -29,7 +29,8 @@ export function parseReaderSettings(value: unknown): ReaderSettings {
     || (value.size as number) < READER_SIZE.min || (value.size as number) > READER_SIZE.max) throw new Error('Invalid reader settings');
   return { font: value.font, size: value.size as number, width: value.width, spacing: value.spacing, theme: value.theme } as ReaderSettings;
 }
-export type SiteBoost = { host: string; enabled: boolean; active: boolean };
+export type SiteBoostEntry = { id: string; name: string; active: boolean };
+export type SiteBoost = { host: string; boosts: SiteBoostEntry[] };
 
 // Pop-ups have no "ask" state in Chrome.
 export const PERMISSIONS: Record<PermissionKey, { label: string; values: SiteValue[] }> = {
@@ -65,9 +66,15 @@ export function parseSiteInfo(value: unknown): SiteInfo {
   let boost: SiteBoost | undefined;
   if (value.boost !== undefined) {
     const b = value.boost;
-    if (!object(b) || typeof b.host !== 'string' || !/^[a-z0-9.-]{1,253}$/.test(b.host) || typeof b.enabled !== 'boolean' || typeof b.active !== 'boolean')
+    if (!object(b) || typeof b.host !== 'string' || !/^[a-z0-9.-]{1,253}$/.test(b.host) || !Array.isArray(b.boosts) || b.boosts.length > 20)
       throw new Error('Invalid Boost');
-    boost = { host: b.host, enabled: b.enabled, active: b.active };
+    const boosts = b.boosts.map(item => {
+      if (!object(item) || typeof item.id !== 'string' || !/^[0-9a-f]{16}$/.test(item.id) || typeof item.name !== 'string' || item.name.length > 120 ||
+          typeof item.active !== 'boolean') throw new Error('Invalid Boost');
+      return { id: item.id, name: item.name, active: item.active };
+    });
+    if (boosts.filter(item => item.active).length > 1) throw new Error('Invalid Boost');
+    boost = { host: b.host, boosts };
   }
   return { origin: value.origin, media: { camera: value.media.camera, microphone: value.media.microphone }, permissions,
     ...(typeof value.autoPip === 'boolean' ? { autoPip: value.autoPip } : {}),

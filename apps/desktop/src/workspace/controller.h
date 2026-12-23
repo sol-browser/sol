@@ -36,6 +36,8 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   CefRefPtr<CefListValue> ArchiveSnapshot() const;
   bool IsArchived(const std::string& id) const;
   int ArchivedCount() const;
+  void DescribeWelcomeSites(CefRefPtr<CefDictionaryValue> response) const;
+  void AddWelcomeFavorites(std::vector<std::string> sites, Reply done);
   double tree_revision() const { return static_cast<double>(tree_.revision); }
   CefRefPtr<CefDictionaryValue> ThemeSnapshot() const;
   // Layout only (live sidebar/DevTools divider drags): sidebar width and the
@@ -53,6 +55,7 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   // Live Folders (workspace/live_folder_controller.cpp): the window became active, or a
   // github.com page loaded in it. Rows are asked again (reused for two minutes).
   void RefreshLiveFolders(bool force = false);
+  bool HasLivePull(const std::string& folder, const std::string& key, bool require_expanded = true) const;
   // The favicons of |id|'s profile without starting that Chromium profile (sidebar rows of
   // another profile's Favorites or Spaces must not load it, with its extensions).
   std::shared_ptr<FaviconCache> FaviconsForNode(const std::string& id) const;
@@ -165,10 +168,16 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   void OpenInternalPage(std::string_view url, const std::string& title);
   void OpenHistoryPage() { OpenInternalPage(kHistoryUrl, "History"); }
   void OpenDownloadsPage() { OpenInternalPage(kDownloadsUrl, "Downloads"); }
+  // Any internal page by its address (a board opens under the name "Easel" until its page reports its own).
+  void OpenInternalAddress(std::string_view url) {
+    OpenInternalPage(url, url == kHistoryUrl ? "History" : url == kDownloadsUrl ? "Downloads" : url == kEaselsUrl ? "Easels" : "Easel");
+  }
   // Library's Downloads section, or the downloads page where Library is
   // unavailable (Little Sol, private windows, fullscreen). |toggle| closes the
   // Library when Downloads is already on screen (Ctrl+J).
   void OpenDownloads(bool toggle = false);
+  // Library's Easels section, or sol://easels where Library is unavailable.
+  void OpenEasels();
   void ToggleDownloads() { OpenDownloads(true); }
   // Ctrl+Shift+T: closed Today tabs are archived; restore the latest one.
   void ReopenClosed();

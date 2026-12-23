@@ -1,3 +1,4 @@
+#include "windows/boost_window.h"
 #include "windows/embedded_content.h"
 #include "windows/workspace_layout.h"
 #include "app/session.h"
@@ -718,6 +719,8 @@ void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
   if (state->content != browser) {
     leaving_id_ = state->content ? state->content->GetIdentifier() : -1;
     OnPageShown(state, browser);
+    // Another tab: the Boost editor of the page left closes, as in Zen (windows/boost_window.cpp).
+    if (state->boost_window) state->boost_window->ContentActivated(browser);
   }
   const auto handle = browser->GetHost()->GetWindowHandle();
   const int id = browser->GetIdentifier();

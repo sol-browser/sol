@@ -1,6 +1,10 @@
 :root[data-ui="capture"], :root[data-ui="capture"] body { margin: 0; overflow: hidden; background: #16131b; color-scheme: dark; user-select: none; }
 .capture { position: fixed; inset: 0; overflow: hidden; font: 13px/1.35 "Segoe UI", system-ui, sans-serif; color: #fff; touch-action: none; }
 .capture-frame { position: absolute; left: 0; top: 0; max-width: none; display: block; pointer-events: none; transform-origin: 0 0; will-change: transform; }
+/* The window's first frame is the page exactly as it was; the dimming and the controls come in over it. */
+.capture-frame[data-coming] { opacity: 0; }
+.capture-veil, .capture-hint, .capture-panel { transition: opacity .12s ease-out; }
+.capture:not([data-shown]) > :is(.capture-veil, .capture-hint, .capture-panel) { opacity: 0; }
 .capture-veil { position: absolute; inset: 0; background: #16131b99; pointer-events: none; }
 .capture-selection { position: absolute; box-sizing: border-box; pointer-events: none; border: 2px solid #f9ca30; border-radius: 3px; box-shadow: 0 0 0 100vmax #16131b99; }
 .capture-selection.adjust { border: 1.5px dashed #fff; border-radius: 0; }
@@ -28,7 +32,13 @@
 .capture .capture-x { width: 34px; padding: 0; justify-content: center; }
 .capture .capture-go { background: #f9ca30; color: #1a1408; font-weight: 600; }
 .capture .capture-go:hover { background: #ffd652; }
-@media (prefers-reduced-motion: reduce) { .capture-selection.glide, .capture-size.glide { transition: none; } }
+.capture-easel { position: relative; }
+.capture-easels { position: absolute; left: 0; top: calc(100% + 10px); display: grid; min-width: 180px; max-width: 280px; padding: 6px; border-radius: 12px; background: #1b1714f5; box-shadow: 0 8px 28px #0000008c, 0 0 0 1px #ffffff1a; }
+.capture-easels[data-above] { top: auto; bottom: calc(100% + 10px); }
+.capture .capture-easels button { height: 32px; padding: 0 10px; border-radius: 7px; font-size: 13px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.capture .capture-easels button:hover { background: #ffffff1f; }
+.capture .capture-easels button:last-child:not(:first-child) { box-shadow: 0 -1px 0 #ffffff1a; }
+@media (prefers-reduced-motion: reduce) { .capture-selection.glide, .capture-size.glide, .capture-veil, .capture-hint, .capture-panel { transition: none; } }
 
 .portrait { position:absolute; inset:0; background:#181821; color:#fff; display:grid; grid-template-rows:minmax(0,1fr) auto; }
 .portrait section { display:grid; place-items:center; container-type:size; }

@@ -69,6 +69,80 @@ int wmain(int argc, wchar_t** argv) {
           "moving a folder to Today is rejected atomically");
   }
   const auto path = std::filesystem::temp_directory_path() / (L"red-tree-" + std::to_wstring(GetCurrentProcessId()) + L".sqlite3");
+  const auto welcome_path = path.wstring() + L"-welcome";
+  std::string pending;
+  {
+    red::TreeStore store;
+    auto result = store.Open(welcome_path, "en", true);
+    Check(result && result.snapshot.nodes.size() == 8 && result.snapshot.active_id.empty(), "two starter folders and six sleeping pins");
+    const auto guide = std::find_if(result.snapshot.nodes.begin(), result.snapshot.nodes.end(),
+        [](const auto& n) { return n.url == "https://sol-browser.app/help/#save-tabs"; });
+    if (guide != result.snapshot.nodes.end()) {
+      red::TreeCommand remove{red::TreeAction::RemoveLeaf};
+      remove.id = guide->id; remove.expected_revision = result.snapshot.revision;
+      result = store.Apply(remove);
+    }
+    Check(result && result.snapshot.nodes.size() == 7, "guide is removable");
+    red::TreeCommand create{red::TreeAction::CreateProfile};
+    create.title = "Office"; create.expected_revision = result.snapshot.revision;
+    result = store.Apply(create); pending = result.created_id;
+    Check(result && !pending.empty() && result.snapshot.nodes.size() == 7, "no Space yet");
+  }
+  {
+    red::TreeStore store;
+    auto result = store.Open(welcome_path, "uk", true);
+    Check(result && result.snapshot.nodes.size() == 7, "deleted guide stays gone even on repeated fresh flag");
+    red::TreeCommand space{red::TreeAction::CreateSpace};
+    space.title = "Office"; space.profile = pending; space.expected_revision = result.snapshot.revision;
+    result = store.Apply(space);
+    Check(result && result.snapshot.nodes.size() == 15 && std::any_of(result.snapshot.nodes.begin(), result.snapshot.nodes.end(),
+        [&](const auto& n) { return n.profile == pending && n.space == result.created_id && n.title == "Знайомство із Sol"; }),
+        "first Space receives localized guides after restart");
+    space.expected_revision = result.snapshot.revision; result = store.Apply(space);
+    Check(result && result.snapshot.nodes.size() == 15, "later Spaces stay empty");
+    red::TreeCommand add{red::TreeAction::AddWelcomeFavorites};
+    add.expected_revision = result.snapshot.revision;
+    add.welcome_favorites = {"gmail", "https://example.org/"};
+    Check(store.Apply(add).code == 400 && store.Read().snapshot.nodes.size() == 15, "unknown site rolls back batch");
+    add.welcome_favorites = {"gmail", "gmail"};
+    Check(store.Apply(add).code == 400, "reject repeated site id");
+    add.welcome_favorites = {"gmail", "github"};
+    result = store.Apply(add);
+    Check(result && result.snapshot.nodes.size() == 17 &&
+        std::count_if(result.snapshot.nodes.begin(), result.snapshot.nodes.end(),
+            [&](const auto& n) { return n.favorite && n.profile == pending && n.space.empty(); }) == 2, "save selected Favorites to current profile");
+    add.expected_revision = result.snapshot.revision;
+    result = store.Apply(add);
+    Check(result && result.snapshot.nodes.size() == 17, "existing Favorites stay unique");
+    auto almost_full = result.snapshot;
+    for (int i = 0; i < 9; ++i) {
+      red::TreeNode site;
+      site.id = "11111111-1111-4111-8111-11111111111" + std::to_string(i);
+      site.profile = pending; site.pinned = site.favorite = true;
+      site.title = "Imported"; site.url = "https://example.org/" + std::to_string(i);
+      site.position = 6 + i;
+      almost_full.nodes.push_back(site);
+    }
+    result = store.ApplySynced(almost_full, result.snapshot.revision);
+    Check(result && result.snapshot.nodes.size() == 26, "eleven existing Favorites");
+    add.expected_revision = result.snapshot.revision;
+    add.welcome_favorites = {"youtube", "drive"};
+    Check(store.Apply(add).code == 409 && store.Read().snapshot.nodes.size() == 26, "reject overflowing batch atomically");
+    add.welcome_favorites = {"gmail", "drive"};
+    result = store.Apply(add);
+    Check(result && result.snapshot.nodes.size() == 27, "duplicate does not consume final slot");
+    red::TreeCommand assign{red::TreeAction::CreateProfile};
+    assign.title = "Assigned"; assign.expected_revision = result.snapshot.revision;
+    assign.spaces = {result.snapshot.active_space};
+    result = store.Apply(assign);
+    Check(result && result.snapshot.nodes.size() == 35, "immediate Space assignment seeds guides");
+  }
+  {
+    red::TreeStore store;
+    const auto result = store.Open(welcome_path, "en");
+    Check(result && result.snapshot.nodes.size() == 35, "profile guides and chosen sites persist");
+  }
+  std::filesystem::remove(welcome_path);
   const auto foreign_path = path.wstring() + L"-foreign";
   {
     sqlite3* db = nullptr; sqlite3_open16(foreign_path.c_str(), &db);

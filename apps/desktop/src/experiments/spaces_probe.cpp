@@ -2,6 +2,7 @@
 #include <functional>
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
+#include "experiments/sidebar_peek_probe.h"
 #include "windows/panel_popup.h"
 #include "windows/sidebar_peek.h"
 #include "workspace/controller.h"
@@ -136,8 +137,9 @@ void OnSpacesProbeLoad(const std::shared_ptr<State>& state, const std::string& u
                   Later(s, 1700, [](const std::shared_ptr<State>& s) {
                     if (auto peek = s->sidebar_peek ? s->sidebar_peek->browser() : nullptr)
                       peek->GetMainFrame()->ExecuteJavaScript("document.querySelector('.space-add')?.click()", peek->GetMainFrame()->GetURL(), 0);
+                    ChooseNewSpace(s, 40);
                   });
-                  // + turns the floating sidebar into the Create Space form: name it, then Create Space.
+                  // + and New space turn the floating sidebar into the Create Space form: name it, then Create Space.
                   Later(s, 2900, [](const std::shared_ptr<State>& s) {
                     if (auto peek = s->sidebar_peek ? s->sidebar_peek->browser() : nullptr)
                       peek->GetMainFrame()->ExecuteJavaScript(

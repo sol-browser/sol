@@ -55,8 +55,12 @@ class CaptureWindow : public std::enable_shared_from_this<CaptureWindow> {
  private:
   void Snap();
   void Show();
+  void Reveal();
   std::string Response() const;
   void Finish(CefRefPtr<CefDictionaryValue> data, CefRefPtr<CefMessageRouterBrowserSide::Callback> callback);
+  // The chosen area as a card on an Easel (docs/easels.md).
+  bool EaselAvailable(const State& state) const;
+  void FinishToEasel(CefRefPtr<CefDictionaryValue> data, CefRefPtr<CefMessageRouterBrowserSide::Callback> callback);
   void StartFull();
   bool FullComing() const { return full_passes_ < kFullPasses && !full_failed_; }
   static constexpr unsigned kFullPasses = 2;
@@ -70,6 +74,6 @@ class CaptureWindow : public std::enable_shared_from_this<CaptureWindow> {
   bool full_failed_ = false, full_running_ = false, closing_after_full_ = false;
   std::shared_ptr<Shot> shot_;
   unsigned generation_ = 0, request_ = 0, reclaimed_ = 0;
-  bool creating_ = false, ready_ = false, finishing_ = false, activated_ = false, snapping_ = false;
+  bool creating_ = false, ready_ = false, finishing_ = false, activated_ = false, shown_ = false, snapping_ = false;
 };
 }  // namespace red

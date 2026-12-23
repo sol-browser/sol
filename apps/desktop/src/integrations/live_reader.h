@@ -10,7 +10,7 @@ class LiveRead : public std::enable_shared_from_this<LiveRead> {
  public:
   using Reply = std::function<void(CefRefPtr<CefDictionaryValue>)>;
   static std::shared_ptr<LiveRead> Start(CefRefPtr<CefBrowser> browser, const LiveProvider& provider,
-      std::string source, Reply reply, bool outlook_shape = false);
+      std::string source, Reply reply);
   enum class Action { Open, Compose };
   static void Click(CefRefPtr<CefBrowser> browser, const LiveProvider& provider, std::string source,
                     Action action, std::string token, std::function<void(bool)> reply);
@@ -18,7 +18,7 @@ class LiveRead : public std::enable_shared_from_this<LiveRead> {
   void Result(int browser, int query, const std::string& json);
  private:
   static std::shared_ptr<LiveRead> Evaluate(CefRefPtr<CefBrowser> browser, const LiveProvider& provider,
-      std::string source, std::string action, std::string token, Reply reply, bool outlook_shape = false);
+      std::string source, std::string action, std::string token, Reply reply);
   void Finish(CefRefPtr<CefDictionaryValue> value = nullptr);
   CefRefPtr<CefBrowser> browser_;
   CefRefPtr<CefRegistration> observer_;
@@ -27,7 +27,6 @@ class LiveRead : public std::enable_shared_from_this<LiveRead> {
   std::string source_;
   int query_ = 0;
   bool action_ = false;
-  bool outlook_shape_ = false;
   bool done_ = false;
 };
 }  // namespace red

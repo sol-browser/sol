@@ -1,23 +1,33 @@
 #include "experiments/live_folders_probe.h"
+#include "app/browsing_profiles.h"
+#include "integrations/profile_cache.h"
+#include "integrations/recent_documents.h"
 
 #include <functional>
+#include <ctime>
+#include <windows.h>
 #include <string>
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "workspace/controller.h"
+#include "windows/panel_popup.h"
+#include "experiments/shell_capture.h"
 
 namespace red {
 namespace {
 using Step = std::function<void(const std::shared_ptr<State>&)>;
 std::string Result(const std::string& repo, int number, const std::string& title, bool draft = false) {
-  return "{\"number\":" + std::to_string(number) + ",\"hl_title\":\"" + title + "\",\"state\":\"open\",\"merged\":false,"
+  return "{\"author_name\":\"octo\",\"num_comments\":3,\"status\":{\"name\":\"In review\"},\"number\":" + std::to_string(number) + ",\"hl_title\":\"" + title + "\",\"state\":\"open\",\"merged\":false,"
          "\"reviewable_state\":\"" + (draft ? "draft" : "ready") + "\",\"repo\":{\"repository\":{\"owner_login\":\"sol-probe\",\"name\":\"" + repo + "\"}}}";
 }
 std::string Page(bool logged_in, const std::string& results) {
   return "{\"payload\":{\"blackbirdSearchRoute\":{\"logged_in\":" + std::string(logged_in ? "true" : "false") + ",\"results\":[" + results + "]}}}";
 }
 void Fixture(State& s, std::string review, std::string mine) {
-  s.live_github_fixture = {{"review", std::move(review)}, {"mine", std::move(mine)}};
+  s.live_github_fixture = {{"review", std::move(review)}, {"mine", std::move(mine)},
+      {"success", Page(true, Result("app", 12, "Fixture"))},
+      {"pending", Page(true, Result("app", 7, "Fixture"))},
+      {"failure", Page(true, Result("lib", 3, "Fixture"))}};
 }
 void Record(const std::shared_ptr<State>& s, const char* check, bool pass, CefRefPtr<CefDictionaryValue> details = nullptr) {
   auto d = details ? details : CefDictionaryValue::Create();
@@ -66,6 +76,7 @@ void ReadSidebar(const std::shared_ptr<State>& s, const std::string& step) {
       " await new Promise(r => setTimeout(r, 50));"
       "console.info('RED_LIVE:' + JSON.stringify({ step: '" + step + "', heads: text('.live-heading'), items: text('.live-item .node-title'),"
       "drafts: document.querySelectorAll('.live-row[data-draft=\"true\"]').length, tabsInList: tabs(),"
+      "previewTargets: document.querySelectorAll('[data-folder-children] [data-pull]').length,"
       "rowIconX: document.querySelector('.live-item .node-icon')?.getBoundingClientRect().left ?? null,"
       "tabIconX: document.querySelector('.live-heading-node ~ .tree-node[data-node-id] .node-icon')?.getBoundingClientRect().left ?? null,"
       "githubGlyph: !!document.querySelector('.folder-icon[data-glyph=\"live-github\"]') })); })()", "", 0);
@@ -155,10 +166,14 @@ void UnloadReturnsRow(std::weak_ptr<State> weak, std::string folder, std::string
 }
 void OpenRow(std::weak_ptr<State> weak, std::string folder) {
   const auto s = weak.lock(); if (!s) return;
-  // The row's own button, through React and the shell's query route (not the controller directly).
+  // Hover a draft, move to the reviewed PR, then click its owned preview.
   InSidebar(s, "(async () => { let b; for (let i = 0; i < 40 && !(b = document.querySelector('.live-item[data-live-key=\"" + Url("app", 12) +
                    "\"] .node-name')); ++i) await new Promise(r => setTimeout(r, 50));"
-               "b?.click(); console.info('RED_LIVE:' + JSON.stringify({ step: 'click', found: !!b })); })()");
+               "if(b){await new Promise(r=>setTimeout(r,400));"
+               "const rect=b.getBoundingClientRect(),draft=document.querySelector('.live-row[data-draft=true]').getBoundingClientRect();"
+               "console.info('RED_LIVE:'+JSON.stringify({step:'pointer',x:Math.round(rect.left+rect.width/2),"
+               "y:Math.round(rect.top+rect.height/2),draftY:Math.round(draft.top+draft.height/2)}));"
+               "}console.info('RED_LIVE:' + JSON.stringify({ step: 'anchor', found: !!b })); })()");
   const int code = 0;
   {
     WaitFor(weak, [](const auto& s) { const auto row = Row(LiveFolder(s), Url("app", 12)); return row && row->HasKey("tabId"); },
@@ -209,6 +224,10 @@ void Start(std::weak_ptr<State> weak) {
       if (live) details->SetDictionary("live", live->Copy(false));
       details->SetBool("folder", node != nullptr);
       details->SetInt("code", code); details->SetString("error", error);
+      Record(s, "pull_details", first && draft && mine && first->GetString("author") == "octo" &&
+          first->GetInt("comments") == 3 && first->GetString("status") == "In review" &&
+          first->GetString("checks") == "success" && draft->GetString("checks") == "pending" &&
+          mine->GetString("checks") == "failure");
       Record(s, "create_fills_rows", !code && ok && live && live->GetInt("reviewCount") == 2 && first && draft && mine &&
              first->GetString("title") == "Fix sidebar & peek" && first->GetString("group") == "review" &&
              draft->GetBool("draft") && mine->GetString("group") == "mine" && !first->GetBool("isNew") &&
@@ -226,7 +245,10 @@ void Start(std::weak_ptr<State> weak) {
                         " console.info('RED_LIVE:' + JSON.stringify({ step: 'animated', rows: seen })); })()");
           auto expand = Request("tree.expand"); expand->SetString("id", f); expand->SetBool("value", true);
           expand->SetDouble("expectedRevision", st->workspace->Snapshot()->GetDouble("treeRevision"));
-          st->workspace->Handle(expand, [](int, const std::string&, CefRefPtr<CefDictionaryValue>) {});
+          st->workspace->Handle(expand, [w, f](int code, const std::string&, CefRefPtr<CefDictionaryValue>) {
+            // Wait for the expanded list before measuring its new DOM buttons.
+            if (!code) OpenRow(w, f);
+          });
         }, weak, folder), 700);
       });
       auto second = Request("live.create"); second->SetString("title", "Again");
@@ -236,9 +258,8 @@ void Start(std::weak_ptr<State> weak) {
         Record(st, "one_live_folder_per_space", again == 409 && why == "This Space already has a Live Folder", d);
         auto glyph = Request("tree.setFolderIcon"); glyph->SetString("id", folder); glyph->SetString("icon", "star");
         glyph->SetDouble("expectedRevision", st->workspace->Snapshot()->GetDouble("treeRevision"));
-        st->workspace->Handle(glyph, [weak, folder](int icon_code, const std::string&, CefRefPtr<CefDictionaryValue>) {
+        st->workspace->Handle(glyph, [weak](int icon_code, const std::string&, CefRefPtr<CefDictionaryValue>) {
           if (const auto s2 = weak.lock()) Record(s2, "glyph_is_reserved", icon_code == 409);
-          OpenRow(weak, folder);
         });
       });
     });
@@ -246,6 +267,116 @@ void Start(std::weak_ptr<State> weak) {
 }
 }  // namespace
 
+void OnLiveFolderRowBounds(const std::shared_ptr<State>& s, CefRefPtr<CefBrowser> shell,
+                           CefRefPtr<CefDictionaryValue> bounds) {
+  if (!s || !s->probe || !s->live_folders_probe || !s->window || !shell ||
+      shell->GetIdentifier() != s->shell_id || s->profile.filename() != L"profile" ||
+      s->profile.parent_path().parent_path().filename() != L"artifacts") return;
+  if (s->initial_url.starts_with("http://127.0.0.1:") && s->initial_url.ends_with("/live-restart")) {
+    const auto profile = s->workspace->ProfileForNode("");
+    const auto cache = profile ? profile->integration_cache : nullptr;
+    if (cache) {
+      RecentDocuments reader("www.figma.com", cache);
+      const auto saved = reader.Cached();
+      auto result = CefDictionaryValue::Create();
+      result->SetBool("figma", saved && saved->GetSize() == 1 &&
+          saved->GetDictionary(0)->GetString("title") == "Owned restart fixture");
+      result->SetBool("avatar", !cache->Avatar("octo").empty());
+      constexpr char inbox[] = "https://mail.google.com/mail/u/0/#inbox";
+      constexpr char agenda[] = "https://calendar.google.com/calendar/u/0/r";
+      const auto mail = cache->Indicator(inbox);
+      const auto day = cache->Indicator(agenda);
+      const auto times = day ? day->GetList("items") : nullptr;
+      result->SetBool("mail", mail && mail->GetBool("unread") && !mail->GetList("items")->GetSize());
+      result->SetBool("calendar", times && times->GetSize() == 1 &&
+          times->GetDictionary(0)->GetSize() == 2 && times->GetDictionary(0)->HasKey("startAt") &&
+          times->GetDictionary(0)->HasKey("endAt"));
+      s->Record("card_cache_before_hover", result);
+      if (!saved) {
+        auto item = CefDictionaryValue::Create();
+        item->SetString("title", "Owned restart fixture");
+        item->SetString("url", "https://www.figma.com/file/test123");
+        auto files = CefListValue::Create();
+        files->SetDictionary(0, item);
+        cache->StoreFiles("www.figma.com", files);
+        auto event = CefDictionaryValue::Create();
+        event->SetString("title", "Must never be saved");
+        event->SetString("join", "https://meet.google.com/abc-defg-hij");
+        event->SetDouble("startAt", (std::time(nullptr) + 300) * 1000.0);
+        event->SetDouble("endAt", (std::time(nullptr) + 600) * 1000.0);
+        auto rows = CefListValue::Create();
+        rows->SetDictionary(0, event);
+        auto snapshot = CefDictionaryValue::Create();
+        snapshot->SetList("items", rows);
+        cache->RememberIndicator(inbox, snapshot);
+        cache->RememberIndicator(agenda, snapshot);
+      } else {
+        cache->ClearFiles();
+        cache->ClearIndicators("gmail");
+        cache->ClearIndicators("googleCalendar");
+      }
+    }
+  }
+  const auto surface = shell->GetHost()->GetWindowHandle();
+  const int x = bounds->GetInt("x"), y = bounds->GetInt("y");
+  if (!surface || x < 1 || x > 320 || y < 1 || y > 900) return;
+  s->window->Activate();
+  const auto root = s->window->GetWindowHandle();
+  if (!SetForegroundWindow(root) && GetForegroundWindow() != root) {
+    INPUT keys[2]{};
+    keys[0].type = keys[1].type = INPUT_KEYBOARD;
+    keys[0].ki.wVk = keys[1].ki.wVk = VK_MENU;
+    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, keys, sizeof(INPUT));
+    SetForegroundWindow(root);
+  }
+  const auto dpi = GetDpiForWindow(surface);
+  POINT p{MulDiv(x, dpi, 96), MulDiv(y, dpi, 96)}, original{};
+  POINT draft{p.x, MulDiv(bounds->GetInt("draftY"), dpi, 96)};
+  RECT area{};
+  if (!GetClientRect(surface, &area) || !PtInRect(&area, draft) || !ClientToScreen(surface, &draft) ||
+      GetAncestor(WindowFromPoint(draft), GA_ROOT) != GetAncestor(surface, GA_ROOT) || !PtInRect(&area, p) || !ClientToScreen(surface, &p) ||
+      GetAncestor(WindowFromPoint(p), GA_ROOT) != GetAncestor(surface, GA_ROOT) ||
+      !GetCursorPos(&original) || !SetCursorPos(draft.x, draft.y)) return;
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, POINT start, POINT next) {
+    const auto state = weak.lock();
+    if (!state || !state->panel_popup) return;
+    const auto panel = state->panel_popup->hover_panel();
+    POINT current{};
+    if (!GetCursorPos(&current) || current.x != start.x || current.y != start.y) return;
+    if (panel && panel->is_presented() && panel->browser()) {
+      panel->browser()->GetMainFrame()->ExecuteJavaScript(
+          "console.info('RED_INTEGRATION:'+JSON.stringify({step:'draft',"
+          "checks:document.querySelector('.pull-preview [data-checks]')?.dataset.checks}))", "", 0);
+    }
+    SetCursorPos(next.x, next.y);
+  }, std::weak_ptr<State>(s), draft, p), 950);
+  InSidebar(s, "setTimeout(()=>console.info('RED_LIVE:'+JSON.stringify({step:'hover',"
+      "active:!!document.querySelector('[data-pull]:hover')})),250)");
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, POINT at) {
+    const auto state = weak.lock();
+    if (!state || !state->panel_popup) return;
+    const auto panel = state->panel_popup->hover_panel();
+    if (!panel || !panel->is_presented() || !panel->browser() || !panel->window()) return;
+    RECT popup{};
+    if (!GetWindowRect(panel->window()->GetWindowHandle(), &popup)) return;
+    const auto capture = CaptureShell(panel->browser(), state->evidence_directory / "pull-preview.png");
+    CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefRegistration>) {}, capture), 500);
+    Record(state, "pull_beside_anchor", popup.left > at.x && popup.top < at.y && popup.bottom > at.y);
+    panel->browser()->GetMainFrame()->ExecuteJavaScript(
+        "(()=>{const tip=document.querySelector('.pull-preview'),b=tip?.getBoundingClientRect();"
+        "console.info('RED_INTEGRATION:'+JSON.stringify({step:'preview',text:tip?.innerText,"
+        "avatar:!!tip?.querySelector('img.pull-avatar')?.naturalWidth,"
+        "checks:tip?.querySelector('[data-checks]')?.dataset.checks,"
+        "fits:!!b && b.width>0 && b.height>0 && b.left>=0 && b.right<=innerWidth+1 && b.top>=0 &&"
+        "b.bottom<=innerHeight+1 && tip.scrollHeight<=tip.clientHeight+1 && tip.scrollWidth<=tip.clientWidth+1}));"
+        "setTimeout(()=>tip?.click(),180)})()", "", 0);
+  }, std::weak_ptr<State>(s), p), 1750);
+  CefPostDelayedTask(TID_UI, base::BindOnce([](POINT at, POINT before) {
+    POINT current{};
+    if (GetCursorPos(&current) && current.x == at.x && current.y == at.y) SetCursorPos(before.x, before.y);
+  }, p, original), 2250);
+}
 void OnLiveFoldersProbeLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser>) {
   if (!state || !state->probe || !state->live_folders_probe || state->live_folders_started || !state->workspace) return;
   state->live_folders_started = true;

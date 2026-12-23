@@ -20,6 +20,9 @@ int main() {
   auto saved = Node("saved", "nested"); saved.live = true;
   auto empty = Node("empty", "", true);
   std::vector<MenuNode> nodes{today, folder, nested, saved, empty};
+  const auto create = red::CreateMenuItems(true, true), limited = red::CreateMenuItems(false, false);
+  check(Find(create, "newFolder") && Find(create, "newSpace")->enabled && Find(create, "newEasel"), "the + offers a folder, a Space and an Easel");
+  check(!Find(limited, "newSpace")->enabled && !Find(limited, "newEasel"), "no Space past the limit, no Easel in private windows");
   auto menu = red::SidebarMenuItems(nodes, "today");
   // Today (Arc layout): copy, rename, mute, split, duplicate, move, archive group.
   check(Find(menu, "copyLink") && Find(menu, "rename") && Find(menu, "split") && Find(menu, "duplicate") && Find(menu, "detach"), "Today tab actions");

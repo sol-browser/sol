@@ -1,8 +1,8 @@
 export const integrationSettingsCatalog = [
   { id: 'gmail', name: 'Gmail', detail: 'Inbox preview and compose' },
-  { id: 'outlookMail', name: 'Outlook Mail', detail: 'Inbox preview and compose' },
   { id: 'googleCalendar', name: 'Google Calendar', detail: 'Agenda and meeting links' },
-  { id: 'figma', name: 'Figma', detail: 'Recent pages and new designs' },
+  { id: 'notion', name: 'Notion', detail: 'Recent pages and new pages' },
+  { id: 'figma', name: 'Figma', detail: 'Recent account files and new designs' },
   { id: 'whatsapp', name: 'WhatsApp', detail: 'Unread badge and startup loading' },
   { id: 'twitter', name: 'X', detail: 'Unread badge and startup loading' },
   { id: 'reddit', name: 'Reddit', detail: 'Unread notifications and chats badge' },

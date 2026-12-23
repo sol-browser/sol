@@ -46,6 +46,7 @@ export function CaptureOverlay() {
   const setRect = useCallback((next: Rect | null) => { rectRef.current = next; setRectState(next); }, []);
   const [hint, setHint] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);  // The list of Easels is open.
   const [cursor, setCursor] = useState('crosshair');
   const [width, setWidth] = useState(innerWidth);
   const drag = useRef<Drag | null>(null);
@@ -57,25 +58,53 @@ export function CaptureOverlay() {
   const scrollNow = useRef(0), scrollTarget = useRef(0), animation = useRef(0), afterScroll = useRef<() => void>(() => {});
   const bar = useRef<HTMLDivElement>(null);
   const [barSize, setBarSize] = useState({ width: 0, height: 0 });
-  live.current = frame;
+  // A newer picture waits unseen until it is loaded and decoded: replacing the old one before that showed it
+  // stretched to the new one's size, or nothing, for a few frames.
+  const [coming, setComing] = useState<CaptureState>();
+  const taken = useRef<() => void>(() => {});
+  const accept = useCallback((next: CaptureState) => new Promise<void>(resolve => {
+    taken.current(); taken.current = resolve; setComing(next);
+  }), []);
+  useEffect(() => {
+    if (!coming) return;
+    let current = true;
+    void Promise.all([...document.querySelectorAll<HTMLImageElement>('img[data-coming]')].map(image => image.decode().catch(() => {}))).then(() => {
+      if (!current) return;
+      setFrame(coming); live.current = coming; setComing(undefined); taken.current();
+    });
+    return () => { current = false; };
+  }, [coming]);
+  // The picture of the view as it was on screen stays while whole-page pictures come and go under it.
+  const still = useRef<CaptureState | undefined>(undefined);
+  if (frame && (!frame.full || !still.current)) still.current = frame;
+  const [shown, setShown] = useState(false);
+  const has = !!frame;
+  useEffect(() => {
+    if (!has) return;
+    let open = true;
+    const paint = () => new Promise<void>(done => { const late = setTimeout(done, 300); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(late); done(); })); });
+    void Promise.all([...document.images].map(image => image.decode().catch(() => {}))).then(paint).then(() => {
+      if (!open) return;
+      query({ method: 'capture.shown' }).then(() => setShown(true), () => setShown(true));
+    });
+    return () => { open = false; };
+  }, [has]);
 
   useEffect(() => {
     let open = true;
     // Whole-page pictures as they come (a second one carries images the page loaded late).
     const pull = (after: number) => query({ method: 'capture.full', after }).then(next => {
       if (!open) return;
-      setFrame(next); live.current = next;
-      if (next.more) void pull(next.generation);
+      void accept(next).then(() => { if (open && next.more) void pull(next.generation); });
     }, () => {});
     query({ method: 'capture.ready' }).then(first => {
       scrollNow.current = scrollTarget.current = first.view.y; setScrollY(first.view.y);
-      setFrame(first); live.current = first;
-      if (first.more) void pull(first.generation);
+      void accept(first).then(() => { if (open && first.more) void pull(first.generation); });
     }, () => {});
     const resize = () => setWidth(innerWidth);
     addEventListener('resize', resize);
     return () => { open = false; removeEventListener('resize', resize); cancelAnimationFrame(animation.current); };
-  }, []);
+  }, [accept]);
 
   const view = frame ? viewOf(frame, scrollY) : undefined;
   const k = view ? scaleOf(view, width) : 1;
@@ -90,6 +119,14 @@ export function CaptureOverlay() {
     setBusy(true);
     query({ method: 'capture.finish', kind, action, source, ...(r ? { x: r.l, y: r.t, width: r.r - r.l, height: r.b - r.t } : {}) }).catch(() => setBusy(false));
   }, [busy]);
+
+  const addToEasel = (board: string) => {
+    const state = live.current, r = rect ? norm(rect) : null;
+    if (busy || !state || !r) return;
+    setBusy(true); setChoosing(false);
+    query({ method: 'capture.finish', kind: 'rect', action: 'easel', board, source: atView(state, scrollNow.current) ? 'view' : 'page',
+      x: r.l, y: r.t, width: r.r - r.l, height: r.b - r.t }).catch(() => setBusy(false));
+  };
 
   // Moves what the pointer holds to its place (also when the picture changed under a held pointer).
   const drive = useCallback((x: number, y: number) => {
@@ -143,8 +180,8 @@ export function CaptureOverlay() {
       if (!sx && !sy) { scrolling.current = false; return; }
       scrolling.current = true;
       const kk = scaleOf(current.view, innerWidth);
-      query({ method: 'capture.scroll', x: x / kk, y: y / kk, dx: sx, dy: sy }).then(next => {
-        setFrame(next); live.current = next;
+      query({ method: 'capture.scroll', x: x / kk, y: y / kk, dx: sx, dy: sy }).then(async next => {
+        await accept(next);
         if (drag.current && last.current) drive(last.current.x, last.current.y);
         if (phaseRef.current === 'choose' && !drag.current && last.current) {
           const p = toDocument(next.view, scaleOf(next.view, innerWidth), last.current.x, last.current.y);
@@ -154,7 +191,7 @@ export function CaptureOverlay() {
       }, () => { scrolling.current = false; });
     };
     send();
-  }, [busy, drive, glideTo, setRect]);
+  }, [accept, busy, drive, glideTo, setRect]);
 
   // Dragging near the top or bottom edge scrolls the page, so a selection can reach beyond what is on screen.
   useEffect(() => {
@@ -183,12 +220,18 @@ export function CaptureOverlay() {
   useEffect(() => {
     if (bar.current) setBarSize({ width: bar.current.offsetWidth, height: bar.current.offsetHeight });
   }, [phase, rect]);
+  useEffect(() => setChoosing(false), [phase, rect]);
 
-  if (!frame || !view) return <main className="capture" />;
+  // One element per picture, from loading to shown.
+  const pictures = [frame, coming].filter(state => state !== undefined).map(state => {
+    const v = viewOf(state, scrollY), kk = scaleOf(v, width), at = toWindow(v, kk, { l: state.picture.x, t: state.picture.y,
+      r: state.picture.x + state.picture.width, b: state.picture.y + state.picture.height });
+    return <img key={state.generation} className="capture-frame" src={`sol://ui/capture-frame-${state.generation}.png`} alt="" draggable={false}
+      data-coming={state === frame ? undefined : ''} style={{ width: at.width, height: at.height, transform: `translate3d(${at.left}px, ${at.top}px, 0)` }} />;
+  });
+  if (!frame || !view) return <main className="capture"><div>{pictures}</div></main>;
   if (frame.portrait) return <Portrait frame={frame} cancel={cancel} />;
   const drawn = rect ? toWindow(view, k, rect) : null;
-  const picture = toWindow(view, k, { l: frame.picture.x, t: frame.picture.y, r: frame.picture.x + frame.picture.width,
-    b: frame.picture.y + frame.picture.height });
   const onDown = (event: ReactPointerEvent) => {
     if (event.button !== 0 || busy) return;
     if ((event.target as HTMLElement).closest('.capture-ui')) return;
@@ -244,12 +287,11 @@ export function CaptureOverlay() {
   }
   const points = drawn ? handlePoints(drawn.left, drawn.top, drawn.width, drawn.height) : null;
   const size = rect ? norm(rect) : null;
-  return <main className="capture" style={{ cursor: busy ? 'progress' : cursor }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
+  return <main className="capture" data-shown={shown || undefined} style={{ cursor: busy ? 'progress' : cursor }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
     onPointerCancel={() => { drag.current = null; }} onWheel={onWheel} onContextMenu={event => event.preventDefault()}>
-    <img className="capture-frame" src={`sol://ui/capture-frame-${frame.generation}.png`} alt="" draggable={false}
-      style={{ width: picture.width, height: picture.height, transform: `translate3d(${picture.left}px, ${picture.top}px, 0)` }} />
-    {frame.full && atView(frame, scrollY) && <img className="capture-frame" src={`sol://ui/capture-view-${frame.generation}.png`} alt=""
-      draggable={false} style={{ width: frame.view.width * k, height: frame.view.height * k }} />}
+    <div>{pictures}</div>
+    {still.current && <img key={`view-${still.current.generation}`} className="capture-frame" src={`sol://ui/capture-view-${still.current.generation}.png`} alt=""
+      draggable={false} style={{ width: frame.view.width * k, height: frame.view.height * k, visibility: atView(frame, scrollY) ? undefined : 'hidden' }} />}
     {!drawn && <div className="capture-veil" />}
     {drawn && <div className={`capture-selection${phase === 'adjust' || drag.current ? ' adjust' : ''}${glide ? ' glide' : ''}`}
       style={{ left: drawn.left, top: drawn.top, width: drawn.width, height: drawn.height }} />}
@@ -275,6 +317,14 @@ export function CaptureOverlay() {
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" /></svg></button>
       <button type="button" className="capture-act" onClick={() => finish('rect', 'copy', rect)}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5v-.2A1.3 1.3 0 0 0 9.2 2H3.8A1.3 1.3 0 0 0 2.5 3.3v5.4A1.3 1.3 0 0 0 3.8 10H4" /></svg>{t('capture.copy')}</button>
+      {frame.easels && <div className="capture-easel">
+        <button type="button" className="capture-act" aria-haspopup="menu" aria-expanded={choosing} onClick={() => frame.easels?.length ? setChoosing(!choosing) : addToEasel('')}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h13M3 2.5v7h10v-7M8 9.5v2M5 14l3-2.5L11 14" /></svg>{t('capture.easel')}</button>
+        {choosing && <div className="capture-easels" role="menu" aria-label={t('capture.easelChoose')} data-above={barTop > innerHeight / 2 || undefined}>
+          {frame.easels.map(easel => <button key={easel.id} type="button" role="menuitem" onClick={() => addToEasel(easel.id)}>{easel.title || t('easel.untitled')}</button>)}
+          <button type="button" role="menuitem" onClick={() => addToEasel('')}>{t('capture.easelNew')}</button>
+        </div>}
+      </div>}
       <button type="button" className="capture-act capture-go" onClick={() => finish('rect', 'download', rect)}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7L8 10.5 11.5 7M3 13.5h10" /></svg>{t('capture.download')}</button>
     </div>}

@@ -66,7 +66,9 @@ std::string AddressOrigin(const CommandAddress& address) {
 
 std::string SiteLabel(std::string_view url, std::string_view locale) {
   const auto page = MatchCommandInternalPage(url);
-  if (!page.empty()) return InterfaceText(locale, page == kHistoryUrl ? InterfaceMessage::HistoryTitle : InterfaceMessage::SettingsSectionDownloads);
+  if (!page.empty()) return InterfaceText(locale, page == kHistoryUrl ? InterfaceMessage::HistoryTitle :
+      page == kDownloadsUrl ? InterfaceMessage::SettingsSectionDownloads :
+      page == kEaselsUrl ? InterfaceMessage::EaselListTitle : InterfaceMessage::EaselTitle);
   const auto address = ParseCommandAddress(url);
   return address ? WithoutWww(address->host) + (address->port.empty() ? "" : ':' + address->port) : std::string(url);
 }

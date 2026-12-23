@@ -1,9 +1,14 @@
 #include "windows/capture_window.h"
 #include <dwmapi.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <map>
+#include "app/browsing_profiles.h"
 #include "app/session.h"
+#include "easels/easel_commands.h"
+#include "easels/easel_page.h"
+#include "interface_strings.h"
 #include "include/base/cef_callback.h"
 #include "include/cef_devtools_message_observer.h"
 #include "include/cef_parser.h"
@@ -23,6 +28,7 @@ namespace red {
 namespace {
 constexpr size_t kMaxReply = 96u * 1024 * 1024;  // DOMSnapshot of a large page, or a page-sized PNG, as JSON.
 constexpr size_t kMaxBoxes = 6000;
+constexpr size_t kMaxEaselChoices = 8;
 const cef_color_t kBackground = CefColorSetARGB(255, 22, 19, 27);
 
 // The picture each capture window's document may load, by its browser.
@@ -274,6 +280,31 @@ void CropThenDone(std::weak_ptr<CaptureWindow> weak, std::weak_ptr<State> state,
   }, std::move(weak), std::move(state), std::move(png), left, top, width, height, action, region));
 }
 
+// The same cut as a card on an Easel: |board| or, when empty, a new one.
+void CropToEasel(std::weak_ptr<CaptureWindow> weak, std::weak_ptr<State> state, std::string png, double left, double top, double width,
+                 double height, std::string board, EaselRegion region, std::string title) {
+  CefPostTask(TID_FILE_USER_BLOCKING, base::BindOnce([](std::string png, double left, double top, double width, double height,
+                                                        base::OnceCallback<void(std::optional<std::string>)> done) {
+    CefPostTask(TID_UI, base::BindOnce(std::move(done), CroppedPng(png, left, top, width, height)));
+  }, std::move(png), left, top, width, height, base::BindOnce([](std::weak_ptr<CaptureWindow> weak, std::weak_ptr<State> state,
+      std::string board, EaselRegion region, std::string title, std::optional<std::string> cropped) {
+    if (const auto owner = state.lock()) {
+      const auto store = EaselStoreOf(*owner);
+      const bool fresh = board.empty();
+      if (fresh) board = NewEasel(owner);
+      const bool added = cropped && !board.empty() && AddEaselCard(owner, board, region, title, *cropped);
+      const auto language = owner->session ? owner->session->interface_locale : "en";
+      auto details = CefDictionaryValue::Create(); details->SetBool("ok", added); details->SetString("board", board);
+      owner->Record("easel_card_added", details);
+      // A new board opens at once, under the capture window; one that was there gets the card and a notice.
+      if (added && fresh && owner->workspace) owner->workspace->OpenInternalAddress(EaselUrl(board));
+      else if (added && owner->embedded) owner->embedded->Notify("copy", CefString(InterfaceText(language, InterfaceMessage::EaselAdded)).ToWString());
+      else if (!added && owner->workspace) owner->workspace->Notify(InterfaceText(language, InterfaceMessage::EaselAddFailed));
+    }
+    if (const auto self = weak.lock()) self->Done();
+  }, std::move(weak), std::move(state), std::move(board), std::move(region), std::move(title))));
+}
+
 class CaptureClient final : public CefClient, public CefLifeSpanHandler, public CefRequestHandler, public CefMessageRouterBrowserSide::Handler {
  public:
   explicit CaptureClient(std::weak_ptr<CaptureWindow> owner) : owner_(owner) {
@@ -331,6 +362,8 @@ class CaptureDelegate final : public CefWindowDelegate {
     // The page area has small rounded corners; the window follows them.
     const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUNDSMALL;
     DwmSetWindowAttribute(window->GetWindowHandle(), DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+    const BOOL no_transitions = TRUE;  // It appears and goes in one frame: Windows' own fade would show as a flicker.
+    DwmSetWindowAttribute(window->GetWindowHandle(), DWMWA_TRANSITIONS_FORCEDISABLED, &no_transitions, sizeof(no_transitions));
     window->SetToFillLayout(); window->AddChildView(view_);
     if (auto owner = owner_.lock()) owner->Created(window);
   }
@@ -411,8 +444,29 @@ void CaptureWindow::Created(CefRefPtr<CefWindow> window) {
 
 void CaptureWindow::Show() {
   if (!window_ || !ready_) return;
-  window_->Show(); window_->Activate();
+  // Drawn but cloaked until the document says its picture of the page is painted (capture.shown): before that the
+  // window is an empty dark sheet.
+  const BOOL cloak = TRUE;
+  DwmSetWindowAttribute(window_->GetWindowHandle(), DWMWA_CLOAK, &cloak, sizeof(cloak));
+  window_->Show();
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<CaptureWindow> weak, unsigned request) {
+    if (const auto self = weak.lock(); self && self->request_ == request) self->Reveal();
+  }, weak_from_this(), request_), 1500);
+}
+
+void CaptureWindow::Reveal() {
+  if (!window_ || !ready_ || shown_) return;
+  shown_ = true;
+  const BOOL cloak = FALSE;
+  DwmSetWindowAttribute(window_->GetWindowHandle(), DWMWA_CLOAK, &cloak, sizeof(cloak));
+  window_->Activate();
   if (browser_) browser_->GetHost()->SetFocus(true);
+  if (const auto state = state_.lock()) state->Record("capture_window_shown");
+  if (portrait_) return;
+  // The whole page once the window covers it (a moment for it to be on screen).
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<CaptureWindow> weak) {
+    if (const auto self = weak.lock()) self->StartFull();
+  }, weak_from_this()), 120);
 }
 
 void CaptureWindow::BrowserCreated(CefRefPtr<CefBrowser> browser) {
@@ -438,7 +492,7 @@ void CaptureWindow::BrowserClosed(int id) {
 }
 
 void CaptureWindow::Destroyed() {
-  window_ = nullptr; ready_ = false; shot_.reset(); page_ = nullptr; finishing_ = activated_ = full_running_ = closing_after_full_ = false; reclaimed_ = 0; ++full_request_;
+  window_ = nullptr; ready_ = false; shot_.reset(); page_ = nullptr; finishing_ = activated_ = shown_ = full_running_ = closing_after_full_ = false; reclaimed_ = 0; ++full_request_;
   if (const auto state = state_.lock()) state->Record("capture_window_closed");
   // The page in front gets the keyboard back.
   if (const auto state = state_.lock(); state && state->window) {
@@ -525,6 +579,17 @@ std::string CaptureWindow::Response() const {
     size_t i = 0;
     for (const auto& box : shot_->boxes) for (const int v : box) boxes->SetInt(i++, v);
     response->SetList("boxes", boxes);
+    // Boards the area can go to, newest first. Absent where Easels are not (private windows, pages that are not websites).
+    if (const auto state = state_.lock(); state && EaselAvailable(*state)) {
+      auto easels = CefListValue::Create();
+      const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+      for (const auto& board : EaselStoreOf(*state).List(now)) {
+        if (easels->GetSize() == kMaxEaselChoices) break;
+        auto row = CefDictionaryValue::Create(); row->SetString("id", board.id); row->SetString("title", board.title);
+        easels->SetDictionary(easels->GetSize(), row);
+      }
+      response->SetList("easels", easels);
+    }
   }
   auto value = CefValue::Create(); value->SetDictionary(response);
   return CefWriteJSON(value, JSON_WRITER_DEFAULT);
@@ -535,6 +600,48 @@ void SettleThenDone(std::weak_ptr<CaptureWindow> weak) {
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<CaptureWindow> weak) {
     if (const auto self = weak.lock()) self->Done();
   }, std::move(weak)), 150);
+}
+
+bool CaptureWindow::EaselAvailable(const State& state) const {
+  return !portrait_ && !state.private_window && page_ && page_->GetMainFrame() && HasWebScheme(page_->GetMainFrame()->GetURL().ToString());
+}
+
+void CaptureWindow::FinishToEasel(CefRefPtr<CefDictionaryValue> data, CefRefPtr<CefMessageRouterBrowserSide::Callback> callback) {
+  const auto state = state_.lock();
+  const auto board = data->GetType("board") == VTYPE_STRING ? data->GetString("board").ToString() : std::string("?");
+  const double x = Number(data, "x"), y = Number(data, "y"), w = Number(data, "width"), h = Number(data, "height");
+  const auto profile = state && page_ ? ProfileForBrowser(state, page_) : nullptr;
+  if (!state || !shot_ || !profile || !EaselAvailable(*state) || (!board.empty() && !ValidEaselId(board)) || !std::isfinite(x) || !std::isfinite(y) ||
+      !std::isfinite(w) || !std::isfinite(h) || w < 1 || h < 1) {
+    callback->Failure(400, "Invalid capture"); return;
+  }
+  const auto& s = *shot_;
+  const auto inside = [&](double left, double top, double width, double height) {
+    return x >= left - 1 && y >= top - 1 && x + w <= left + width + 1 && y + h <= top + height + 1;
+  };
+  // The picture of the view as it was on screen, or the one the window scrolls (the whole page).
+  const bool from_view = data->GetType("source") == VTYPE_STRING && data->GetString("source").ToString() == "view" && inside(s.view_x, s.view_y, s.view_width, s.view_height);
+  const bool view_picture = from_view && !s.view_png.empty();
+  if (!view_picture && !inside(s.pic_x, s.pic_y, s.pic_width, s.pic_height)) { callback->Failure(400, "Outside the picture"); return; }
+  EaselRegion place;
+  place.url = page_->GetMainFrame()->GetURL().ToString(); place.profile = profile->id;
+  place.view_width = s.view_width; place.view_height = s.view_height; place.scroll_x = std::max(0.0, s.view_x); place.scroll_y = std::max(0.0, s.view_y);
+  // The view without its scroll bar is what was measured; the page is laid out in the window with it.
+  if (state->embedded && state->window) {
+    const double outer = state->embedded->ExpectedPageBounds(page_->GetIdentifier()).width / state->window->GetDisplay()->GetDeviceScaleFactor() /
+                         std::pow(1.2, page_->GetHost()->GetZoomLevel());
+    if (outer > s.view_width && outer - s.view_width <= 24) place.view_width = outer;
+  }
+  place = EaselRegionForArea(place, s.page_height, from_view, x, y, w, h);
+  if (!ValidEaselRegion(place)) { callback->Failure(400, "Invalid capture"); return; }
+  const auto entry = page_->GetHost()->GetVisibleNavigationEntry();
+  const auto title = entry ? entry->GetTitle().ToString() : std::string{};
+  callback->Success(Response());
+  finishing_ = true;
+  const double left = view_picture ? s.view_x : s.pic_x, top = view_picture ? s.view_y : s.pic_y;
+  const double width = view_picture ? s.view_width : s.pic_width, height = view_picture ? s.view_height : s.pic_height;
+  CropToEasel(weak_from_this(), state_, view_picture ? s.view_png : s.png, (x - left) / width, (y - top) / height,
+              place.width / width, place.height / height, board, place, title);
 }
 
 void CaptureWindow::Done() {
@@ -666,14 +773,9 @@ bool CaptureWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fra
   if (HandleUiFocus(state, browser, method, data->GetSize(), persistent, callback)) return true;
   if (!state->workspace || state->workspace->WindowClosing()) { callback->Failure(409, "Browser is closing"); return true; }
   if (method == "capture.ready" && data->GetSize() == 1) {
-    ready_ = true; callback->Success(Response()); Show();
-    if (portrait_) return true;
-    // The whole page once the window covers it (a moment for it to be on screen).
-    CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<CaptureWindow> weak) {
-      if (const auto self = weak.lock()) self->StartFull();
-    }, weak_from_this()), 120);
-    return true;
+    ready_ = true; callback->Success(Response()); Show(); return true;
   }
+  if (method == "capture.shown" && data->GetSize() == 1 && ready_) { Reveal(); callback->Success(Response()); return true; }
   if (portrait_ && method != "capture.cancel") {
     const auto action = data->GetString("action").ToString();
     const int palette = data->GetInt("palette"), padding = data->GetInt("padding");
@@ -730,6 +832,7 @@ bool CaptureWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fra
     }, weak_from_this()), 140);
     return true;
   }
+  if (method == "capture.finish" && !finishing_ && data->GetString("action") == "easel") { FinishToEasel(data, callback); return true; }
   if (method == "capture.finish" && !finishing_) { Finish(data, callback); return true; }
   callback->Failure(400, "Unsupported capture command"); return true;
 }

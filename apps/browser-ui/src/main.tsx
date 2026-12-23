@@ -21,12 +21,15 @@ import { Icon } from './Icon';
 import { WindowCaptionIcon } from './WindowCaptionIcon';
 import { HistoryPage } from './HistoryPage';
 import { DownloadsPage } from './DownloadsPage';
+import { EaselPage } from './EaselPage';
+import { EaselsPage } from './EaselsPage';
 import { resolveNavigationInput } from './navigation-input';
 import { treeCommand } from './bridge';
 import { browsingProbe } from './browsing-probe';
 import { lifecycleProbe } from './lifecycle-probe';
 import { downloadsProbe } from './downloads-probe';
 import { installPerfProbe } from './perf-probe';
+import { useHoverGuard } from './hover-guard';
 import type { ShortcutAction } from '../../../packages/browser-contracts/src';
 import './style.css';
 import { applyBackdropTint, applyTheme } from './theme-apply';
@@ -142,6 +145,8 @@ function Shell() {
   }, [snapshot?.sidebarVisible]);
   // --probe-sidebar-perf calls window.solPerfProbe (probe mode only).
   useEffect(() => { if (snapshot?.probeMode) installPerfProbe(); }, [snapshot?.probeMode]);
+  // Stuck :hover after the pointer crosses into the native page (hover-guard.ts).
+  useHoverGuard(snapshot?.workspaceEnabled === true);
   useEffect(() => {
     if (!snapshot?.probeMode || probeStarted.current) return;
     if (snapshot.workspaceEnabled && (!snapshot.ready || snapshot.isLoading || !snapshot.nodes?.some(n => n.id === snapshot.activeId && n.live))) return;
@@ -440,5 +445,5 @@ createRoot(document.getElementById('root')!).render(<RawIntlProvider value={crea
   location.pathname === '/boost.html' ? <BoostEditor /> :
   location.pathname === '/update.html' ? <UpdateWindow /> :
   location.pathname === '/capture.html' ? <CaptureOverlay /> :
-  location.pathname === '/panel.html' ? <Panel /> : location.pathname === '/devtools.html' ? <DevToolsWindowHeader /> : location.pathname === '/history.html' ? <HistoryPage /> : location.pathname === '/downloads.html' ? <DownloadsPage /> : <Shell />}
+  location.pathname === '/panel.html' ? <Panel /> : location.pathname === '/devtools.html' ? <DevToolsWindowHeader /> : location.pathname === '/history.html' ? <HistoryPage /> : location.pathname === '/downloads.html' ? <DownloadsPage /> : location.pathname === '/easels.html' ? <EaselsPage /> : location.pathname.startsWith('/easel/') ? <EaselPage /> : <Shell />}
 </RawIntlProvider>);

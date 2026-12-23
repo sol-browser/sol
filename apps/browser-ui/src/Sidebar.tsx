@@ -2,8 +2,9 @@ import React, { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { useIntl } from 'react-intl';
 import { developerLocation } from './development-page';
 import { message, useMessages } from './i18n';
-import { openSidebarMenu, type TreeNode, type TreeMutation } from './bridge';
-import type { BrowsingProfileInfo, Command, MediaInfo, SpaceInfo } from '../../../packages/browser-contracts/src';
+import { openSidebarMenu, type SidebarMenuKind, type TreeNode, type TreeMutation } from './bridge';
+import type { CalendarMeeting, BrowsingProfileInfo, Command, MediaInfo, SpaceInfo } from '../../../packages/browser-contracts/src';
+import { CalendarTile, MeetingReminder } from './MeetingReminder';
 import { MediaStack } from './MediaPlayer';
 import { ProtectedMediaTint } from './ProtectedMediaTint';
 import { faviconColor } from './favicon-color';
@@ -14,6 +15,7 @@ import { splitLanding, splitMembers, splitNamedMember } from './split-model';
 import { Icon } from './Icon';
 import { SidebarToolbar, type ToolbarPanel } from './SidebarToolbar';
 import type { SidebarToolbar as SidebarToolbarModel } from './sidebar-presentation';
+import { siteFavicon } from './site-icons';
 import { SiteMark } from './SiteMark';
 import { FolderIcon } from './FolderIcon';
 import { LiveFolderBadge, LiveFolderRows } from './LiveFolderRows';
@@ -33,7 +35,7 @@ export type SidebarProps = { nodes: TreeNode[]; treeRevision: number; activeId: 
   toolbar?: SidebarToolbarModel;
   toolbarCommand: (command: Command) => void;
   toolbarPanel: (kind: ToolbarPanel, anchor: HTMLElement) => void;
-  previewIntegration: (id: string, anchor: HTMLElement) => void;
+  previewIntegration: (id: string, anchor: HTMLElement, pull?: string) => void;
   integrations?: IntegrationSettings;
   /** X's unread count from the native counter (no loaded X tab); absent when unknown. */
   xUnread?: number;
@@ -41,6 +43,9 @@ export type SidebarProps = { nodes: TreeNode[]; treeRevision: number; activeId: 
   whatsappUnread?: number;
   /** Reddit's unread bell notifications plus chats; absent when unknown. */
   redditUnread?: number;
+  mailUnread?: string[];
+  meetings?: CalendarMeeting[];
+  meetingAction: (method: 'integration.joinMeeting' | 'integration.dismissMeeting', meeting: CalendarMeeting) => void;
   /** Arc-style spaces: the switcher, header and which entries show. */
   spaces: SpaceInfo[]; activeSpace: string;
   /** Sidebar players (newest first) for tabs that played sound and are not on screen. */
@@ -68,7 +73,7 @@ export type SidebarProps = { nodes: TreeNode[]; treeRevision: number; activeId: 
   restartToUpdate?: () => void };
 type Props = SidebarProps;
 export type TabCommand = { method: 'split.focus'; id: string }
-  | { method:'settings.openProfiles' }
+  | { method:'settings.openProfiles' } | { method: 'easel.new' }
   | { method: 'tab.duplicate' | 'tab.detach' | 'tab.dragEnded' | 'tab.copyLink' | 'tab.setHome' | 'tab.archiveOthers' | 'tab.archiveBelow' | 'tab.clearToday' | 'tab.moveToNewSpace'; id: string }
   | { method: 'tab.editPinned'; id: string } | { method: 'tab.mute'; id: string; muted: boolean }
   | { method: 'space.confirmDelete' | 'folder.confirmDelete'; id: string } | { method: 'folder.chooseIcon'; id: string; x: number; y: number; width: number; height: number }
@@ -94,11 +99,14 @@ type RowApi = {
   startRename: (node: TreeNode) => void; saveRename: (id: string) => Promise<void>; cancelRename: () => void; setDraft: (value: string) => void;
   pointerDown: (event: React.PointerEvent<HTMLDivElement>, node: TreeNode) => void;
   drag: (event: DragEvent, id: string) => void; finishDrag: () => void;
-  hoverIntegration: (id: string, element: HTMLElement) => void; cancelIntegration: () => void;
+  hoverIntegration: (id: string, element: HTMLElement, pull?: string) => void; cancelIntegration: () => void;
   hoverPreload: (id: string) => void; cancelPreload: () => void;
   pressActivated: React.RefObject<string | null>; dragRef: React.RefObject<string | undefined>;
   renameInput: React.RefObject<HTMLInputElement | null> };
 type RowProps = {
+  hasMail?: boolean;
+  calendarEvents?: CalendarMeeting[];
+  pullKey?: string;
   /** The Sidebar's current actions and refs. The object is stable and always holds the
    *  latest render's functions, so a row that skipped a render never calls a stale one. */
   api: React.RefObject<RowApi>;
@@ -125,8 +133,8 @@ type RowProps = {
  *  that keep unchanged nodes' identity (snapshot-sharing.ts) a change to one tab
  *  renders one row, not the whole list (docs/performance-audit.md). Every value
  *  it shows is a prop; every action goes through |api|. */
-const SidebarRow = memo(function SidebarRow({ api, node, peek, members: groupMembers, namedMember, leaving, selected, busy, hidden, activeSurface, dragging, dragSource, dropInside,
-  anyRenaming, renaming, draft, nodeAudio, membersAudio, tint, integrations, xUnread, whatsappUnread, redditUnread, nested }: RowProps) {
+const SidebarRow = memo(function SidebarRow({ api, pullKey, node, peek, members: groupMembers, namedMember, leaving, selected, busy, hidden, activeSurface, dragging, dragSource, dropInside,
+  hasMail, calendarEvents, anyRenaming, renaming, draft, nodeAudio, membersAudio, tint, integrations, xUnread, whatsappUnread, redditUnread, nested }: RowProps) {
   const t = useMessages();
   ++renderCounts.rows;
   const folder = node.kind === 'folder';
@@ -173,9 +181,10 @@ const SidebarRow = memo(function SidebarRow({ api, node, peek, members: groupMem
         api.current.cancelIntegration(); api.current.cancelPreload();
         if (event.pointerType === 'touch' || busy || hidden || !activeSurface || dragging || anyRenaming) return;
         if (preloadable(node)) api.current.hoverPreload(node.id);
-        if (preview) api.current.hoverIntegration(node.id, event.currentTarget);
+        if (pullKey && node.parentId) api.current.hoverIntegration(node.parentId, event.currentTarget, pullKey);
+        else if (preview) api.current.hoverIntegration(node.id, event.currentTarget);
       }} onPointerLeave={() => { api.current.cancelIntegration(); api.current.cancelPreload(); }}
-      data-tip={preview ? undefined : away ? `${node.title}\n${node.currentUrl}` : node.favorite ? displayTitle(node) : node.pageTitle && node.pageTitle !== node.title ? node.pageTitle : undefined} data-active={selected} data-pinned-away={away} data-expanded={folder ? node.expanded : undefined}
+      data-pull={pullKey} data-tip={pullKey || preview ? undefined : away ? `${node.title}\n${node.currentUrl}` : node.favorite ? displayTitle(node) : node.pageTitle && node.pageTitle !== node.title ? node.pageTitle : undefined} data-active={selected} data-pinned-away={away} data-expanded={folder ? node.expanded : undefined}
       draggable={folder && !busy && !anyRenaming && !node.closing} onDragStart={e => { if (folder) api.current.drag(e, node.id); else e.preventDefault(); }} onDragEnd={event => {
         // Handle the drop before clearing the source: the window's bubbling
         // dragend listener runs after this row and used to see no drag ID.
@@ -282,6 +291,10 @@ const SidebarRow = memo(function SidebarRow({ api, node, peek, members: groupMem
       {!folder && !group && node.peek && <PeekMark node={node} />}
       {folder && node.liveFolder && !node.expanded && <LiveFolderBadge live={node.liveFolder} />}
       {(!group || node.favorite) && <UnreadBadge node={node} settings={integrations} xUnread={xUnread} whatsappUnread={whatsappUnread} redditUnread={redditUnread} />}
+      {hasMail && preview === 'gmail' &&
+        <span className="integration-unread" data-favorite={node.favorite} data-provider={preview}
+          role="img" aria-label={t('sidebar.badge.messages')} />}
+      {calendarEvents && <CalendarTile meetings={calendarEvents} id={node.id} favorite={!!node.favorite} />}
       {node.favorite && (node.mediaCamera || node.mediaMicrophone || showAudio) &&
         <span className="favorite-status">
           {(node.mediaCamera || node.mediaMicrophone) && <span role="img" aria-label={[node.mediaCamera && t('sidebar.camera'), node.mediaMicrophone && t('sidebar.microphone')].filter(Boolean).join(', ')}>
@@ -300,7 +313,7 @@ const SidebarRow = memo(function SidebarRow({ api, node, peek, members: groupMem
   return keys.length === Object.keys(previous).length && keys.every(key => key === 'node'
     ? sameRowNode(previous[key], next[key]) : Object.is(previous[key], next[key]));
 });
-export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab, toolbar, toolbarCommand, toolbarPanel, hidden, activeSurface = true, action, openArchive, openLibrary, tabCommand, openDroppedFiles, spaces, activeSpace, editSpace, spaceTheme, profiles, activeProfile, request, media, previewIntegration, integrations, xUnread, whatsappUnread, redditUnread, standalone = false, newTabShortcut = 'Ctrl + T', updateReady, restartToUpdate, splitLeaving }: Props) {
+export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab, toolbar, toolbarCommand, toolbarPanel, hidden, activeSurface = true, action, openArchive, openLibrary, tabCommand, openDroppedFiles, spaces, activeSpace, editSpace, spaceTheme, profiles, activeProfile, request, media, previewIntegration, integrations, xUnread, whatsappUnread, redditUnread, mailUnread, meetings, meetingAction, standalone = false, newTabShortcut = 'Ctrl + T', updateReady, restartToUpdate, splitLeaving }: Props) {
   const t = useMessages();
   const intl = useIntl();
   ++renderCounts.sidebar;
@@ -323,7 +336,12 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
   const archiveButton = useRef<HTMLButtonElement>(null);
   const [dragId, setDragId] = useState<string>();
   const integrationTimer = useRef<number | undefined>(undefined);
-  const cancelIntegration = () => { clearTimeout(integrationTimer.current); integrationTimer.current = undefined; };
+  const handoffUntil = useRef(0);
+  const cancelIntegration = () => {
+    clearTimeout(integrationTimer.current);
+    integrationTimer.current = undefined;
+    if (handoffUntil.current === Infinity) handoffUntil.current = performance.now() + 300;
+  };
   useEffect(() => { cancelIntegration(); return cancelIntegration; }, [hidden, activeSurface, activeSpace, busy, dragId, renaming]);
   // Hovering an unloaded Pinned tab or Favorite briefly starts loading it in the
   // background (native PreloadSaved; off in Settings > Tabs). A hint: no busy state, no reply.
@@ -574,12 +592,20 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
   }
   const activeAnchor = tree.find(n => n.id === activeId)?.splitAnchor ?? activeId;
   const active = nodes.find(n => n.id === activeAnchor);
-  async function context(id: string, x: number, y: number, spaceMenu = false) {
+  async function context(id: string, x: number, y: number, kind: SidebarMenuKind = 'context') {
     if (current.current.busy || renaming) return;
     setMenuError('');
     try {
       const ownerSpace=activeSpace;
-      const choice = await openSidebarMenu(id, x, y, spaceMenu);
+      let choice;
+      try { choice = await openSidebarMenu(id, x, y, kind); }
+      catch (error) {
+        // The row closed while its menu was being asked for (right click, then its close
+        // button): native finds no entry to offer (404), possibly before the tree update
+        // reaches this document. That is not a failure to report.
+        if (id && (String(error).includes('404:') || !current.current.nodes.some(n => n.id === id && !n.closing))) return;
+        throw error;
+      }
       const data = current.current.nodes;
       if (current.current.busy || choice.action === 'cancel') return;
       if (!id) {
@@ -588,6 +614,7 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
         else if (choice.action === 'newLiveFolder') tabCommand({ method: 'live.create', title: t('sidebar.live.title') });
         else if (choice.action === 'showArchive' && archiveButton.current) openArchive(archiveButton.current);
         else if (choice.action === 'newSpace') createSpace('sidebar');
+        else if (choice.action === 'newEasel') tabCommand({ method: 'easel.new' });
         else if (choice.action === 'editTheme' && header.current) editSpace(header.current);
         else if (choice.action === 'setProfile') await perform({method:'space.profile',id:ownerSpace,profileId:choice.targetId});
         else if (choice.action === 'newProfile') tabCommand({method:'settings.openProfiles'});
@@ -659,7 +686,15 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
   // Latest actions for the memoized rows (see RowProps.api).
   const api = useRef(null as unknown as RowApi);
   api.current = { perform, tabCommand, context, startRename, saveRename, cancelRename, setDraft, pointerDown, drag, finishDrag,
-    hoverIntegration: (id, element) => { integrationTimer.current = window.setTimeout(() => { if (element.isConnected) previewIntegration(id, element); }, 400); },
+    hoverIntegration: (id, element, pull) => {
+      cancelIntegration();
+      if (busy || hidden || !activeSurface || dragId || renaming) return;
+      integrationTimer.current = window.setTimeout(() => {
+        if (!element.isConnected || !element.matches(':hover')) return;
+        handoffUntil.current = Infinity;
+        previewIntegration(id, element, pull);
+      }, performance.now() < handoffUntil.current ? 55 : 275);
+    },
     hoverPreload: id => { cancelPreload(); preloadTimer.current = window.setTimeout(() => {
       preloadTimer.current = undefined;
       window.cefQuery?.({ request: JSON.stringify({ method: 'tab.preload', id } satisfies Command), persistent: false, onSuccess: () => {}, onFailure: () => {} });
@@ -672,7 +707,7 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
     if (previous && previous.length === members.length && previous.every((member, i) => member === members[i])) return previous;
     memberCache.current.set(anchor, members); return members;
   }
-  function row(node: TreeNode, peek = false) {
+  function row(node: TreeNode, peek = false, pullKey?: string) {
     const folder = node.kind === 'folder';
     const group = node.splitAnchor === node.id;
     const members = group ? stableMembers(node.id, splitMembers(node, tree)) : undefined;
@@ -684,7 +719,8 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
     const nested = folder ? <>
       {folder && node.expanded && <ul className="tree-children" data-folder-children={node.id}>
         {renderRows(ordered(nodes.filter(n => n.parentId === node.id && !n.archived && !liveTabs?.has(n.id))), node.id, 'pinned')}
-        {live && <LiveFolderRows folder={node} live={live} busy={busy} renderTab={tab => row(tab)}
+        {live && <LiveFolderRows folder={node} live={live} busy={busy}
+          hover={(key, element) => api.current.hoverIntegration(node.id, element, key)} leave={cancelIntegration} renderTab={(tab, key) => row(tab, false, key)}
           tabs={new Map(nodes.filter(n => n.parentId === node.id && !n.archived).map(n => [n.id, n]))}
           open={key => tabCommand({ method: 'live.open', id: node.id, key })} refresh={() => tabCommand({ method: 'live.refresh', id: node.id })}
           signIn={() => void perform({ method: 'tree.createTab', parentId: '', title: 'GitHub', url: 'https://github.com/login' })} />}
@@ -692,14 +728,16 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
       {folder && !node.expanded && drop?.targetId === node.id && drop.mode === 'inside' && <ul className="tree-children drop-folder-preview">{dropSlot('pinned')}</ul>}
       {folder && !node.expanded && active && descendant(nodes, active.id, node.id) && <ul className="tree-children collapsed-active">{row(active, true)}</ul>}
     </> : undefined;
-    return <SidebarRow key={peek ? `peek-${node.id}` : node.id} api={api} node={node} peek={peek} members={members}
+    return <SidebarRow pullKey={pullKey} key={peek ? `peek-${node.id}` : node.id} api={api} node={node} peek={peek} members={members}
       namedMember={group ? splitNamedMember(node, activeId, editing ? renaming : undefined) : undefined}
       leaving={group && splitLeaving && node.splitPanes?.includes(splitLeaving) ? splitLeaving : undefined}
       selected={node.id === activeId || group && !!node.splitPanes?.includes(activeId)} busy={busy} hidden={hidden} activeSurface={activeSurface}
       dragging={!!dragId} dragSource={dragId === node.id} dropInside={folder && drop?.targetId === node.id && drop.mode === 'inside'}
       anyRenaming={!!renaming} renaming={editing ? renaming : undefined} draft={editing ? draft : undefined}
       nodeAudio={audioIndicators.has(node.id)} membersAudio={members ? members.filter(member => audioIndicators.has(member.id)).map(member => member.id).join(',') : undefined}
-      tint={node.favorite ? faviconColor(node.favicon, retint) : undefined}
+      hasMail={mailUnread?.includes(node.id)}
+      calendarEvents={node.pinned && integrationEnabled(integrations, 'googleCalendar') && meetings?.some(m => m.id === node.id) ? meetings : undefined}
+      tint={node.favorite ? faviconColor(siteFavicon(node), retint) : undefined}
       integrations={integrations} xUnread={xUnread} whatsappUnread={whatsappUnread} redditUnread={redditUnread} nested={nested} />;
   }
   const newTab = <button className="new-tab" data-motion-key="new-tab" data-action="new-tab" disabled={busy} onClick={openNewTab}><Icon name="plus" /><span>{message(intl, 'sidebar.tab.new')}</span><kbd>{newTabShortcut}</kbd></button>;
@@ -788,8 +826,10 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
       {zone('favorites', message(intl, 'sidebar.favorites'))}
       <div className="sidebar-motion-layer" ref={favoriteMotion.layerRef} aria-hidden="true" />
     </div>
+    {meetings?.length && !hidden && integrationEnabled(integrations, 'googleCalendar') ?
+      <MeetingReminder meetings={meetings} action={meetingAction} busy={busy} /> : null}
     <SpaceHeader key={activeSpace} space={space} busy={busy} anchorRef={header} action={action} editSpace={anchor=>{
-      const bounds=anchor.getBoundingClientRect(); void context('',bounds.left,bounds.bottom,true);
+      const bounds=anchor.getBoundingClientRect(); void context('',bounds.left,bounds.bottom,'space');
     }} />
     </div>}
     {!creatingSpace && <SpaceTransition spaceId={activeSpace} position={space?.position ?? 0} hidden={hidden} scrollRef={scrollRef} layerRef={layerRef}>
@@ -816,8 +856,8 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
             onClick={() => switchSpace(s.id)}>{s.icon ? <span className="space-dot-icon">{s.icon}</span> : <span className="space-dot-mark" />}</button>;
         })}
       </nav>
-      <button type="button" className="space-add" aria-label={message(intl, 'sidebar.space.new')} data-tip={message(intl, 'sidebar.space.new')} disabled={busy || spaces.length >= 24}
-        onClick={() => createSpace('sidebar')}><Icon name="plus" /></button>
+      <button type="button" className="space-add" aria-label={message(intl, 'sidebar.create')} data-tip={message(intl, 'sidebar.create')} aria-haspopup="menu" disabled={busy}
+        onClick={event => { const box = event.currentTarget.getBoundingClientRect(); void context('', box.left, box.top - 4, 'create'); }}><Icon name="plus" /></button>
     </div>
     </div>}
     <SidebarTooltip root={aside} enabled={!hidden && activeSurface && !dragId} />

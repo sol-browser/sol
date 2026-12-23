@@ -61,6 +61,20 @@
   "library.title": {
     "defaultMessage": "Library"
   },
+  "library.boosts": { "defaultMessage": "Boosts" },
+  "library.boostsSearch": { "defaultMessage": "Search Boosts" },
+  "library.boostsEmpty": { "defaultMessage": "No Boosts yet. Open a site's controls and choose New Boost." },
+  "library.boostsNoMatch": { "defaultMessage": "No Boosts match the search" },
+  "library.boostEditHint": { "defaultMessage": "Open the site and edit this Boost" },
+  "library.boostTurnOnHint": { "defaultMessage": "Turn this Boost on" },
+  "library.boostDeleteNamed": { "defaultMessage": "Delete {name}" },
+  "library.boostColors": { "defaultMessage": "colours" },
+  "library.boostText": { "defaultMessage": "text" },
+  "library.boostCss": { "defaultMessage": "CSS" },
+  "library.boostFocus": { "defaultMessage": "focus" },
+  "library.boostZaps": { "defaultMessage": "{count, plural, one {# zap} other {# zaps}}" },
+  "site.boostTurnOnNamed": { "defaultMessage": "Turn {name} on" },
+  "site.boostTurnOffNamed": { "defaultMessage": "Turn {name} off" },
   "library.routes": { "defaultMessage": "Routes" },
   "library.searchRoutes": { "defaultMessage": "Search routes" },
   "library.newRoute": { "defaultMessage": "New route" },
@@ -384,6 +398,9 @@
   },
   "sidebar.spaces": {
     "defaultMessage": "Spaces"
+  },
+  "sidebar.create": {
+    "defaultMessage": "New…"
   },
   "sidebar.space.new": {
     "defaultMessage": "New space"
@@ -1909,8 +1926,32 @@
   "sidebar.live.updated": {
     "defaultMessage": "Updated {time}"
   },
+  "sidebar.live.open": {
+    "defaultMessage": "Open"
+  },
+  "sidebar.live.success": {
+    "defaultMessage": "Checks passed"
+  },
+  "sidebar.live.pending": {
+    "defaultMessage": "Checks pending"
+  },
+  "sidebar.live.failure": {
+    "defaultMessage": "Checks failed"
+  },
   "sidebar.live.draft": {
     "defaultMessage": "Draft"
+  },
+  "sidebar.live.statusApproved": {
+    "defaultMessage": "Approved"
+  },
+  "sidebar.live.statusChangesRequested": {
+    "defaultMessage": "Changes requested"
+  },
+  "sidebar.live.statusReviewRequired": {
+    "defaultMessage": "Review required"
+  },
+  "sidebar.live.statusInReview": {
+    "defaultMessage": "In review"
   },
   "native.sidebar.ResetAddress": {
     "defaultMessage": "Reset to saved address"
@@ -2573,7 +2614,7 @@
     "defaultMessage": "Edit Boost"
   },
   "site.boostCreate": {
-    "defaultMessage": "Boost this site"
+    "defaultMessage": "New Boost"
   },
   "site.on": {
     "defaultMessage": "On"
@@ -2920,6 +2961,18 @@
     "defaultMessage": "No",
     "description": "Bold first word of a Yes/No setup choice; the rest follows it."
   },
+  "welcome.favorites.title": {
+    "defaultMessage": "Pick your Favorites"
+  },
+  "welcome.favorites.detail": {
+    "defaultMessage": "Choose sites to keep at the top of the sidebar across all Spaces in this profile."
+  },
+  "welcome.favorites.skip": {
+    "defaultMessage": "Skip"
+  },
+  "welcome.favorites.full": {
+    "defaultMessage": "Your Favorites are full. You can edit them in the sidebar."
+  },
   "welcome.theme.title": {
     "defaultMessage": "Pick a color",
     "description": "First-run setup (Welcome.tsx)."
@@ -3139,6 +3192,51 @@
   },
   "theme.brightness": {
     "defaultMessage": "Brightness"
+  },
+  "theme.cosmos": {
+    "defaultMessage": "Cosmos"
+  },
+  "theme.texture": {
+    "defaultMessage": "Texture"
+  },
+  "theme.material": {
+    "defaultMessage": "Material"
+  },
+  "theme.scene": {
+    "defaultMessage": "Picture"
+  },
+  "theme.strength": {
+    "defaultMessage": "Strength"
+  },
+  "theme.sand": {
+    "defaultMessage": "Sand"
+  },
+  "theme.linen": {
+    "defaultMessage": "Linen"
+  },
+  "theme.denim": {
+    "defaultMessage": "Denim"
+  },
+  "theme.tweed": {
+    "defaultMessage": "Tweed"
+  },
+  "theme.paper": {
+    "defaultMessage": "Paper"
+  },
+  "theme.aurora": {
+    "defaultMessage": "Aurora"
+  },
+  "theme.dunes": {
+    "defaultMessage": "Dunes"
+  },
+  "theme.silk": {
+    "defaultMessage": "Silk"
+  },
+  "theme.peaks": {
+    "defaultMessage": "Peaks"
+  },
+  "theme.storageError": {
+    "defaultMessage": "Could not save the texture on this device."
   },
   "theme.grain": {
     "defaultMessage": "Grain"
@@ -3377,6 +3475,21 @@
   "capture.download": {
     "defaultMessage": "Download"
   },
+  "integrations.startsIn": {
+    "defaultMessage": "In {minutes} min"
+  },
+  "integrations.inProgress": {
+    "defaultMessage": "In progress"
+  },
+  "integrations.joinShort": {
+    "defaultMessage": "Join"
+  },
+  "integrations.dismiss": {
+    "defaultMessage": "Dismiss meeting reminder"
+  },
+  "integrations.newEvent": {
+    "defaultMessage": "New event"
+  },
   "integrations.now": {
     "defaultMessage": "Current local time {time}"
   },
@@ -3404,12 +3517,6 @@
   "integrations.loading": {
     "defaultMessage": "Loading preview…"
   },
-  "integrations.outlook": {
-    "defaultMessage": "Outlook needs you to sign in."
-  },
-  "integrations.outlookSignIn": {
-    "defaultMessage": "Sign in to Outlook"
-  },
   "integrations.openPinned": {
     "defaultMessage": "Open this pinned tab to load its preview."
   },
@@ -3421,6 +3528,15 @@
   },
   "integrations.noMail": {
     "defaultMessage": "No unread mail from the last week."
+  },
+  "integrations.tileMinutes": {
+    "defaultMessage": "{minutes}m"
+  },
+  "integrations.tileNow": {
+    "defaultMessage": "Now"
+  },
+  "integrations.noAccountItems": {
+    "defaultMessage": "No recent files in this account."
   },
   "integrations.noPages": {
     "defaultMessage": "Pages you visit in this profile will appear here."
@@ -3434,14 +3550,29 @@
   "settings.integration.gmail": {
     "defaultMessage": "Inbox preview and compose"
   },
-  "settings.integration.outlookMail": {
-    "defaultMessage": "Inbox preview and compose"
-  },
   "settings.integration.googleCalendar": {
     "defaultMessage": "Agenda and meeting links"
   },
+  "settings.integration.notion": {
+    "defaultMessage": "Recent pages and new pages"
+  },
+  "integrations.newPage": {
+    "defaultMessage": "New Notion page"
+  },
+  "integrations.signIn": {
+    "defaultMessage": "Sign in to {name} to see recent documents."
+  },
+  "integrations.accountUnavailable": {
+    "defaultMessage": "Couldn’t load recent documents."
+  },
+  "integrations.accountRecents": {
+    "defaultMessage": "Show recents from my {name} account"
+  },
+  "integrations.useHistory": {
+    "defaultMessage": "Use local history"
+  },
   "settings.integration.figma": {
-    "defaultMessage": "Recent pages and new designs"
+    "defaultMessage": "Recent account files and new designs"
   },
   "settings.integration.whatsapp": {
     "defaultMessage": "Unread badge and startup loading"
@@ -3633,7 +3764,7 @@
     "defaultMessage": "Zap"
   },
   "boost.zapHint": {
-    "defaultMessage": "Click elements on the page to hide them. Esc finishes."
+    "defaultMessage": "Click elements on the page to zap them. The bar at the bottom of the page brings them back."
   },
   "boost.hidden": {
     "defaultMessage": "Zapped elements"
@@ -3654,7 +3785,7 @@
     "defaultMessage": "Focus"
   },
   "boost.focusHint": {
-    "defaultMessage": "Click the part of the page to keep. Everything else is hidden."
+    "defaultMessage": "Click the parts of the page to keep; everything else is hidden. The bar at the bottom lets them go."
   },
   "boost.code": {
     "defaultMessage": "Code"
@@ -3665,8 +3796,101 @@
   "boost.closed": {
     "defaultMessage": "The page this editor was opened from is closed: Zap and Focus need it open."
   },
+  "boost.barZap": {
+    "defaultMessage": "Click elements on the page to zap them"
+  },
+  "boost.barUnzap": {
+    "defaultMessage": "Click a number to bring an element back"
+  },
+  "boost.barFocus": {
+    "defaultMessage": "Click the parts of the page to keep"
+  },
+  "boost.barUnfocus": {
+    "defaultMessage": "Click a number to stop keeping a part"
+  },
+  "boost.barCss": {
+    "defaultMessage": "Click an element to add its selector to the CSS"
+  },
+  "boost.barDone": {
+    "defaultMessage": "Done"
+  },
+  "boost.barCancel": {
+    "defaultMessage": "Cancel"
+  },
+  "boost.unfocusPart": {
+    "defaultMessage": "Stop keeping this part"
+  },
+  "boost.stopFocus": {
+    "defaultMessage": "Done focusing"
+  },
+  "boost.back": {
+    "defaultMessage": "Back"
+  },
+  "boost.cssPlaceholder": {
+    "defaultMessage": "CSS for {host} and its subdomains"
+  },
+  "boost.pickSelector": {
+    "defaultMessage": "Pick an element"
+  },
+  "boost.inspect": {
+    "defaultMessage": "Inspect page"
+  },
+  "boost.close": {
+    "defaultMessage": "Close"
+  },
+  "boost.rename": {
+    "defaultMessage": "Rename"
+  },
+  "boost.shuffle": {
+    "defaultMessage": "Shuffle"
+  },
+  "boost.load": {
+    "defaultMessage": "Load from file…"
+  },
+  "boost.save": {
+    "defaultMessage": "Save to file…"
+  },
+  "boost.delete": {
+    "defaultMessage": "Delete Boost"
+  },
+  "boost.colorOff": {
+    "defaultMessage": "Turn colour changes off"
+  },
+  "boost.colorOn": {
+    "defaultMessage": "Turn colour changes back on"
+  },
+  "boost.sizeHint": {
+    "defaultMessage": "Page size: 110%, 125%, 150%, 90%, as is"
+  },
+  "boost.share": {
+    "defaultMessage": "Share"
+  },
+  "boost.shareHint": {
+    "defaultMessage": "Save this Boost as a file to share; Load from file adds it, in Sol or as a Zen Boost"
+  },
+  "site.boosts": {
+    "defaultMessage": "Boosts"
+  },
+  "site.boostOn": {
+    "defaultMessage": "On"
+  },
+  "site.boostOff": {
+    "defaultMessage": "Off"
+  },
+  "site.boostTurnOn": {
+    "defaultMessage": "Turn this Boost on"
+  },
+  "site.boostTurnOff": {
+    "defaultMessage": "Turn this Boost off"
+  },
+  "site.boostEditNamed": {
+    "defaultMessage": "Edit {name}"
+  },
   "boost.reset": {
     "defaultMessage": "Reset Boost"
+  },
+  "boost.zapCount": {
+    "defaultMessage": "{count, plural, one {# zapped element} other {# zapped elements}}"
   },
   "native.window.ProtectedMediaOffer": {
     "defaultMessage": "{name} plays only with Streaming DRM. Turn it on in Settings.",
@@ -3710,6 +3934,12 @@
   },
   "native.window.CaptureCopied": {
     "defaultMessage": "Screenshot copied"
+  },
+  "native.window.BoostSaved": {
+    "defaultMessage": "Boost saved to a file"
+  },
+  "native.window.BoostLoaded": {
+    "defaultMessage": "Boost loaded"
   },
   "native.window.CaptureSaved": {
     "defaultMessage": "Screenshot saved"
@@ -4209,5 +4439,302 @@
   },
   "settings.appearance.layoutSidebarDetail": {
     "defaultMessage": "Address at the top of the sidebar, no top bar. Window buttons appear when you touch the top edge."
+  },
+  "native.menu.NewEasel": {
+    "defaultMessage": "New Easel"
+  },
+  "native.menu.Easels": {
+    "defaultMessage": "Easels"
+  },
+  "easel.title": {
+    "defaultMessage": "Easel"
+  },
+  "easel.list.title": {
+    "defaultMessage": "Easels"
+  },
+  "easel.list.subtitle": {
+    "defaultMessage": "Boards for sketches, notes, pictures and links"
+  },
+  "easel.list.empty": {
+    "defaultMessage": "No Easels yet"
+  },
+  "easel.list.emptyDetail": {
+    "defaultMessage": "Create one to sketch, write and collect pictures and links."
+  },
+  "easel.list.search": {
+    "defaultMessage": "Search Easels"
+  },
+  "easel.list.noMatch": {
+    "defaultMessage": "No Easels match the search"
+  },
+  "easel.list.edited": {
+    "defaultMessage": "Edited {when}"
+  },
+  "easel.list.deleted": {
+    "defaultMessage": "Deleted “{name}”. It is kept for 30 days."
+  },
+  "easel.list.delete": {
+    "defaultMessage": "Delete {name}"
+  },
+  "easel.new": {
+    "defaultMessage": "New Easel"
+  },
+  "easel.untitled": {
+    "defaultMessage": "Untitled Easel"
+  },
+  "easel.name": {
+    "defaultMessage": "Easel name"
+  },
+  "easel.undo": {
+    "defaultMessage": "Undo"
+  },
+  "easel.redo": {
+    "defaultMessage": "Redo"
+  },
+  "easel.saving": {
+    "defaultMessage": "Saving…"
+  },
+  "easel.added": {
+    "defaultMessage": "Added to Easel"
+  },
+  "easel.addFailed": {
+    "defaultMessage": "Could not add this to an Easel."
+  },
+  "capture.easel": {
+    "defaultMessage": "Add to Easel"
+  },
+  "capture.easelNew": {
+    "defaultMessage": "New Easel"
+  },
+  "capture.easelChoose": {
+    "defaultMessage": "Choose an Easel"
+  },
+  "easel.card": {
+    "defaultMessage": "Page card: {title}"
+  },
+  "easel.card.updated": {
+    "defaultMessage": "Updated {when}"
+  },
+  "easel.card.now": {
+    "defaultMessage": "just now"
+  },
+  "easel.card.updating": {
+    "defaultMessage": "Updating…"
+  },
+  "easel.card.failed": {
+    "defaultMessage": "Could not update. Picture from {when}"
+  },
+  "easel.card.moved": {
+    "defaultMessage": "Sign-in or another page opened. Picture from {when}"
+  },
+  "easel.card.refresh": {
+    "defaultMessage": "Update now"
+  },
+  "easel.card.auto": {
+    "defaultMessage": "Update automatically"
+  },
+  "easel.card.every5": {
+    "defaultMessage": "Every 5 min"
+  },
+  "easel.card.every15": {
+    "defaultMessage": "Every 15 min"
+  },
+  "easel.card.every60": {
+    "defaultMessage": "Every hour"
+  },
+  "easel.card.every0": {
+    "defaultMessage": "Never"
+  },
+  "easel.card.open": {
+    "defaultMessage": "Open as a tab"
+  },
+  "easel.card.live": {
+    "defaultMessage": "Live"
+  },
+  "easel.card.wake": {
+    "defaultMessage": "Use the page here"
+  },
+  "easel.card.sleep": {
+    "defaultMessage": "Back to a picture"
+  },
+  "easel.card.play": {
+    "defaultMessage": "Play"
+  },
+  "easel.card.pause": {
+    "defaultMessage": "Pause"
+  },
+  "easel.card.previous": {
+    "defaultMessage": "Previous track"
+  },
+  "easel.card.next": {
+    "defaultMessage": "Next track"
+  },
+  "easel.card.tooMany": {
+    "defaultMessage": "Three cards are already playing. Turn one of them back into a picture first."
+  },
+  "easel.saved": {
+    "defaultMessage": "Saved"
+  },
+  "easel.saveFailed": {
+    "defaultMessage": "Not saved. Sol will try again."
+  },
+  "easel.conflict": {
+    "defaultMessage": "This Easel was changed in another tab."
+  },
+  "easel.reload": {
+    "defaultMessage": "Load the saved version"
+  },
+  "easel.missing": {
+    "defaultMessage": "This Easel is not on this computer."
+  },
+  "easel.showAll": {
+    "defaultMessage": "All Easels"
+  },
+  "easel.unavailable": {
+    "defaultMessage": "Easels are not available in private windows."
+  },
+  "easel.tools": {
+    "defaultMessage": "Tools"
+  },
+  "easel.tool.select": {
+    "defaultMessage": "Select"
+  },
+  "easel.tool.hand": {
+    "defaultMessage": "Move the board"
+  },
+  "easel.tool.pen": {
+    "defaultMessage": "Draw"
+  },
+  "easel.tool.text": {
+    "defaultMessage": "Text"
+  },
+  "easel.tool.rect": {
+    "defaultMessage": "Rectangle"
+  },
+  "easel.tool.ellipse": {
+    "defaultMessage": "Ellipse"
+  },
+  "easel.tool.arrow": {
+    "defaultMessage": "Arrow"
+  },
+  "easel.tool.picture": {
+    "defaultMessage": "Add a picture"
+  },
+  "easel.color": {
+    "defaultMessage": "Color"
+  },
+  "easel.color.auto": {
+    "defaultMessage": "Default color"
+  },
+  "easel.color.red": {
+    "defaultMessage": "Red"
+  },
+  "easel.color.orange": {
+    "defaultMessage": "Orange"
+  },
+  "easel.color.yellow": {
+    "defaultMessage": "Yellow"
+  },
+  "easel.color.green": {
+    "defaultMessage": "Green"
+  },
+  "easel.color.blue": {
+    "defaultMessage": "Blue"
+  },
+  "easel.color.violet": {
+    "defaultMessage": "Violet"
+  },
+  "easel.width": {
+    "defaultMessage": "Line width"
+  },
+  "easel.width.thin": {
+    "defaultMessage": "Thin"
+  },
+  "easel.width.medium": {
+    "defaultMessage": "Medium"
+  },
+  "easel.width.thick": {
+    "defaultMessage": "Thick"
+  },
+  "easel.textSize": {
+    "defaultMessage": "Text size"
+  },
+  "easel.textSize.small": {
+    "defaultMessage": "Small"
+  },
+  "easel.textSize.medium": {
+    "defaultMessage": "Medium"
+  },
+  "easel.textSize.large": {
+    "defaultMessage": "Large"
+  },
+  "easel.paper": {
+    "defaultMessage": "Board color"
+  },
+  "easel.paper.graphite": {
+    "defaultMessage": "Graphite"
+  },
+  "easel.paper.paper": {
+    "defaultMessage": "Paper"
+  },
+  "easel.paper.sand": {
+    "defaultMessage": "Sand"
+  },
+  "easel.paper.night": {
+    "defaultMessage": "Night"
+  },
+  "easel.paper.moss": {
+    "defaultMessage": "Moss"
+  },
+  "easel.zoomIn": {
+    "defaultMessage": "Zoom in"
+  },
+  "easel.zoomOut": {
+    "defaultMessage": "Zoom out"
+  },
+  "easel.zoomFit": {
+    "defaultMessage": "Show everything"
+  },
+  "easel.export": {
+    "defaultMessage": "Save the board"
+  },
+  "easel.export.pdf": {
+    "defaultMessage": "PDF with links"
+  },
+  "easel.export.png": {
+    "defaultMessage": "PNG picture"
+  },
+  "easel.exportEmpty": {
+    "defaultMessage": "Nothing to save yet"
+  },
+  "easel.front": {
+    "defaultMessage": "Bring to front"
+  },
+  "easel.back": {
+    "defaultMessage": "Send to back"
+  },
+  "easel.duplicate": {
+    "defaultMessage": "Duplicate"
+  },
+  "easel.deleteItems": {
+    "defaultMessage": "Delete"
+  },
+  "easel.openLink": {
+    "defaultMessage": "Open link"
+  },
+  "easel.board": {
+    "defaultMessage": "Board"
+  },
+  "easel.textItem": {
+    "defaultMessage": "Text"
+  },
+  "easel.pictureItem": {
+    "defaultMessage": "Picture"
+  },
+  "easel.pictureFailed": {
+    "defaultMessage": "Could not add this picture. PNG, JPEG, WebP and GIF up to 24 MB are supported."
+  },
+  "easel.hint": {
+    "defaultMessage": "Pick a tool, or paste text, a link or a picture"
   }
 }

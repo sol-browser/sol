@@ -17,10 +17,13 @@
 #include "app/theme.h"
 #include "app/windows_locale.h"
 #include "downloads/download_icons.h"
+#include "easels/easel_commands.h"
+#include "easels/easel_live.h"
 #include "history/favicon_cache.h"
 #include "include/cef_command_line.h"
 #include "include/cef_parser.h"
 #include "include/wrapper/cef_stream_resource_handler.h"
+#include "trust_policy.h"
 #include "windows/capture_window.h"
 #include "windows/welcome_music.h"
 
@@ -46,6 +49,11 @@ class ThemeResource final : public CefStreamResourceHandler {
  private:
   std::shared_ptr<const std::string> body_;  // Owns the bytes the stream reads.
 };
+// The Easel list and one document per board (trust_policy.h has the exact addresses).
+bool IsEaselPath(const std::string& path) {
+  const auto url = "sol://ui" + path;
+  return url == kEaselsUrl || !EaselIdFromUrl(url).empty();
+}
 class UiResources final : public CefSchemeHandlerFactory {
  public:
   UiResources(std::shared_ptr<State> state, const fs::path& directory)
@@ -137,6 +145,26 @@ class UiResources final : public CefSchemeHandlerFactory {
       headers.emplace("Cache-Control", "no-store");
       return new ThemeResource(body, CefStreamReader::CreateForData(body->data(), body->size()), headers, "image/png");
     }
+    if (path.starts_with("/easel-picture/")) {
+      // A board's own pictures, for the Easel pages only (all are internal tabs).
+      if (!state->internal_pages.contains(browser->GetIdentifier())) return nullptr;
+      auto picture = red::EaselPictureForPath(*state, path);
+      if (!picture) return nullptr;
+      auto body = std::make_shared<std::string>(std::move(picture->bytes));
+      CefResponse::HeaderMap headers;
+      headers.emplace("X-Content-Type-Options", "nosniff");
+      headers.emplace("Cache-Control", "no-store");
+      return new ThemeResource(body, CefStreamReader::CreateForData(body->data(), body->size()), headers, picture->mime);
+    }
+    if (path.starts_with("/easel-frame/")) {
+      // Frames of a board's own live cards.
+      const auto body = state->internal_pages.contains(browser->GetIdentifier()) ? red::EaselLiveFrame(browser->GetIdentifier(), path) : nullptr;
+      if (!body) return nullptr;
+      CefResponse::HeaderMap headers;
+      headers.emplace("X-Content-Type-Options", "nosniff");
+      headers.emplace("Cache-Control", "no-store");
+      return new ThemeResource(body, CefStreamReader::CreateForData(const_cast<char*>(body->data()), body->size()), headers, "application/octet-stream");
+    }
     if (path == "/welcome-music.mp3") {
       // The welcome's track, for the welcome to read its rhythm (Windows plays it).
       const auto track = red::WelcomeMusic::Track();
@@ -147,13 +175,15 @@ class UiResources final : public CefSchemeHandlerFactory {
       headers.emplace("Cache-Control", "no-store");
       return new CefStreamResourceHandler(200, "OK", "audio/mpeg", headers, stream);
     }
-    auto found = assets_.find(path == "/welcome.html" || path == "/panel.html" || path == "/peek.html" || path == "/settings.html" || path == "/boost.html" || path == "/update.html" || path == "/capture.html" || path == "/history.html" || path == "/downloads.html" || path == "/devtools.html" ? "/index.html" : path);
+    auto found = assets_.find(path == "/welcome.html" || path == "/panel.html" || path == "/peek.html" || path == "/settings.html" || path == "/boost.html" || path == "/update.html" || path == "/capture.html" || path == "/history.html" || path == "/downloads.html" || path == "/devtools.html" || IsEaselPath(path) ? "/index.html" : path);
     if (found == assets_.end()) return nullptr;
     auto& asset = found->second;
     const auto bytes = Body(asset);
     if (!bytes) return nullptr;
     CefResponse::HeaderMap headers;
-    headers.emplace("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    const bool theme_host = path == "/index.html" || path == "/panel.html" || path == "/peek.html" || path == "/welcome.html";
+    headers.emplace("Content-Security-Policy", std::string("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:") +
+        (theme_host ? " blob:" : "") + "; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     headers.emplace("X-Content-Type-Options", "nosniff");
     headers.emplace("Cache-Control", "no-store");
     if (asset.mime == "text/html") {
@@ -164,7 +194,7 @@ class UiResources final : public CefSchemeHandlerFactory {
         const auto surface = path == "/panel.html" ? "panel" : path == "/welcome.html" ? "welcome" :
             path == "/settings.html" ? "settings" : path == "/boost.html" ? "boost" :
             path == "/update.html" ? "update" : path == "/capture.html" ? "capture" :
-path == "/history.html" || path == "/downloads.html" ? "page" : nullptr;
+path == "/history.html" || path == "/downloads.html" || IsEaselPath(path) ? "page" : nullptr;
         if (surface) body->insert(html + 5, std::string(" data-ui=\"") + surface + "\"");
       }
       return new ThemeResource(body, CefStreamReader::CreateForData(body->data(), body->size()), headers, "text/html");

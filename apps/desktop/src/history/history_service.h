@@ -16,6 +16,8 @@ class HistoryService : public std::enable_shared_from_this<HistoryService> {
   // hands the saved downloads to |restored|.
   void Start(const std::filesystem::path& path, std::function<void(std::vector<DownloadRecord>)> restored);
   void Stop();
+  // Serialize profile file IO with startup and shutdown of the profile worker.
+  void ProfileIO(std::function<void()> work);
   // Only http(s) top-level pages are recorded.
   static bool Recordable(const std::string& url);
   void RecordVisit(const std::string& url, const std::string& title);

@@ -10,10 +10,12 @@ namespace red {
 // |listed|: offered as a switch (Settings, pinned-tab menu). Unlisted providers stay readable in saved
 // preferences but cannot be turned on or off: Spotify (its licence server refuses Sol, docs/codecs.md)
 // and YouTube (Picture-in-Picture works the same on every site; no YouTube-specific feature).
+// Outlook Mail was removed on 2026-12-21 (no usable API; the reader scraped the web app). It stays
+// here unavailable only so that saved preferences naming it still load.
 struct IntegrationSetting { std::string_view id, name; bool available = true, listed = true; };
 inline constexpr IntegrationSetting kIntegrationSettings[] = {
-    {"gmail","Gmail"}, {"outlookMail","Outlook Mail"}, {"googleCalendar","Google Calendar"}, {"figma","Figma"},
-    {"notion","Notion",false}, {"linear","Linear",false}, {"confluence","Confluence",false},
+    {"gmail","Gmail"}, {"outlookMail","Outlook Mail",false,false}, {"googleCalendar","Google Calendar"}, {"figma","Figma"},
+    {"notion","Notion"}, {"linear","Linear",false}, {"confluence","Confluence",false},
     {"whatsapp","WhatsApp"}, {"twitter","X"}, {"reddit","Reddit"}, {"spotify","Spotify",true,false}, {"youtube","YouTube",true,false},
     {"googleMeet","Google Meet"}, {"googleDocs","Google Docs"}, {"word","Word"}};
 using IntegrationSettings = std::map<std::string, bool, std::less<>>;
@@ -35,7 +37,7 @@ struct RecentProvider { std::string id, name, host, query; };
 struct IntegrationAddress { std::string host, path; };
 struct LiveProvider {
   std::string id, name, base;
-  bool IsMail() const { return id == "gmail" || id == "outlookMail"; }
+  bool IsMail() const { return id == "gmail"; }
 };
 // Deliberately strict: integrations only read HTTPS sites on their normal port.
 inline std::optional<IntegrationAddress> IntegrationUrl(std::string_view url) {
@@ -55,9 +57,9 @@ inline std::optional<IntegrationAddress> IntegrationUrl(std::string_view url) {
 inline std::optional<RecentProvider> RecentIntegration(std::string_view url) {
   const auto address = IntegrationUrl(url); if (!address) return std::nullopt;
   const auto& host = address->host;
-  if (host == "www.figma.com" || host == "figma.com") return RecentProvider{"figma", "Figma", host, "figma.com/"};
+  if (host == "www.figma.com" || host == "figma.com") return RecentProvider{"figma", "Figma", host, {}};
   if (host == "linear.app" && FindIntegrationSetting("linear")) return RecentProvider{"linear", "Linear", host, "linear.app/"};
-  if ((host == "www.notion.so" || host == "notion.so" || host.ends_with(".notion.site")) && FindIntegrationSetting("notion"))
+  if ((host == "www.notion.so" || host == "notion.so" || host == "app.notion.com") && FindIntegrationSetting("notion"))
     return RecentProvider{"notion", "Notion", host, host + "/"};
   if (host.ends_with(".atlassian.net") && (address->path == "/wiki" || address->path.starts_with("/wiki/")) && FindIntegrationSetting("confluence"))
     return RecentProvider{"confluence", "Confluence", host, host + "/wiki"};
@@ -75,21 +77,15 @@ inline std::optional<LiveProvider> GoogleIntegration(std::string_view url) {
   return LiveProvider{mail ? "gmail" : "googleCalendar", mail ? "Gmail" : "Google Calendar", "https://" + address->host + address->path.substr(0, end + 1)};
 }
 inline std::optional<LiveProvider> LiveIntegration(std::string_view url) {
-  if (auto google=GoogleIntegration(url)) return google;
-  const auto a=IntegrationUrl(url);
-  if (a && a->host=="outlook.live.com" && (a->path=="/mail" || a->path.starts_with("/mail/")))
-    return LiveProvider{"outlookMail","Outlook Mail","https://outlook.live.com/mail/"};
-  return std::nullopt;
+  return GoogleIntegration(url);
 }
 // Canonical mailbox identity comes from the saved pin, never the current tab.
 // The selected account slot is preserved; an unscoped URL uses the site's
 // default slot. Queries, folders, searches, messages and hashes are dropped.
 inline std::optional<std::string> MailboxTarget(std::string_view url) {
   const auto a = IntegrationUrl(url);
-  if (!a) return std::nullopt;
-  const bool gmail = a->host == "mail.google.com";
-  if (!gmail && a->host != "outlook.live.com") return std::nullopt;
-  const std::string_view account = gmail ? "/mail/u/" : "/mail/";
+  if (!a || a->host != "mail.google.com") return std::nullopt;
+  const std::string_view account = "/mail/u/";
   std::string slot = "0";
   if (a->path.starts_with(account)) {
     const auto start = account.size();
@@ -102,27 +98,14 @@ inline std::optional<std::string> MailboxTarget(std::string_view url) {
       slot = part;
     }
   } else if (a->path != "/" && a->path != "/mail" && a->path != "/mail/") return std::nullopt;
-  return gmail ? "https://mail.google.com/mail/u/" + slot + "/#inbox" :
-      slot == "0" ? "https://outlook.live.com/mail/" : "https://outlook.live.com/mail/" + slot + "/inbox";
+  return "https://mail.google.com/mail/u/" + slot + "/#inbox";
 }
 inline bool IsMailboxInbox(std::string_view target, std::string_view source) {
   if (MailboxTarget(source) != target) return false;
   const auto a = IntegrationUrl(source), expected = IntegrationUrl(target);
   if (!a || !expected) return false;
   const auto hash = source.find('#');
-  if (expected->host == "mail.google.com")
-    return a->path == expected->path && hash != source.npos && source.substr(hash) == "#inbox";
-  if (hash != source.npos) return false;
-  if (expected->path == "/mail/") return a->path == "/mail" || a->path == "/mail/" ||
-      a->path == "/mail/0" || a->path == "/mail/0/" || a->path == "/mail/0/inbox" || a->path == "/mail/0/inbox/";
-  const auto account = expected->path.substr(0, expected->path.size() - std::string_view("/inbox").size());
-  return a->path == account || a->path == account + "/" || a->path == expected->path || a->path == expected->path + "/";
-}
-inline bool IsOutlookSignIn(std::string_view target, std::string_view destination) {
-  const auto provider = LiveIntegration(target);
-  const auto address = IntegrationUrl(destination);
-  return provider && provider->id == "outlookMail" && address &&
-      (address->host == "login.live.com" || address->host == "login.microsoftonline.com");
+  return a->path == expected->path && hash != source.npos && source.substr(hash) == "#inbox";
 }
 // The Gmail card lists unread inbox mail from the last week only: years-old unread mail that was
 // never cleared out would otherwise fill the card (user request, 2026-11-09). Gmail search
@@ -198,16 +181,9 @@ inline bool CalendarEventId(std::string_view value) {
         c == '_' || c == '-' || c == '=' || c == ':' || c == '@' || c == '.' || c == '+';
   });
 }
-inline bool OutlookConversationId(std::string_view value) {
-  return !value.empty() && value.size() <= 1024 && std::all_of(value.begin(), value.end(), [](unsigned char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-        c == '_' || c == '-' || c == '=' || c == ':' || c == '.' || c == '+' || c == '/';
-  });
-}
 inline bool IntegrationRowToken(const LiveProvider& provider,std::string_view value) {
   if(provider.id=="gmail")return GoogleMessageId(value);
-  if(provider.id=="googleCalendar")return CalendarEventId(value);
-  return provider.id=="outlookMail"&&OutlookConversationId(value);
+  return provider.id=="googleCalendar"&&CalendarEventId(value);
 }
 inline bool IntegrationJoinUrl(std::string_view url) {
   const auto address = IntegrationUrl(url); if (!address) return false;
@@ -241,47 +217,6 @@ inline bool RecentIntegrationPage(const RecentProvider& provider, std::string_vi
     });
   }
   return false;
-}
-// The file a Figma page belongs to ("/design/<key>/...", also /file/, /board/, /proto/), so the
-// recent list shows each file once whatever node or query its visits had. Empty for other pages.
-inline std::string FigmaFileKey(std::string_view url) {
-  const auto address = IntegrationUrl(url);
-  if (!address || (address->host != "www.figma.com" && address->host != "figma.com")) return {};
-  for (const std::string_view prefix : {"/design/", "/file/", "/board/", "/proto/"}) {
-    if (!address->path.starts_with(prefix)) continue;
-    const auto key = std::string_view(address->path).substr(prefix.size());
-    const auto file = key.substr(0, key.find('/'));
-    return file.empty() || file == "new" ? std::string() : std::string(file);
-  }
-  return {};
-}
-// The file name in a Figma page title: "Abyss Cup – Figma" gives "Abyss Cup". Empty when the title is
-// only Figma's own name, which Figma shows while a file is still loading.
-inline std::string FigmaTitleName(std::string_view title) {
-  for (const std::string_view suffix : {" \xE2\x80\x93 Figma", " \xE2\x80\x94 Figma", " - Figma"})
-    if (title.ends_with(suffix)) { title.remove_suffix(suffix.size()); break; }
-  while (!title.empty() && title.front() == ' ') title.remove_prefix(1);
-  while (!title.empty() && title.back() == ' ') title.remove_suffix(1);
-  return title == "Figma" ? std::string() : std::string(title);
-}
-// The file name Figma puts in the address after the key: "/design/<key>/Abyss-Cup" gives "Abyss Cup".
-inline std::string FigmaUrlName(std::string_view url) {
-  const auto address = IntegrationUrl(url);
-  const auto key = FigmaFileKey(url);
-  if (!address || key.empty()) return {};
-  const auto at = address->path.find(key);
-  std::string_view rest = std::string_view(address->path).substr(at + key.size());
-  if (!rest.starts_with('/')) return {};
-  rest.remove_prefix(1);
-  rest = rest.substr(0, rest.find('/'));
-  std::string name;
-  for (size_t i = 0; i < rest.size(); ++i) {
-    const auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
-    if (rest[i] == '%' && i + 2 < rest.size() && hex(rest[i + 1]) >= 0 && hex(rest[i + 2]) >= 0) {
-      name += static_cast<char>(hex(rest[i + 1]) * 16 + hex(rest[i + 2])); i += 2;
-    } else name += rest[i] == '-' ? ' ' : rest[i];
-  }
-  return name;
 }
 inline bool XNotificationHost(std::string_view host) {
   return host == "x.com" || host == "www.x.com" || host == "twitter.com" || host == "www.twitter.com";

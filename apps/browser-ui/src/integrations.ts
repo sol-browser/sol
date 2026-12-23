@@ -1,12 +1,12 @@
 import { integrationEnabled, isIntegrationId, type IntegrationSettings } from '../../../packages/browser-contracts/src/integration-settings.ts';
 
+import type { LiveFolderRow, Snapshot } from '../../../packages/browser-contracts/src/index.ts';
+
 // Product catalog, not a claim that every provider has shipped.
 export const integrationCatalog = [
   { id: 'googleCalendar', name: 'Google Calendar', kind: 'calendar' },
   { id: 'notionCalendar', name: 'Notion Calendar', kind: 'calendar' },
-  { id: 'outlookCalendar', name: 'Outlook Calendar', kind: 'calendar' },
   { id: 'gmail', name: 'Gmail', kind: 'mail' },
-  { id: 'outlookMail', name: 'Outlook Mail', kind: 'mail' },
   { id: 'notion', name: 'Notion', kind: 'recent' },
   { id: 'googleDocs', name: 'Google Docs', kind: 'document' },
   { id: 'word', name: 'Word Docs', kind: 'document' },
@@ -29,7 +29,7 @@ export function recentIntegration(url: string): string | undefined {
     const h = u.hostname;
     if (h === 'figma.com' || h === 'www.figma.com') return 'figma';
     if (h === 'linear.app' && isIntegrationId('linear')) return 'linear';
-    if ((h === 'notion.so' || h === 'www.notion.so' || h.endsWith('.notion.site')) && isIntegrationId('notion')) return 'notion';
+    if ((h === 'notion.so' || h === 'www.notion.so' || h === 'app.notion.com') && isIntegrationId('notion')) return 'notion';
     if (h.endsWith('.atlassian.net') && (u.pathname === '/wiki' || u.pathname.startsWith('/wiki/')) && isIntegrationId('confluence')) return 'confluence';
   } catch { /* Native independently checks the URL. */ }
 }
@@ -46,14 +46,19 @@ export function googleIntegration(url: string): { id: 'gmail' | 'googleCalendar'
   } catch { /* Unrecognized account route. */ }
 }
 export function hoverIntegration(url: string): string | undefined {
-  const known = recentIntegration(url) ?? googleIntegration(url)?.id;
-  if (known) return known;
-  try {
-    if (/[\\\u0000-\u0020\u007f]/u.test(url)) return;
-    const u = new URL(url);
-    if (u.origin === 'https://outlook.live.com' && !u.username && !u.password &&
-        /^\/mail(?:\/|$)/u.test(u.pathname)) return 'outlookMail';
-  } catch { /* Native independently checks the URL. */ }
+  return recentIntegration(url) ?? googleIntegration(url)?.id;
+}
+// GitHub sends a pull request's review status as English text. The known ones are shown in the
+// interface language; anything else (a status GitHub adds later) is shown as GitHub wrote it.
+const pullStatuses = {
+  'approved': 'sidebar.live.statusApproved',
+  'changes requested': 'sidebar.live.statusChangesRequested',
+  'review required': 'sidebar.live.statusReviewRequired',
+  'in review': 'sidebar.live.statusInReview',
+} as const;
+export function pullStatusKey(status: string) {
+  const known = status.trim().toLowerCase();
+  return Object.hasOwn(pullStatuses, known) ? pullStatuses[known as keyof typeof pullStatuses] : undefined;
 }
 /** Account preview identity belongs to the pin, even while its browser is elsewhere. */
 export function pinnedIntegration(saved: string, current?: string, settings?: IntegrationSettings): string | undefined {
@@ -63,7 +68,6 @@ export function pinnedIntegration(saved: string, current?: string, settings?: In
       if (u.protocol === 'https:' && !u.username && !u.password && !u.port) {
         const root = /^\/(?:mail\/?)?$/u.test(u.pathname);
         if (u.hostname === 'mail.google.com' && (root || /^\/mail\/u\/(?:[0-9]{1,3}(?:\/|$)|$)/u.test(u.pathname))) return integrationEnabled(settings,'gmail') ? 'gmail' : undefined;
-        if (u.hostname === 'outlook.live.com' && (root || /^\/mail\/[0-9]{1,3}(?:\/|$)/u.test(u.pathname))) return integrationEnabled(settings,'outlookMail') ? 'outlookMail' : undefined;
         if (u.hostname === 'calendar.google.com' && /^\/(?:calendar\/?|calendar\/u\/[0-9]{1,3}\/.*)?$/u.test(u.pathname)) return integrationEnabled(settings,'googleCalendar') ? 'googleCalendar' : undefined;
       }
     }
@@ -81,7 +85,8 @@ export function integrationJoinUrl(value: string): boolean {
   } catch { return false; }
 }
 export type IntegrationCard = { node: string; service: string; name: string; loading: boolean; revision?: number;
-  kind?: 'recent' | 'mail' | 'calendar'; status?: 'loading' | 'ready' | 'unsupported' | 'openTab' | 'signInRequired'; composeAvailable?: boolean;
+  pull?: LiveFolderRow; avatar?: string; source?: 'account' | 'history' | 'signedOut' | 'unavailable';
+  kind?: 'recent' | 'mail' | 'calendar'; status?: 'loading' | 'ready' | 'unsupported' | 'openTab'; composeAvailable?: boolean;
   mailView?: 'unread' | 'recent' | 'unreadAll' | 'recentAll';
   items: { title: string; url?: string; detail?: string; token?: string; join?: string;
     displayTime?: string; startMinute?: number; endMinute?: number; visitedAt?: number }[] };
@@ -149,19 +154,31 @@ export function integrationUnread(url: string, title: string, saved: string, xBa
     if (match && Number(match[1]) > 0) return 'x';
   }
 }
+// Resolve the native folder/key pair against the validated workspace snapshot.
+export function panelIntegration(raw: unknown, snapshot: Snapshot): IntegrationCard {
+  const ref = raw as {service?: unknown; node?: unknown; pull?: unknown; avatar?: unknown};
+  if (ref?.service !== 'github') return parseIntegrationCard(raw, snapshot.integrations);
+  const folder = snapshot.nodes?.find(n => n.id === ref.node && n.expanded && !n.archived);
+  const pull = folder?.liveFolder?.rows.find(r => r.key === ref.pull);
+  if (snapshot.privateWindow || !folder || !pull) throw Error('Invalid pull request preview');
+  const avatar = typeof ref.avatar === 'string' && ref.avatar.length <= 44000 &&
+    /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/u.test(ref.avatar) ? ref.avatar : undefined;
+  return { avatar, service: 'github', name: 'GitHub', node: folder.id, loading: false, items: [], pull };
+}
 export function parseIntegrationCard(raw: unknown, settings?: IntegrationSettings): IntegrationCard {
   const c = raw as IntegrationCard;
-  const mail = c?.service === 'gmail' || c?.service === 'outlookMail';
+  const mail = c?.service === 'gmail';
   const live = mail || c?.service === 'googleCalendar';
   const mailViews = c?.service === 'gmail' ? ['unread','recent','unreadAll','recentAll'] : ['unread','recent'];
-  const tokenPattern = c?.service === 'gmail' ? /^[a-f0-9]{8,64}$/iu :
-    c?.service === 'outlookMail' ? /^[a-z0-9_=:./+-]{1,1024}$/iu : /^[a-z0-9_=:@.+-]{1,512}$/iu;
+  const tokenPattern = c?.service === 'gmail' ? /^[a-f0-9]{8,64}$/iu : /^[a-z0-9_=:@.+-]{1,512}$/iu;
   if (!c || typeof c !== 'object' || typeof c.node !== 'string' || c.node.length !== 36 ||
       !integrationEnabled(settings, c.service) || (!live && !integrationCatalog.some(p => p.id === c.service && p.kind === 'recent')) ||
       typeof c.name !== 'string' || c.name.length > 80 ||
       (c.revision !== undefined && (!Number.isSafeInteger(c.revision) || c.revision < 0)) ||
-      (live && (c.kind !== (mail ? 'mail' : 'calendar') || !['loading','ready','unsupported','openTab','signInRequired'].includes(c.status ?? ''))) ||
-      (c.status === 'signInRequired' && (c.service !== 'outlookMail' || c.loading || c.composeAvailable || c.items?.length !== 0)) ||
+      (live && (c.kind !== (mail ? 'mail' : 'calendar') || !['loading','ready','unsupported','openTab'].includes(c.status ?? ''))) ||
+      (c.pull !== undefined || (c.service === 'figma' && c.source === 'history')) ||
+      (c.source !== undefined && (live || !['history','account','signedOut','unavailable'].includes(c.source) ||
+        ((c.source === 'signedOut' || c.source === 'unavailable') && c.items?.length !== 0))) ||
       (!live && c.kind !== undefined && c.kind !== 'recent') ||
       (c.composeAvailable !== undefined && (typeof c.composeAvailable !== 'boolean' || (!mail && c.composeAvailable))) ||
       (c.mailView !== undefined && (!mail || !mailViews.includes(c.mailView))) ||
@@ -169,7 +186,7 @@ export function parseIntegrationCard(raw: unknown, settings?: IntegrationSetting
         !item || typeof item.title !== 'string' || item.title.length > 400 ||
         (item.detail !== undefined && (typeof item.detail !== 'string' || item.detail.length > 400)) ||
         (item.displayTime !== undefined && (!mail || typeof item.displayTime !== 'string' || !item.displayTime.length || item.displayTime.length > 24)) ||
-        (item.visitedAt !== undefined && (c.service !== 'figma' || !Number.isSafeInteger(item.visitedAt) || item.visitedAt < 0 || item.visitedAt > 8.64e15)) ||
+        (item.visitedAt !== undefined && ((c.service !== 'figma' && c.service !== 'notion') || !Number.isSafeInteger(item.visitedAt) || item.visitedAt < 0 || item.visitedAt > 8.64e15)) ||
         (item.startMinute !== undefined && (c.service !== 'googleCalendar' || !isMinute(item.startMinute))) ||
         (item.endMinute !== undefined && (!isMinute(item.startMinute) || !isMinute(item.endMinute) || item.endMinute <= item.startMinute)) ||
         (live ? item.url !== undefined || typeof item.token !== 'string' || !tokenPattern.test(item.token) :

@@ -10,6 +10,7 @@
 #include "downloads/download_manager.h"
 #include "downloads/downloads_page.h"
 #include "downloads/screenshots.h"
+#include "easels/easel_commands.h"
 #include "extensions/extension_catalog.h"
 #include "history/history_commands.h"
 #include "include/cef_command_line.h"
@@ -20,6 +21,7 @@
 #include "site/site_settings.h"
 #include "translation/page_translator.h"
 #include "trust_policy.h"
+#include "windows/boost_library.h"
 #include "windows/browser_identity.h"
 #include "windows/clipboard.h"
 #include "windows/command_bar.h"
@@ -46,15 +48,18 @@ bool Client::OnQuery(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
       int64_t query_id, const CefString& request, bool persistent,
       CefRefPtr<CefMessageRouterBrowserSide::Callback> callback) {
     if (internal_page_) {
-      // Only the registered history tab, main frame, exact URL; history methods only.
+      // Only a registered internal tab, main frame, exact URL; each page has its own methods only.
       if (!red::IsInternalPageUi(state_->internal_pages.contains(browser->GetIdentifier()), frame->IsMain(), frame->GetURL().ToString())) {
         callback->Failure(403, "Unauthorized caller"); return true;
       }
-      if (request.length() > 8192 || persistent) { callback->Failure(400, "Invalid history request"); return true; }
+      const auto page_url = frame->GetURL().ToString();
+      const bool easel = page_url == red::kEaselsUrl || !red::EaselIdFromUrl(page_url).empty();
+      if (request.length() > (easel ? red::kMaxEaselRequest : 8192) || persistent) { callback->Failure(400, "Invalid page request"); return true; }
       auto parsed = CefParseJSON(request, JSON_PARSER_RFC);
       auto dict = parsed && parsed->GetType() == VTYPE_DICTIONARY ? parsed->GetDictionary() : nullptr;
       if (!dict || dict->GetType("method") != VTYPE_STRING ||
-          !(frame->GetURL().ToString() == red::kHistoryUrl
+          !(easel ? red::HandleEaselCommand(state_, browser, page_url, dict->GetString("method").ToString(), dict, callback)
+              : page_url == red::kHistoryUrl
               ? red::HandleHistoryCommand(state_, dict->GetString("method").ToString(), dict, callback, {}, red::ProfileForBrowser(state_,browser))
               : red::HandleDownloadsPageCommand(state_, dict->GetString("method").ToString(), dict, callback, red::ProfileForBrowser(state_,browser), browser)))
         callback->Failure(403, "Not a command of this page");
@@ -74,7 +79,7 @@ bool Client::OnQuery(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
     auto method = dict->GetString("method").ToString();
     if (request.length() > 8192 && method != "library.saveRoutes") { callback->Failure(413, "Request too large"); return true; }
     // A passive tooltip check must not raise the native page stack.
-    if (method == "workspace.sidebarHovered")
+    if (method == "workspace.sidebarHovered" || method == "workspace.pointerGuard")
       return red::HandleSidebarAction(state_, browser, method, dict, persistent, callback);
     // Passive as well (sent after layout changes): it must not raise the native page stack.
     if (method == "workspace.addressAnchor") {
@@ -129,15 +134,15 @@ bool Client::OnQuery(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
       }
       callback->Success(hovered ? "true" : "false"); return true;
     }
-    if (method == "workspace.contextMenu" || method == "workspace.spaceMenu") {
+    if (const auto menu = red::SidebarMenuMethod(method)) {
       // A Library column names its Space; the sidebar's menu is for the one on screen.
-      const bool space_menu = method == "workspace.spaceMenu", targeted = space_menu && dict->HasKey("space");
+      const bool targeted = *menu == red::SidebarMenuKind::Space && dict->HasKey("space");
       if (!state_->sidebar_menu || persistent || dict->GetSize() != (targeted ? 5U : 4U) || dict->GetType("id") != VTYPE_STRING ||
           (dict->GetString("id").length() != 36 && !dict->GetString("id").empty()) || dict->GetType("x") != VTYPE_INT || dict->GetType("y") != VTYPE_INT ||
           (targeted && (dict->GetType("space") != VTYPE_STRING || dict->GetString("space").length() != 36))) {
         callback->Failure(400, "Invalid sidebar menu request"); return true;
       }
-      state_->sidebar_menu->Open(dict->GetString("id"), dict->GetInt("x"), dict->GetInt("y"), query_id, callback, nullptr, space_menu,
+      state_->sidebar_menu->Open(dict->GetString("id"), dict->GetInt("x"), dict->GetInt("y"), query_id, callback, nullptr, *menu,
                                  targeted ? dict->GetString("space").ToString() : std::string()); return true;
     }
     if (method == "probe.contextMenuSelect" && state_->probe && state_->sidebar_menu && !persistent && (state_->organization_probe ||
@@ -235,6 +240,8 @@ bool Client::OnQuery(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
       callback->Failure(409, "Window is closing"); return true;
     }
     if (red::HandleSidebarAction(state_,browser,method,dict,persistent,callback)) return true;
+    if (red::HandleEaselLibrary(state_, method, dict, persistent, callback)) return true;
+    if (red::HandleBoostLibrary(state_, method, dict, persistent, callback)) return true;
     if (method == "library.getRoutes" || method == "library.saveRoutes") {
       const bool save = method == "library.saveRoutes";
       const auto preferences = state_->session ? state_->session->preferences : nullptr;
@@ -621,7 +628,7 @@ bool Client::OnQuery(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
       auto url = dict->GetString("url");
       // sol://history or sol://downloads typed on the empty space: their one tab.
       if (const auto page = red::InternalPageForAddress(url.ToString()); !page.empty() && state_->workspace) {
-        if (page == red::kHistoryUrl) state_->workspace->OpenHistoryPage(); else state_->workspace->OpenDownloadsPage();
+        state_->workspace->OpenInternalAddress(page);
         auto value = CefValue::Create(); value->SetDictionary(state_->workspace->Snapshot());
         callback->Success(CefWriteJSON(value, JSON_WRITER_DEFAULT)); return true;
       }

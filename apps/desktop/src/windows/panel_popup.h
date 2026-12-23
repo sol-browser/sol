@@ -43,12 +43,13 @@ class PanelPopup : public std::enable_shared_from_this<PanelPopup> {
   // because Protected content is not installed: the window's modal explains
   // the component, installs it on request and then reopens |url| protected.
   bool OfferProtectedMedia(const std::string& service, const std::string& url);
-  bool PreviewIntegration(const std::string& node, const CefRect& anchor, HWND surface);
+  bool PreviewIntegration(const std::string& node, const CefRect& anchor, HWND surface,
+                          const std::string& pull = {});
   bool DismissIntegration();
   void Hide(bool restore_focus, bool animate = false);
   void Deactivated();
   void Shutdown();
-  void Reposition();
+  void Reposition(bool moving_card = false);
   void Publish(CefRefPtr<CefDictionaryValue> theme = nullptr);
   void Ready();
   void Created(CefRefPtr<CefBrowser> browser);
@@ -132,6 +133,7 @@ class PanelPopup : public std::enable_shared_from_this<PanelPopup> {
   // is dropped when the editor closes without creating the space.
   bool draft_theme_ = false;
   void DropDraftTheme();
+  void ReadRecentDocuments(int opening, bool force);
   void WatchIntegration(int request);
   bool PreviewOpeningValid(const std::shared_ptr<State>& state) const;
   void SyncIntegrationPreview();

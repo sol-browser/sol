@@ -7,7 +7,6 @@
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/cef_parser.h"
-#include <optional>
 namespace red {
 namespace {
 std::string Label(const std::string& raw) {
@@ -25,7 +24,7 @@ std::string Label(const std::string& raw) {
 std::string IconFor(const std::string& action) {
   static const std::map<std::string, std::string> icons = {
     {"activate", "arrowRight"}, {"rename", "pencil"}, {"renamePane", "pencil"}, {"duplicate", "copy"}, {"detach", "window"}, {"mute", "volumeX"},
-    {"unmute", "volume"}, {"close", "close"}, {"newTab", "plus"}, {"newFolder", "folder"}, {"newSpace", "spaces"}, {"showArchive", "archive"},
+    {"unmute", "volume"}, {"close", "close"}, {"newTab", "plus"}, {"newFolder", "folder"}, {"newSpace", "spaces"}, {"newEasel", "easel"}, {"newLiveFolder", "pullRequest"}, {"showArchive", "archive"},
     {"restore", "undo"}, {"pinned", "pin"}, {"today", "pinOff"}, {"favorites", "star"}, {"split", "columns"}, {"swapSplit", "swap"},
     {"unsplit", "columns"}, {"archive", "archive"}, {"archiveOthers", "archive"}, {"archiveBelow", "archive"}, {"copyLink", "link"},
     {"up", "arrowUp"}, {"down", "arrowDown"}, {"expand", "folder"}, {"removeFolder", "trash"}, {"setHome", "home"}, {"reset", "undo"},
@@ -34,6 +33,12 @@ std::string IconFor(const std::string& action) {
   const auto found = icons.find(action);
   return found == icons.end() ? "" : found->second;
 }
+}
+std::optional<SidebarMenuKind> SidebarMenuMethod(std::string_view method) {
+  if (method == "workspace.contextMenu") return SidebarMenuKind::Context;
+  if (method == "workspace.spaceMenu") return SidebarMenuKind::Space;
+  if (method == "workspace.createMenu") return SidebarMenuKind::Create;
+  return std::nullopt;
 }
 void SidebarMenu::Fill(MenuPopup::Builder& menu, const std::vector<SidebarMenuItem>& items) {
   for (const auto& item : items) {
@@ -52,7 +57,8 @@ void SidebarMenu::Fill(MenuPopup::Builder& menu, const std::vector<SidebarMenuIt
   }
 }
 void SidebarMenu::Open(const std::string& id, int x, int y, int64_t query, CefRefPtr<CefMessageRouterBrowserSide::Callback> callback,
-                       CefRefPtr<CefBrowser> source, bool space_menu, const std::string& space) {
+                       CefRefPtr<CefBrowser> source, SidebarMenuKind kind, const std::string& space) {
+  const bool space_menu = kind == SidebarMenuKind::Space, create_menu = kind == SidebarMenuKind::Create;
   auto state = state_.lock();
   // The docked sidebar, or the floating one while the docked one is hidden;
   // a Space's own menu comes from its Library column.
@@ -81,6 +87,10 @@ void SidebarMenu::Open(const std::string& id, int x, int y, int64_t query, CefRe
   }
   const auto label = [locale](InterfaceMessage entry) { return InterfaceText(locale, entry); };
   auto items = SidebarMenuItems(nodes, id, spaces, snapshot->GetString("activeSpace"), state->standalone_window, locale);
+  if (create_menu) {
+    if (state->standalone_window || !id.empty()) { callback->Failure(403, "Nothing can be made here"); return; }
+    items = CreateMenuItems(spaces.size() < 24, !state->private_window, locale);
+  }
   if (space_menu) {
     if (state->standalone_window || !id.empty()) { callback->Failure(403,"Space actions are unavailable"); return; }
     std::vector<MenuProfile> profiles; const auto list=snapshot->GetList("profiles");
@@ -171,7 +181,7 @@ void SidebarMenu::Open(const std::string& id, int x, int y, int64_t query, CefRe
   state->Record("sidebar_menu_open", details);
   if (!state->menu_popup) state->menu_popup = std::make_shared<MenuPopup>(state);
   menu_open_ = true; Shown(generation_);
-  state->menu_popup->Open(menu, CefPoint(bounds.x + x, bounds.y + y), "sidebar:" + std::to_string(generation_),
+  state->menu_popup->Open(menu, CefPoint(bounds.x + x, bounds.y + y), create_menu ? "sidebar:create" : "sidebar:" + std::to_string(generation_),
       [weak = weak_from_this(), generation = generation_] { if (auto self = weak.lock()) self->Closed(generation); });
 }
 void SidebarMenu::Complete(const std::string& action, const std::string& target) {
@@ -222,7 +232,7 @@ void SidebarMenu::Closed(unsigned generation) {
 bool SidebarMenu::ProbeSelect(const std::string& wanted) {
   auto state = state_.lock();
   if (!state || !state->probe || !shown_ ||
-      (!state->organization_probe && !(state->sidebar_peek_probe && wanted == "editPinned") &&
+      (!state->organization_probe && !(state->sidebar_peek_probe && (wanted == "editPinned" || wanted == "newSpace")) &&
        !(state->menu_probe && state->library_open && wanted == "rename"))) return false;
   if (!state->menu_popup) return false;
   if (wanted == "editPinned")

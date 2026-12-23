@@ -61,6 +61,9 @@ int main() {
   Check(red::PlainSearchTitle("\xC3\xA9\xC3\xA9\xC3\xA9", 3) == "\xC3\xA9", "the cut keeps whole code points");
   Check(red::GitHubReviewSearchUrl().starts_with("https://github.com/search?type=pullrequests&q=") &&
         red::GitHubReviewSearchUrl().find("review-requested%3A%40me") != std::string::npos, "review search URL");
+  Check(red::GitHubChecksSearchUrl("failure").ends_with("status%3Afailure") &&
+        red::GitHubChecksSearchUrl("pending").find("involves%3A%40me") != std::string::npos &&
+        red::GitHubChecksSearchUrl("success+repo:other").empty(), "bounded check search URL");
   Check(red::GitHubAuthoredSearchUrl().find("author%3A%40me") != std::string::npos, "authored search URL");
   Check(red::IsLiveFolderIcon(red::kLiveGitHubIcon) && !red::IsLiveFolderIcon("star") && !red::IsLiveFolderIcon(""), "reserved glyph");
   {

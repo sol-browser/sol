@@ -23,8 +23,8 @@ class ReadObserver final : public CefDevToolsMessageObserver {
 };
 }
 std::shared_ptr<LiveRead> LiveRead::Start(CefRefPtr<CefBrowser> browser, const LiveProvider& provider,
-    std::string source, Reply reply, bool outlook_shape) {
-  return Evaluate(browser, provider, std::move(source), {}, {}, std::move(reply), outlook_shape);
+    std::string source, Reply reply) {
+  return Evaluate(browser, provider, std::move(source), {}, {}, std::move(reply));
 }
 void LiveRead::Click(CefRefPtr<CefBrowser> browser, const LiveProvider& provider, std::string source,
                      Action action, std::string token, std::function<void(bool)> reply) {
@@ -36,7 +36,7 @@ void LiveRead::Click(CefRefPtr<CefBrowser> browser, const LiveProvider& provider
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::shared_ptr<LiveRead>){}, std::move(operation)), 2700);
 }
 std::shared_ptr<LiveRead> LiveRead::Evaluate(CefRefPtr<CefBrowser> browser, const LiveProvider& provider,
-    std::string source, std::string action, std::string token, Reply reply, bool outlook_shape) {
+    std::string source, std::string action, std::string token, Reply reply) {
   auto self = std::make_shared<LiveRead>(); self->browser_ = browser; self->provider_ = provider;
   self->source_ = std::move(source); self->reply_ = std::move(reply);
   const auto allowed = LiveIntegration(self->source_);
@@ -46,11 +46,9 @@ std::shared_ptr<LiveRead> LiveRead::Evaluate(CefRefPtr<CefBrowser> browser, cons
     return self;
   }
   self->action_ = !action.empty();
-  self->outlook_shape_ = outlook_shape && provider.id == "outlookMail" && !self->action_;
   self->observer_ = browser->GetHost()->AddDevToolsMessageObserver(new ReadObserver(self));
   auto expected = CefDictionaryValue::Create(); expected->SetString("source", self->source_); expected->SetString("service", provider.id);
   expected->SetString("action", action); expected->SetString("token", token);
-  expected->SetBool("outlookShape", self->outlook_shape_);
   auto value = CefValue::Create(); value->SetDictionary(expected);
   auto params = CefDictionaryValue::Create(); params->SetBool("returnByValue", true); params->SetInt("timeout", 800);
   params->SetString("expression", "(()=>{const expected=" + CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString() + ";" + std::string(kLiveReadScript) + "})()");
@@ -123,22 +121,6 @@ void LiveRead::Result(int browser, int query, const std::string& json) {
       Finish(); return;
     }
     result->SetString("mailView", view);
-  }
-  if (outlook_shape_ && value->GetType("outlookShape") == VTYPE_LIST) {
-    const auto shape = value->GetList("outlookShape");
-    auto checked = CefListValue::Create();
-    if (shape->GetSize() <= 36) for (size_t i=0; i<shape->GetSize(); ++i) {
-      if (shape->GetType(i) != VTYPE_LIST) continue;
-      const auto fields = shape->GetList(i);
-      if (fields->GetSize() != 12) continue;
-      bool valid = true;
-      for (size_t field=0; field<fields->GetSize(); ++field) {
-        if (fields->GetType(field) != VTYPE_INT ||
-            fields->GetInt(field)<-1 || fields->GetInt(field)>1073741823) valid=false;
-      }
-      if (valid) checked->SetList(checked->GetSize(),fields->Copy());
-    }
-    result->SetList("outlookShape",checked);
   }
   Finish(result);
 }

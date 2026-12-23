@@ -113,12 +113,24 @@ std::vector<std::string> FolderNodeIds(const TreeSnapshot& tree, const std::stri
 enum class TreeAction { CreateFolder, CreateTab, Rename, AutomaticTitle, Move, Place, Pin, Expand, Activate, RemoveLeaf, RemoveFolder, SetUrl, Unload, Archive, Restore,
   CreateSpace, EditSpace, DeleteSpace, SwitchSpace, MoveSpace, MoveToSpace,
   CreateSplit, RemoveSplit, RenameSplit, LayoutSplit, AddSplitPane, RemoveSplitPane, SwapSplit, AutoArchive, CreateProfile, RenameProfile, SetSpaceProfile, ExportSpace, SetXBadgeHidden, SetFolderIcon,
-  DeleteProfile };  // DeleteProfile: |id| goes; its Spaces and Favorites move to |profile|.
+  AddWelcomeFavorites, DeleteProfile };  // DeleteProfile: |id| goes; its Spaces and Favorites move to |profile|.
 enum class SpaceDropMode { Before, After, Inside };
 struct SpacePlacement {
   std::string target;
   SpaceDropMode mode;
   bool pinned;
+};
+struct WelcomeSite { const char* id; const char* name; const char* url; };
+inline constexpr WelcomeSite kWelcomeSites[] = {
+  {"gmail", "Gmail", "https://mail.google.com/"},
+  {"youtube", "YouTube", "https://www.youtube.com/"},
+  {"drive", "Drive", "https://drive.google.com/"},
+  {"calendar", "Calendar", "https://calendar.google.com/"},
+  {"chatgpt", "ChatGPT", "https://chatgpt.com/"},
+  {"github", "GitHub", "https://github.com/"},
+  {"notion", "Notion", "https://www.notion.so/"},
+  {"reddit", "Reddit", "https://www.reddit.com/"},
+  {"spotify", "Spotify", "https://open.spotify.com/"}
 };
 struct TreeCommand {
   TreeAction action;
@@ -127,6 +139,7 @@ struct TreeCommand {
   std::optional<std::string> page_title;  // Native metadata for the new URL.
   std::string space, icon;  // Space commands; MoveToSpace target; native Activate of a Favorite in its profile. icon: also SetFolderIcon.
   std::string profile;
+  std::vector<std::string> welcome_favorites;
   std::vector<std::string> spaces;  // Atomic initial assignment on CreateProfile.
   std::string after;  // CreateTab: a Today tab to open directly below (a link's opener); else first.
   std::string split_with;  // Native Peek adoption: atomically create Today + pair with this existing page.
@@ -165,7 +178,7 @@ class TreeStore {
   ~TreeStore();
   TreeStore(const TreeStore&) = delete;
   TreeStore& operator=(const TreeStore&) = delete;
-  TreeResult Open(const std::filesystem::path& path);
+  TreeResult Open(const std::filesystem::path& path, std::string starter_locale = {}, bool fresh = false);
   TreeResult Read();
   // A selection already shown by the UI may survive an unrelated structural edit.
   TreeResult Apply(const TreeCommand& command, const TreeSnapshot* window = nullptr,
@@ -188,6 +201,7 @@ class TreeStore {
   TreeResult Save(TreeResult result, const TreeSnapshot& before, TreeApplyTiming* timing = nullptr,
                   bool advance_revision = true);
   bool Exec(const char* sql);
+  std::string starter_locale_;
   sqlite3* db_ = nullptr;
 };
 }  // namespace red

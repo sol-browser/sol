@@ -101,14 +101,24 @@ test('a folder glyph is a catalog-shaped name on a folder only', () => {
   assert.throws(() => parseSidebarMenuChoice(JSON.stringify({ action: 'folderIcon', targetId: folder })));
 });
 
+test('calendar reminders reference a bounded event on a specific revision', () => {
+  const meeting = { id: tab, revision: 123, index: 0, start: 100, end: 200, expires: 150, title: 'Call' };
+  const read = extra => parseSnapshot(JSON.stringify({ ...fixture(), meetings: [{ ...meeting, ...extra }] }));
+  assert.deepEqual(read({}).meetings, [meeting]);
+  for (const bad of [{ index: 8 }, { index: -1 }, { id: 'other' }, { start: 200 }, { expires: null },
+    { revision: -1 }, { title: 'a'.repeat(401) }]) assert.throws(() => read(bad), /Invalid calendar reminders/);
+});
+
 test('a GitHub Live Folder carries checked rows on its reserved glyph only', () => {
   const pull = (number, group = 'review', extra = {}) => ({ key: `https://github.com/sol-browser/sol/pull/${number}`,
     url: `https://github.com/sol-browser/sol/pull/${number}`, group, title: `PR ${number}`, repo: 'sol-browser/sol', number, ...extra });
   const withLive = (live, icon = 'live-github', node = 0) => { const state = fixture(); state.nodes[node].folderIcon = icon; state.nodes[node].liveFolder = live; return state; };
   const live = { source: 'github', status: 'ready', loading: false, updatedAt: 1765700000000, reviewCount: 1,
-    rows: [pull(12, 'review', { isNew: true }), pull(7, 'mine', { draft: true, tabId: tab })] };
+    rows: [pull(12, 'review', { isNew: true, author: 'alex', comments: 0, status: 'In review', checks: 'pending' }), pull(7, 'mine', { draft: true, tabId: tab })] };
   assert.equal(parseSnapshot(JSON.stringify(withLive(live))).nodes[0].liveFolder.rows.length, 2);
   for (const bad of [
+    ...[{ comments: -1 }, { comments: 1.5 }, { checks: 'approved' }, { author: 'a'.repeat(81) },
+      { status: 42 }].map(props => ({ ...live, rows: [pull(12, 'review', props)] })),
     { ...live, source: 'gitlab' }, { ...live, status: 'odd' }, { ...live, reviewCount: 2 }, { ...live, rows: 'x' },
     { ...live, rows: [pull(12), pull(12)], reviewCount: 2 },
     { ...live, rows: [{ ...pull(12), url: 'https://example.com/a/b/pull/12', key: 'https://example.com/a/b/pull/12' }] },
@@ -119,7 +129,7 @@ test('a GitHub Live Folder carries checked rows on its reserved glyph only', () 
   ]) assert.throws(() => parseSnapshot(JSON.stringify(withLive(bad))), /Invalid Live Folder/);
   assert.throws(() => parseSnapshot(JSON.stringify(withLive(live, 'star'))), /Invalid Live Folder/);
   assert.throws(() => parseSnapshot(JSON.stringify(withLive(live, undefined, 1))));
-  for (const action of ['newLiveFolder', 'refreshLive', 'convertLive'])
+  for (const action of ['newLiveFolder', 'refreshLive', 'convertLive', 'newEasel'])
     assert.deepEqual(parseSidebarMenuChoice(JSON.stringify({ action, targetId: '' })), { action, targetId: '' });
 });
 
@@ -383,6 +393,11 @@ test('a snapshot no longer needs archived tabs: the active tree validates withou
   assert.equal(parseSnapshot(JSON.stringify(snapshot)).nodes.some(n => n.archived), false);
 });
 
+test('mail indicators are bounded and refer to tab ids', () => {
+  const read = mailUnread => parseSnapshot(JSON.stringify({ ...fixture(), mailUnread }));
+  assert.deepEqual(read([tab]).mailUnread, [tab]);
+  for (const bad of ['gmail', ['invalid'], [42], Array(97).fill(tab)]) assert.throws(() => read(bad));
+});
 test('native unread counts are bounded non-negative integers', () => {
   for (const field of ['xUnread', 'whatsappUnread', 'redditUnread']) {
     assert.equal(parseSnapshot(JSON.stringify({ ...fixture(), [field]: 2 }))[field], 2, field);

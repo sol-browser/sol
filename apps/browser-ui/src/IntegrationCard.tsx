@@ -1,21 +1,31 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useMessages } from './i18n';
-import type { IntegrationCard as Card } from './integrations';
+import { pullStatusKey, type IntegrationCard as Card } from './integrations';
 import { Icon } from './Icon';
 
-const serviceMarks = {
-  notion: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
-    <rect x="4" y="4" width="16" height="16" rx="3" />
-    <path d="M8.5 16V8l7 8V8" strokeLinecap="round" />
-  </svg>,
-  linear: <svg viewBox="0 0 24 24" fill="currentColor">
-    <path d="M6.3 5.7A9 9 0 0 1 18.3 19zM3.6 9.7c.3-1 .8-1.8 1.4-2.6L16.8 20c-.9.4-1.9.8-3 .9zM3.1 12l8 8.7A9 9 0 0 1 3.1 12z" />
-  </svg>,
-  confluence: <svg viewBox="0 0 24 24" fill="none" strokeWidth="4" strokeLinecap="round">
-    <path d="M5 7.5c4.3 0 7.3 5.5 11 5.5 1.6 0 2.7-.5 3.5-1.5" stroke="currentColor" />
-    <path d="M19 16.5c-4.3 0-7.3-5.5-11-5.5-1.6 0-2.7.5-3.5 1.5" stroke="currentColor" opacity=".64" />
-  </svg>,
-};
+import { CheckCircle2, Clock3, FileText, MessageSquare, PenTool, XCircle } from 'lucide-react';
+
+function PullPreview({ row, avatar, onOpen }: { avatar?: string; row: NonNullable<Card['pull']>; onOpen: () => void }) {
+  const t = useMessages();
+  const Check = row.checks === 'success' ? CheckCircle2 : row.checks === 'failure' ? XCircle : Clock3;
+  const statusKey = row.status ? pullStatusKey(row.status) : undefined;
+  const status = row.draft ? t('sidebar.live.draft') : statusKey ? t(statusKey) : row.status || t('sidebar.live.open');
+  return <button className="pull-preview" type="button" onClick={onOpen} title={row.repo}>
+    <strong>{row.title}</strong>
+    <span className="pull-meta">
+      {row.author && <>{avatar ? <img className="pull-avatar" src={avatar} alt="" /> :
+        <span className="pull-avatar" aria-hidden="true">{row.author.slice(0, 1).toUpperCase()}</span>}
+        <span className="pull-author">{row.author}</span></>}
+      <span>{status}</span>
+      <span>#{row.number}</span>
+    </span>
+    <span className="pull-details">
+      <span className="pull-repo">{row.repo}</span>
+      {row.comments !== undefined && <span><MessageSquare size={12} />{row.comments}</span>}
+      {row.checks && <span data-checks={row.checks}><Check size={13} />{t(`sidebar.live.${row.checks}`)}</span>}
+    </span>
+  </button>;
+}
 
 const hourLabel = new Intl.DateTimeFormat(undefined, { hour: 'numeric', timeZone: 'UTC' });
 const timeLabel = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
@@ -116,26 +126,27 @@ function CalendarAgenda({ items, open, join, active }: { items: Card['items']; o
 }
 
 export function IntegrationCard({ card, open, join, control, active }: { card: Card; active: boolean; open: (index: number) => void;
-  join: (index: number) => void; control: (action: 'open' | 'refresh' | 'compose' | 'createFigma') => void }) {
+  join: (index: number) => void; control: (action: 'open' | 'refresh' | 'compose' | 'createFigma' | 'createNotion' | 'createEvent' | 'account' | 'history') => void }) {
   const t = useMessages();
   const mail=card.kind==='mail', calendar=card.kind==='calendar', figma=card.service==='figma';
-  const mark = serviceMarks[card.service as keyof typeof serviceMarks];
-  const hasAddAction = figma || (mail && card.composeAvailable === true);
-  const addLabel = figma ? t('command.action.newFigmaDesign') : t('integrations.compose');
-  const now = figma ? Date.now() : 0;
+  if (card.pull) return <section className="popover integration-popover" data-service="github" aria-label="GitHub">
+    <PullPreview row={card.pull} avatar={card.avatar} onOpen={() => control('open')} />
+  </section>;
+  const notion = card.service === 'notion';
+  const documents = figma || notion;
+  const hasAddAction = documents || (mail && card.composeAvailable === true);
+  const addLabel = notion ? t('integrations.newPage') : figma ? t('command.action.newFigmaDesign') : t('integrations.compose');
+  const now = documents ? Date.now() : 0;
   return <section className="popover integration-popover" data-kind={card.kind} data-service={card.service}
     data-add-action={hasAddAction} aria-label={t('integrations.preview', { name: card.name })}>
-    {!mail && !calendar && !figma && <header>
-      <span className="integration-mark" aria-hidden="true">{mark}</span>
-      <div className="integration-identity"><h2>{card.name}</h2><span>{t('integrations.recent')}</span></div>
-    </header>}
     {hasAddAction &&
-      <button type="button" className="popover-text-button integration-add" data-action={figma ? 'createFigma' : 'compose'} aria-label={addLabel} title={addLabel} onClick={()=>control(figma?'createFigma':'compose')}><Icon name="plus" /></button>
+      <button type="button" className="popover-text-button integration-add" data-action={notion ? 'createNotion' : figma ? 'createFigma' : 'compose'} aria-label={addLabel} title={addLabel} onClick={()=>control(notion ? 'createNotion' : figma ? 'createFigma' : 'compose')}><Icon name="plus" /></button>
     }
-    {card.loading ? <p className="popover-empty" role="status">{mail?t('integrations.inboxLoading'):t('integrations.loading')}</p> : card.status==='signInRequired' ? <>
-      <p className="popover-empty">{t('integrations.outlook')}</p>
-      <button type="button" className="popover-text-button" onClick={()=>control('open')}>{t('integrations.outlookSignIn')}</button>
-    </> : card.status==='openTab' ? <>
+    {figma && card.loading ? <div className="figma-loading" role="status" aria-label={t('integrations.loading')}>
+      <span /><span /><span /><span />
+    </div> : card.loading ? <p className="popover-empty" role="status">{mail?t('integrations.inboxLoading'):t('integrations.loading')}</p> : card.source === 'signedOut' || card.source === 'unavailable' ?
+      <p className="popover-empty" role="status">{card.source === 'signedOut' ? t('integrations.signIn', {name: card.name}) : t('integrations.accountUnavailable')}</p>
+      : card.status==='openTab' ? <>
       <p className="popover-empty">{t('integrations.openPinned')}</p>{!mail && <button className="popover-text-button" onClick={()=>control('open')}>{t('downloads.open', { name: card.name })}</button>}
     </> : card.status==='unsupported' ? <>
       <p className="popover-empty">{mail?t('integrations.inboxUnavailable'):t('integrations.calendarUnknown')}</p>
@@ -149,9 +160,10 @@ export function IntegrationCard({ card, open, join, control, active }: { card: C
           </span>
           {item.detail && <span className="integration-message-subject">{item.title}</span>}
         </button>
-      </li>)}</ul> : card.items.length && figma ?
+      </li>)}</ul> : card.items.length && documents ?
       <ul className="integration-figma-feed">{card.items.map((item, index) => <li className="integration-item" key={item.url}>
         <button type="button" className="archive-row integration-figma-row" title={item.title || item.url} onClick={() => open(index)}>
+          {figma ? <PenTool size={17} /> : <FileText size={18} />}
           <span className="archive-text"><span>{item.title || item.url}</span>
             {item.visitedAt !== undefined && <VisitTime visitedAt={item.visitedAt} now={now} />}</span>
         </button>
@@ -160,8 +172,19 @@ export function IntegrationCard({ card, open, join, control, active }: { card: C
         <Icon name="history" /><span className="archive-text"><span>{item.title || item.url}</span>
           {(item.detail||item.url) && <span>{item.detail || (item.url?new URL(item.url).hostname:'')}</span>}</span><Icon name="arrow" className="archive-go" />
       </button></li>)}</ul> :
-      <p className="popover-empty">{mail?t('integrations.noMail'):t('integrations.noPages')}</p>}
+      <p className="popover-empty">{mail ? t('integrations.noMail') : card.source === 'account' ? t('integrations.noAccountItems') : t('integrations.noPages')}</p>}
+    {documents && card.source && <footer className="integration-source">
+      {card.source === 'history' ?
+        <button type="button" data-action="account" disabled={card.loading} className="popover-text-button" onClick={() => control('account')}>
+          {t('integrations.accountRecents', { name: card.name })}
+        </button> : <>
+          {notion && <button type="button" data-action="history" className="popover-text-button" onClick={() => control('history')}>{t('integrations.useHistory')}</button>}
+          {card.source === 'signedOut' && <button type="button" className="popover-text-button" onClick={() => control('open')}>{t('downloads.open', {name: card.name})}</button>}
+          <button type="button" disabled={card.loading} className="popover-text-button" aria-label={t('integrations.refresh')} onClick={() => control('refresh')}><Icon name="reload" /></button>
+        </>}
+    </footer>}
     {calendar && <footer className="integration-controls">
+      <button type="button" data-action="createEvent" className="popover-text-button" aria-label={t('integrations.newEvent')} title={t('integrations.newEvent')} onClick={()=>control('createEvent')}><Icon name="plus" /></button>
       <button type="button" className="popover-text-button" aria-label={t('integrations.refresh')} title={t('integrations.refresh')} onClick={()=>control('refresh')}><Icon name="reload" /></button>
       <button type="button" className="popover-text-button" aria-label={t('integrations.openCalendar')} title={t('integrations.openCalendar')} onClick={()=>control('open')}><Icon name="arrow" /></button>
     </footer>}

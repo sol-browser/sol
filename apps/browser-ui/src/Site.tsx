@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Pencil } from 'lucide-react';
 import { useMessages } from './i18n';
 import { Icon, type IconName } from './Icon';
 import { PERMISSIONS, VOLUME, defaultValue, isCustomized, isSecure, siteHost, type PermissionKey, type SiteExtension, type SiteInfo, type SiteValue, type SiteBlocker } from './site-model';
@@ -76,11 +77,27 @@ export function SitePanel({ site, extensions, details, changed, set, reset, relo
       {site.origin && site.developer !== undefined && <button type="button" className="site-share site-capture site-toggle" aria-pressed={dev ?? false}
         aria-label={t('site.developer')} title={t('site.developer')}
         onClick={() => { const value = !(dev ?? false); setDev(value); developer(value).catch(() => setDev(site.developer)); }}><Icon name="code" /></button>}
-      {/* Boost: per-site restyling, edited in its own window (windows/boost_window.cpp); a dot while one is on. */}
-      {site.boost && <button type="button" className="site-share site-capture site-boost-open" data-on={site.boost.active && site.boost.enabled}
-        aria-label={site.boost.active ? t('site.boostEdit') : t('site.boostCreate')} title={site.boost.active ? t('site.boostEdit') : t('site.boostCreate')}
+      {/* Boost: a new Boost for this site, edited in its own window (windows/boost_window.cpp), as Zen's Boost
+          button does; a dot while one of the site's Boosts is on. */}
+      {site.boost && <button type="button" className="site-share site-capture site-boost-open" data-on={site.boost.boosts.some(item => item.active)}
+        aria-label={t('site.boostCreate')} title={t('site.boostCreate')}
         onClick={() => command({ method: 'site.boostEditor' })}><Icon name="brush" /></button>}
     </div>
+    {/* This site's Boosts (Zen's site panel): a row turns its Boost on, the others off, or off again; the
+        pencil opens it in the editor. */}
+    {site.boost && site.boost.boosts.length > 0 && !site.reader && <div className="site-group site-boosts">
+      <h3 className="site-section">{t('site.boosts')}</h3>
+      <ul aria-label={t('site.boosts')}>{site.boost.boosts.map(item => <li key={item.id} className="site-boost" data-active={item.active}>
+        <button type="button" className="site-boost-toggle" aria-pressed={item.active} title={t(item.active ? 'site.boostTurnOff' : 'site.boostTurnOn')}
+          onClick={() => command({ method: 'site.boostToggle', id: item.id })}>
+          <span className="site-boost-icon"><Icon name="brush" /></span>
+          <span className="site-boost-text"><span className="site-boost-name">{item.name}</span>
+            <small>{t(item.active ? 'site.boostOn' : 'site.boostOff')}</small></span>
+        </button>
+        <button type="button" className="site-boost-edit" aria-label={t('site.boostEditNamed', { name: item.name })} title={t('site.boostEdit')}
+          onClick={() => command({ method: 'site.boostEditor', id: item.id })}><Pencil size={14} aria-hidden="true" /></button>
+      </li>)}</ul>
+    </div>}
     {/* Built-in ad blocker (uBlock Origin), Sol's own control: on or off for this site. */}
     {/* A reader page is Sol's own: no blocker, extensions or site settings for it. */}
     {blocker && !site.reader && <div className="site-group site-blocker">

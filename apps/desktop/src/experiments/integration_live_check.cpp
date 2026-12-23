@@ -29,10 +29,6 @@ std::string Service(const std::string& url) {
   const auto a=IntegrationUrl(url);if(!a)return {};
   if(a->host=="mail.google.com")return "gmail";
   if(a->host=="calendar.google.com")return "googleCalendar";
-  if(a->host=="outlook.live.com"||a->host=="outlook.office.com") {
-    if(a->path=="/mail"||a->path.starts_with("/mail/"))return "outlookMail";
-    if(a->path=="/calendar"||a->path.starts_with("/calendar/"))return "outlookCalendar";
-  }
   return {};
 }
 // Fixed selectors and numeric counts only. No HTML, URL, subjects, event
@@ -42,12 +38,7 @@ const std::map<std::string,std::string> kSelectors{
   {"gmailRows","tr.zA"},{"gmailUnread","tr.zA.zE"},{"gmailLegacy","tr.zA [data-legacy-thread-id],tr.zA[data-legacy-thread-id]"},
   {"gmailModern","tr.zA [data-thread-id],tr.zA[data-thread-id]"},{"gmailCompose","[gh=cm]"},
   {"calendarEventId","[data-eventid]"},{"calendarEventLinks","[data-eventid] a[href]"},{"calendarStart","[data-start-time],[data-start-date],time[datetime]"},
-  {"outlookItemId","[data-itemid],[data-item-id],[data-message-id]"},{"outlookConversationId","[data-convid],[data-conversation-id]"},
-  {"outlookUnreadFlag","[data-unread=true],[data-is-unread=true],[data-isread=false]"},
-  {"outlookUnreadLabel","[role=option][aria-label^=Unread i],[role=option][aria-label^=Непрочитан i],[role=option][aria-label^=Непрочитане i]"},
-  {"outlookSubjectField","[data-subject],[data-testid=message-subject],[data-automationid=messageSubject]"},
-  {"outlookSenderField","[data-sender],[data-testid=message-sender],[data-automationid=messageSender]"},
-  {"outlookEventId","[data-eventid],[data-event-id],[data-itemid]"},{"meetAnchors","a[href^='https://meet.google.com/']"}
+  {"meetAnchors","a[href^='https://meet.google.com/']"}
 };
 class StructureObserver final : public CefDevToolsMessageObserver {
  public:
@@ -96,8 +87,8 @@ void Inspect(std::weak_ptr<State> weak,CefRefPtr<CefBrowser> browser) {
   }
 }
 using Clock = std::chrono::steady_clock;
-// UI thread only. A single pending timer per browser also covers changes
-// between Outlook's mail and calendar views without a document load.
+// UI thread only. A single pending timer per browser also covers in-app
+// view changes without a document load.
 std::map<int,Clock::time_point> deadlines;
 void InspectWhenSettled(std::weak_ptr<State> weak,CefRefPtr<CefBrowser> browser,int id) {
   const auto it=deadlines.find(id);if(it==deadlines.end())return;
@@ -135,22 +126,6 @@ void RecordIntegrationPreviewCheck(const std::shared_ptr<State>& state, const st
     int timed=0;
     for(size_t i=0;i<items->GetSize();++i) if (items->GetDictionary(i)->HasKey("startMinute")) ++timed;
     data->SetInt("timedEvents",timed);
-  }
-  if (service=="outlookMail") {
-    const auto items=result->GetList("items");
-    int named=0, with_sender=0;
-    for(size_t i=0;i<items->GetSize();++i) {
-      const auto item=items->GetDictionary(i);
-      const auto title=item->GetString("title");
-      if (title!="Unread conversation" && title!="Conversation") {
-        ++named;
-        if (!item->GetString("detail").empty()) ++with_sender;
-      }
-    }
-    data->SetInt("rowsWithMetadata",named);
-    data->SetInt("rowsWithSubjectAndSender",with_sender);
-    if (result->GetType("outlookShape") == VTYPE_LIST)
-      data->SetList("outlookShape",result->GetList("outlookShape")->Copy());
   }
   Write(state,data);
 }

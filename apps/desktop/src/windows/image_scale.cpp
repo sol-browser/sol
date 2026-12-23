@@ -144,6 +144,19 @@ std::optional<std::string> PortraitPng(const std::string& encoded, int palette, 
   return Encode(factory.Get(), bitmap.Get(), GUID_ContainerFormatPng, 1);
 }
 
+std::optional<std::string> PixelsPng(std::string pixels, unsigned width, unsigned height) {
+  if (!width || !height || width > 16384 || height > 16384 || pixels.size() != static_cast<size_t>(width) * height * 4) return std::nullopt;
+  const Com com;
+  const auto factory = com.usable() ? Factory() : nullptr;
+  if (!factory) return std::nullopt;
+  for (size_t i = 3; i < pixels.size(); i += 4) pixels[i] = static_cast<char>(0xff);
+  ComPtr<IWICBitmap> bitmap;
+  if (FAILED(factory->CreateBitmapFromMemory(width, height, GUID_WICPixelFormat32bppBGRA, width * 4, static_cast<UINT>(pixels.size()),
+                                             reinterpret_cast<BYTE*>(pixels.data()), &bitmap)))
+    return std::nullopt;
+  return Encode(factory.Get(), bitmap.Get(), GUID_ContainerFormatPng, 1);
+}
+
 std::optional<std::string> PackedDib(const std::string& encoded, unsigned long long max_pixels) {
   const Com com;
   const auto factory = com.usable() ? Factory() : nullptr;

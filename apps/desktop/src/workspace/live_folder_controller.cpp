@@ -93,13 +93,17 @@ void WorkspaceController::UpdateLiveFolders() {
 
 bool WorkspaceController::IsLiveRowTab(const TreeNode& tab) const {
   if (tab.folder || tab.archived || !tab.pinned || tab.parent.empty()) return false;
+  return HasLivePull(tab.parent, tab.url, false);
+}
+
+bool WorkspaceController::HasLivePull(const std::string& id, const std::string& key, bool require_expanded) const {
   const auto shown = ShownLiveFolders();
-  const auto folder = std::find_if(shown.begin(), shown.end(), [&](const TreeNode* f) { return f->id == tab.parent; });
-  if (folder == shown.end()) return false;
-  const auto rows = live_rows_.find(BrowsingProfileId(tree_, tab.parent));
+  const auto folder = std::find_if(shown.begin(), shown.end(), [&](const TreeNode* f) { return f->id == id; });
+  if (folder == shown.end() || (require_expanded && !(*folder)->expanded)) return false;
+  const auto rows = live_rows_.find(BrowsingProfileId(tree_, id));
   if (rows == live_rows_.end() || !rows->second.answer) return false;
   for (const auto* list : {&rows->second.answer->review, &rows->second.answer->mine})
-    for (const auto& pull : *list) if (LivePullUrl(pull) == tab.url) return true;
+    for (const auto& pull : *list) if (LivePullUrl(pull) == key) return true;
   return false;
 }
 
@@ -130,6 +134,10 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::DescribeLiveFolder(const Tree
         row->SetString("title", pull.title); row->SetString("repo", pull.owner + "/" + pull.repo);
         row->SetInt("number", pull.number);
         if (pull.draft) row->SetBool("draft", true);
+        if (!pull.author.empty()) row->SetString("author", pull.author);
+        if (!pull.status.empty()) row->SetString("status", pull.status);
+        if (!pull.checks.empty()) row->SetString("checks", pull.checks);
+        if (pull.comments >= 0) row->SetInt("comments", pull.comments);
         if (view->fresh.contains(url)) row->SetBool("isNew", true);
         if (const auto tab = tabs.find(url); tab != tabs.end()) row->SetString("tabId", tab->second);
         if (std::string_view(group) == "review") ++reviews;

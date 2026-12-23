@@ -2,18 +2,27 @@ async () => {
   const f=window.__integrationFixture,pause=()=>new Promise(r=>setTimeout(r,35));
   const check=(ok,label)=>{if(!ok)throw Error(label);};
   const publish=async card=>{f.state.open=true;f.state.integration=card;f.publish();await pause();};
+  // The panel reports a changed height about half a second after the content changes (and
+  // nothing when it stays the same): wait until no new report has come for 0.8 s.
+  const resizes=()=>f.requests.filter(r=>r.method==='panel.resize');
+  const settled=async()=>{
+    let count=resizes().length,quiet=0;
+    for(let i=0;i<120&&quiet<23;i++){await pause();const now=resizes().length;quiet=now===count?quiet+1:0;count=now;}
+    return resizes().at(-1)?.height;
+  };
   const base={node:'11111111-1111-4111-8111-111111111111',name:'Gmail',service:'gmail',kind:'mail',status:'ready',loading:false,revision:3,composeAvailable:true,
     items:[{title:'<b>Owned unread</b>',detail:'Owned sender',displayTime:'10:00',token:'1234567890abcdef'}]};
   await publish(base);
   check(!document.querySelector('header,footer,[aria-label="Refresh preview"],[aria-label="Open inbox"]'),'mail stays free of headers and secondary actions');
   const row=document.querySelector('.archive-row');check(row.textContent.includes('<b>Owned unread</b>')&&!row.querySelector('b'),'mail title escaped');
   const compose=document.querySelector('[aria-label="Compose email"]');
-  const composeBox=compose.getBoundingClientRect(), feedBox=row.closest('ul').getBoundingClientRect();
+  const composeBox=compose.getBoundingClientRect(), cardBox=row.closest('.integration-popover').getBoundingClientRect();
   check(row.querySelector('strong')?.textContent==='Owned sender'&&row.querySelector('.integration-message-time')?.textContent==='10:00',
     'mail feed shows sender and time');
-  check(getComputedStyle(compose).position==='absolute'&&Math.abs(composeBox.bottom-feedBox.bottom)<=2&&
-    Math.abs(composeBox.right-feedBox.right)<=2&&compose.contains(document.elementFromPoint(composeBox.x+13,composeBox.y+13)),
-    'compose overlays the lower-right corner');
+  // The shared panel (2026-12-21) floats compose 7-8 DIP inside the card's lower-right corner.
+  check(getComputedStyle(compose).position==='absolute'&&cardBox.bottom-composeBox.bottom>=4&&cardBox.bottom-composeBox.bottom<=12&&
+    cardBox.right-composeBox.right>=4&&cardBox.right-composeBox.right<=12&&compose.contains(document.elementFromPoint(composeBox.x+13,composeBox.y+13)),
+    'compose floats in the lower-right corner');
   compose.click();await pause();
   check(f.requests.some(r=>r.method==='integration.control'&&r.action==='compose'&&r.request===f.state.request),'compose scope');
   row.click();await pause();const request=f.requests.find(r=>r.method==='integration.open');
@@ -64,48 +73,38 @@ async () => {
     window.Date=RealDate;
   }
   await publish({...base,status:'unsupported',items:[],composeAvailable:false});
-  check(document.body.textContent.includes('Inbox preview unavailable')&&!document.body.textContent.includes('No unread messages'),'unsupported is not empty');
-  await publish({...base,service:'outlookMail',name:'Outlook Mail',status:'signInRequired',items:[],composeAvailable:false});
-  const signIn=[...document.querySelectorAll('button')].find(button=>button.textContent==='Sign in to Outlook');
-  check(signIn&&!document.body.textContent.includes('Inbox preview unavailable'),'Outlook distinguishes sign-in from a missing inbox');
-  signIn.click();await pause();
-  check(f.requests.some(r=>r.method==='integration.control'&&r.action==='open'&&!('url'in r)),'sign-in opens the existing pin through native');
+  check(document.body.textContent.includes('Inbox preview unavailable')&&!document.body.textContent.includes('No unread mail'),'unsupported is not empty');
   await publish({...base,status:'openTab',items:[],composeAvailable:false});
   check(document.body.textContent.includes('Open this pinned tab'),'unloaded tab guidance');
   await publish({...base,status:'loading',loading:true,items:[],composeAvailable:false});
   check(document.querySelector('[role="status"]')?.textContent.includes('Preparing inbox preview'),'loading state');
   await publish({...base,items:[],composeAvailable:false});
-  check(document.body.textContent.includes('No unread messages'),'recognized empty state');
-  const emptyHeight=f.requests.filter(r=>r.method==='panel.resize').at(-1)?.height;
+  check(document.body.textContent.includes('No unread mail from the last week'),'recognized empty state');
+  const emptyHeight=await settled();
   await publish({...base,mailView:'recent',items:Array.from({length:5},(_,i)=>({title:`Owned recent ${i}`,token:`1234567890abcdef${i}`}))});
   check(!document.querySelector('header')&&document.querySelector('.integration-mail-feed').textContent.includes('Owned recent 0'),'recent fallback renders directly in the feed');
-  const listHeight=f.requests.filter(r=>r.method==='panel.resize').at(-1)?.height;
+  const listHeight=await settled();
   check(listHeight>emptyHeight,'native height follows content instead of a fixed card size');
   check(document.documentElement.scrollWidth<=innerWidth,'no horizontal overflow');
-  await publish({...base,service:'outlookMail',name:'Outlook Mail',items:Array.from({length:8},(_,i)=>({
-    title:'Щ'.repeat(250),detail:'Відправник'.repeat(30),displayTime:'24.11.2026',token:`owned_${i}`,
+  await publish({...base,items:Array.from({length:8},(_,i)=>({
+    title:'Щ'.repeat(250),detail:'Відправник'.repeat(30),displayTime:'24.11.2026',token:`abcdef0${i}abcdef0${i}`,
   }))});
   const longFeed=document.querySelector('.integration-mail-feed');
   const subject=longFeed.querySelector('.integration-message-subject');
   longFeed.scrollLeft=100;
   check(longFeed.scrollWidth===longFeed.clientWidth&&longFeed.scrollLeft===0&&subject.scrollWidth>subject.clientWidth&&
-    getComputedStyle(subject).textOverflow==='ellipsis','long Outlook fields ellipsize with no horizontal scroll');
+    getComputedStyle(subject).textOverflow==='ellipsis','long mail fields ellipsize with no horizontal scroll');
 
   const variants=[base,
-    {...base,service:'outlookMail',name:'Outlook Mail',items:[{title:'Owned subject',detail:'Owned sender',token:'Owned_1'}]},
     {...base,service:'googleCalendar',name:'Google Calendar',kind:'calendar',composeAvailable:false,
       items:[{title:'Owned event',token:'event_1'}]},
-    ...[
-      ['notion','Notion','https://www.notion.so/Owned-page'],
-      ['linear','Linear','https://linear.app/team/issue/ID-1/fixture'],
-      ['confluence','Confluence','https://team.atlassian.net/wiki/spaces/A/pages/123/Fixture'],
-    ].map(([service,name,url])=>({node:base.node,service,name,loading:false,items:[{title:'Owned recent page',url}]})),
+    {node:base.node,service:'notion',name:'Notion',loading:false,items:[{title:'Owned recent page',url:'https://www.notion.so/Owned-page'}]},
     {node:base.node,service:'figma',name:'Figma',loading:false,items:[{title:'Drafts',url:'https://www.figma.com/files/team/123/drafts',visitedAt:Date.now()-180000}]},
   ];
   const surfaces=[];
   for(const dark of [true,false]){
     f.state.snapshot.theme={...f.state.snapshot.theme,dark,mode:dark?'dark':'light'};
-    const accents=new Set(), composeColors=new Set();
+    const composeColors=new Set();
     for(const card of variants){
       await publish(card);
       const section=document.querySelector('.integration-popover');
@@ -121,17 +120,28 @@ async () => {
         button.click();await pause();
         check(f.requests.some(r=>r.method==='integration.control'&&r.action==='createFigma'&&!('url'in r)),'Figma create sends a fixed action');
       } else if(card.kind!=='calendar') {
-        const mark=section.querySelector('.integration-mark');
-        check(mark?.querySelector('svg'),`local accent for ${card.service}`);
-        accents.add(getComputedStyle(mark).color);
+        // Recent documents share Figma's list: a document icon per row, no branded header.
+        check(!section.querySelector('header')&&section.querySelector('.integration-figma-row svg'),`${card.service} rows show a document icon`);
       }
       check(document.documentElement.scrollWidth<=innerWidth,`${card.service} fits the native width`);
     }
-    check(accents.size===3&&composeColors.size===1,'recent cards have distinct accents and both mail buttons share a neutral color');
+    check(composeColors.size===1,'the mail compose button has one neutral color');
     check(getComputedStyle(document.body).colorScheme===(dark?'dark':'light'),'card follows the workspace appearance');
     surfaces.push(getComputedStyle(document.body).backgroundColor);
   }
   check(surfaces[0]!==surfaces[1],'light and dark surfaces differ');
+  // Paused providers (Linear, Confluence) and the removed Outlook Mail are refused: the card stays as it was.
+  for(const card of [
+    {node:base.node,service:'linear',name:'Linear',loading:false,items:[{title:'Owned recent page',url:'https://linear.app/team/issue/ID-1/fixture'}]},
+    {node:base.node,service:'confluence',name:'Confluence',loading:false,items:[{title:'Owned recent page',url:'https://team.atlassian.net/wiki/spaces/A/pages/123/Fixture'}]},
+    {...base,service:'outlookMail',name:'Outlook Mail',status:'signInRequired',items:[],composeAvailable:false},
+    {...base,service:'outlookMail',name:'Outlook Mail',items:[{title:'Owned subject',detail:'Owned sender',token:'Owned_1'}]},
+  ]){
+    const before=document.querySelector('.integration-popover')?.dataset.service;
+    await publish(card);
+    check(document.querySelector('.integration-popover')?.dataset.service===before&&!document.body.textContent.includes('Sign in to Outlook'),
+      `${card.service} is not rendered`);
+  }
   await publish(base);
-  return {passed:true,bridge:'simulated',mail:true,calendar:true,compose:true,revision:true,join:true,loading:true,unsupported:true,openTab:true,empty:true,emptyHeight,listHeight,brandedCards:variants.length,lightAndDark:true};
+  return {passed:true,bridge:'simulated',mail:true,calendar:true,compose:true,revision:true,join:true,loading:true,unsupported:true,openTab:true,empty:true,emptyHeight,listHeight,cards:variants.length,refused:4,lightAndDark:true};
 }

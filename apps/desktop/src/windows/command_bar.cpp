@@ -543,7 +543,7 @@ void CommandBar::Execute(const CommandRow& row) {
   if (const auto page = InternalPageForAddress(url); !page.empty()) url = page;
   if (!new_tab_ && url == source_url_ && !current->GetBool("activeCrashed")) { Hide(true); return; }
   if (IsInternalPageUrl(url)) {
-    if (url == kHistoryUrl) s->workspace->OpenHistoryPage(); else s->workspace->OpenDownloadsPage();
+    s->workspace->OpenInternalAddress(url);
     launcher_keep_ = detached_;
     Hide(true);
     if (new_tab_) draft_ = {};

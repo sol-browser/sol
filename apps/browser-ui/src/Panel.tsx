@@ -13,7 +13,7 @@ import { applyTheme } from './theme-apply';
 import { parseExtensions, parseSiteBlocker, parseSiteInfo, type SiteBlocker, type SiteExtension, type SiteInfo } from './site-model';
 import { archiveOrder, displayTitle, spaceDisplayName } from './sidebar-model';
 import { usePopupPresentation } from './usePopupPresentation';
-import { parseIntegrationCard, type IntegrationCard as Card } from './integrations';
+import { panelIntegration, type IntegrationCard as Card } from './integrations';
 import { IntegrationCard } from './IntegrationCard';
 import { SelectionTranslationPanel, TranslationPanel } from './TranslationPanel';
 import { focusOnMount } from './focus-on-mount';
@@ -64,7 +64,7 @@ function parsePayload(raw: string, previous?:Payload): Payload {
     spaceDelete: v.kind === 'deleteSpace' && typeof deleting?.name === 'string' ? { name: deleting.name, position: deleting.position as number, tabs: deleting.tabs as number } : undefined,
     profileMove: typeof move?.title === 'string' && typeof move.spaceName === 'string' ? { title: move.title, spaceName: move.spaceName } : undefined,
     pinnedPage: typeof pinned?.title === 'string' && typeof pinned.url === 'string' ? { title: pinned.title, url: pinned.url } : undefined,
-    integration: v.kind === 'integration' ? v.open ? parseIntegrationCard(v.integration, snapshot.integrations) : previous?.integration : undefined,
+    integration: v.kind === 'integration' ? v.open ? panelIntegration(v.integration, snapshot) : previous?.integration : undefined,
     site: v.kind === 'site' ? parseSiteInfo(v.site) : undefined,
     readerSettings: v.kind === 'reader' && v.readerSettings !== undefined ? parseReaderSettings(v.readerSettings) : undefined,
     extensions: v.kind === 'site' ? parseExtensions(v.extensions) : undefined,

@@ -129,6 +129,8 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
   state->spaces_probe = command->HasSwitch("probe-spaces");
   state->boost_probe = command->HasSwitch("probe-boost");
   state->reader_probe = command->HasSwitch("probe-reader");
+  state->easel_probe = command->HasSwitch("probe-easel");
+  state->easel_board_probe = command->GetSwitchValue("probe-easel-board").ToString();
   state->menu_probe = command->HasSwitch("probe-menu");
   state->private_probe = command->HasSwitch("probe-private");
   state->little_probe = command->HasSwitch("probe-little-window");
@@ -159,6 +161,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
   state->menu_update = command->GetSwitchValue("probe-menu") == "update" || state->menu_update_restart;
   state->boost_store = command->GetSwitchValue("probe-boost") == "store";
   state->boost_pick = command->GetSwitchValue("probe-boost") == "pick";
+  state->boost_dark = command->GetSwitchValue("probe-boost") == "dark";
   state->ua_brand_probe = command->GetSwitchValue("probe-ua-brand").ToString().substr(0, 32);
   state->passwords_probe = command->GetSwitchValue("probe-link-headers") == "passwords";
   state->link_headers_probe = state->passwords_probe || command->HasSwitch("probe-link-headers");
@@ -206,7 +209,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
   if (state->lifecycle_probe && state->lifecycle_mode != "full" && state->lifecycle_mode != "restore" && state->lifecycle_mode != "hold" && state->lifecycle_mode != "manual") return 11;
   state->workspace_probe = command->HasSwitch("probe-workspace") || state->organization_probe || state->browsing_probe;
   // The installed Sol is always the workspace browser; Velopack starts it with no arguments.
-  state->workspace_mode = installed || command->HasSwitch("workspace") || state->workspace_probe || state->lifecycle_probe || state->downloads_probe || state->fullscreen_probe || !state->permissions_probe.empty() || state->site_probe || !state->history_probe.empty() || state->tab_actions_probe || state->audible_probe || state->video_frames_probe || state->web_audio_probe || state->tab_volume_probe || state->downloads_page_probe || state->extension_popup_probe || !state->protocols_probe.empty() || state->close_motion_probe || state->sidebar_peek_probe || state->sidebar_perf_probe || state->pip_probe || state->split_probe || state->capture_mute_probe || state->theme_probe || state->spaces_probe || !state->ua_brand_probe.empty() || state->boost_probe || state->reader_probe || state->menu_probe || state->private_probe || state->little_probe || state->pin_probe || state->link_headers_probe || !state->import_probe.empty();
+  state->workspace_mode = installed || command->HasSwitch("workspace") || state->workspace_probe || state->lifecycle_probe || state->downloads_probe || state->fullscreen_probe || !state->permissions_probe.empty() || state->site_probe || !state->history_probe.empty() || state->tab_actions_probe || state->audible_probe || state->video_frames_probe || state->web_audio_probe || state->tab_volume_probe || state->downloads_page_probe || state->extension_popup_probe || !state->protocols_probe.empty() || state->close_motion_probe || state->sidebar_peek_probe || state->sidebar_perf_probe || state->pip_probe || state->split_probe || state->capture_mute_probe || state->theme_probe || state->spaces_probe || !state->ua_brand_probe.empty() || state->boost_probe || state->reader_probe || state->easel_probe || state->menu_probe || state->private_probe || state->little_probe || state->pin_probe || state->link_headers_probe || !state->import_probe.empty();
   state->probe_tabs = state->probe_tabs || state->native_tabs_reference || state->embedded_tabs_probe;
   auto url = command->HasSwitch("probe-url") ? command->GetSwitchValue("probe-url").ToString() : "https://example.com";
   state->initial_url = url;

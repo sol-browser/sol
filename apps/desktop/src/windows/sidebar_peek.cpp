@@ -918,10 +918,10 @@ bool SidebarPeek::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t 
   // The sidebar sits at its resting place in the host (Target) when used.
   const auto bounds = Target();
   const int dx = bounds.x, dy = bounds.y;
-  if ((method == "workspace.contextMenu" || method=="workspace.spaceMenu") && s->sidebar_menu && d->GetSize() == 4 && d->GetType("id") == VTYPE_STRING &&
+  if (const auto menu = SidebarMenuMethod(method); menu && s->sidebar_menu && d->GetSize() == 4 && d->GetType("id") == VTYPE_STRING &&
       (d->GetString("id").length() == 36 || d->GetString("id").empty()) && d->GetType("x") == VTYPE_INT && d->GetType("y") == VTYPE_INT) {
     const int x = std::clamp(d->GetInt("x") + dx, 0, std::max(0, SidebarWidth(s->sidebar_width, client.width) - 1));
-    s->sidebar_menu->Open(d->GetString("id"), x, d->GetInt("y") + dy, query, cb, b,method=="workspace.spaceMenu"); return true;
+    s->sidebar_menu->Open(d->GetString("id"), x, d->GetInt("y") + dy, query, cb, b, *menu); return true;
   }
   if (method == "panel.open" && s->panel_popup && d->GetSize() == 6 && d->GetType("kind") == VTYPE_STRING && (d->GetString("kind") == "archive" || d->GetString("kind") == "space" || d->GetString("kind") == "newSpace" || d->GetString("kind") == "spaceTheme") &&
       d->GetType("x") == VTYPE_INT && d->GetType("y") == VTYPE_INT && d->GetType("width") == VTYPE_INT && d->GetType("height") == VTYPE_INT) {

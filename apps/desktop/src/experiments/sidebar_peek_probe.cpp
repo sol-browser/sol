@@ -62,6 +62,14 @@ console.info('RED_PEEK:'+JSON.stringify({rows,refused,width:innerWidth,right:doc
 const menu=await q({method:'workspace.contextMenu',id:'',x:20,y:60}).then(()=>'shown',c=>c);
 console.info('RED_PEEK:'+JSON.stringify({menu}));
 })())JS";
+}
+void ChooseNewSpace(const std::shared_ptr<State>& state, int attempts) {
+  if ((state->sidebar_menu && state->sidebar_menu->ProbeSelect("newSpace")) || attempts <= 0) return;
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, int attempts) {
+    if (const auto state = weak.lock()) ChooseNewSpace(state, attempts);
+  }, std::weak_ptr<State>(state), attempts - 1), 25);
+}
+namespace {
 using Step = void (*)(const std::shared_ptr<State>&);
 using Hover = std::function<void(CefRefPtr<CefBrowser>, bool)>;
 void Later(const std::shared_ptr<State>& state, int delay, Step step) {
@@ -103,6 +111,7 @@ void CheckSpaceCreator(const std::shared_ptr<State>& state, bool floating) {
   if (browser) {
     const auto frame = browser->GetMainFrame();
     frame->ExecuteJavaScript(kSpaceCreatorScript, frame->GetURL(), 0);
+    ChooseNewSpace(state);
   }
 }
 void ChoosePinEditor(const std::shared_ptr<State>& state, int attempts) {
@@ -477,7 +486,7 @@ void CheckXBadge(CefRefPtr<CefBrowser> browser, bool floating) {
         await setHidden(false);
         const globalDisabled = (await setIntegration(false)).integrations?.twitter===false && await wait(()=>!badge());
         await setHidden(true);
-        const paused = ['notion','linear','confluence'];
+        const paused = ['linear','confluence'];
         const legacyPreferencesLoaded = first.searchEngine==='bing' && first.integrations?.figma===true &&
           paused.every(provider=>!(provider in first.integrations));
         const results = await Promise.all(paused.map(provider=>q({method:'tab.setIntegration',id,provider,enabled:true}).then(()=>0,error=>error.code)));
@@ -571,6 +580,8 @@ class PinnedHintHover final : public CefDevToolsMessageObserver {
   PinnedHintHover(std::weak_ptr<State> state, Step done) : state_(std::move(state)), done_(done) {}
   int query = 0;
   void Finish() {
+    POINT cursor{};
+    if (std::exchange(moved_, false) && GetCursorPos(&cursor) && cursor.x == over_.x && cursor.y == over_.y) SetCursorPos(before_.x, before_.y);
     if (const auto state = state_.lock(); state && done_)
       Later(state, 0, std::exchange(done_, nullptr));
   }
@@ -582,6 +593,12 @@ class PinnedHintHover final : public CefDevToolsMessageObserver {
     const auto result = json && json->GetType() == VTYPE_DICTIONARY ? json->GetDictionary()->GetDictionary("result") : nullptr;
     const auto point = result ? result->GetDictionary("value") : nullptr;
     if (!point) { Finish(); return; }
+    // The hover guard asks Windows where the pointer is (workspace.pointerGuard) and ends a hover that only
+    // DevTools made: the real pointer goes to the icon as well.
+    const HWND widget = browser->GetHost()->GetWindowHandle();
+    const double scale = GetDpiForWindow(widget) / 96.0;
+    over_ = {std::lround(point->GetInt("x") * scale), std::lround(point->GetInt("y") * scale)};
+    moved_ = GetCursorPos(&before_) && ClientToScreen(widget, &over_) && SetCursorPos(over_.x, over_.y);
     const auto mouse = CefDictionaryValue::Create();
     mouse->SetString("type", "mouseMoved");
     mouse->SetInt("x", 0); mouse->SetInt("y", 0);
@@ -597,6 +614,8 @@ class PinnedHintHover final : public CefDevToolsMessageObserver {
   std::weak_ptr<State> state_;
   Step done_;
   int completion_ = -1;
+  POINT before_{}, over_{};
+  bool moved_ = false;
   IMPLEMENT_REFCOUNTING(PinnedHintHover);
 };
 void CheckPinnedHint(const std::shared_ptr<State>& s, bool floating, Step done) {
@@ -872,7 +891,14 @@ void IntegrationProbe(const std::shared_ptr<State>& s) {
               const bool moved=ClientToScreen(h,&p)&&SetCursorPos(p.x,p.y)&&GetCursorPos(&actual)&&actual.x==p.x&&actual.y==p.y;
               auto evidence=CefDictionaryValue::Create();evidence->SetBool("matched",moved);
               evidence->SetBool("foreground",PopupOwnerIsForeground(state->window));state->Record("integration_probe_cursor",evidence);
-              const std::string script="window.cefQuery({request:JSON.stringify({method:'integration.preview',id:'"+id+"',x:16,y:100,width:160,height:32}),persistent:false,onSuccess:()=>{},onFailure:()=>{}})";
+              // A Figma pin must never be accepted as a meeting by either host.
+              const std::string script =
+                  "(()=>{const id='" + id + "';"
+                  "const send=(cmd,fail)=>window.cefQuery({request:JSON.stringify({id,...cmd}),"
+                  "persistent:false,onSuccess:()=>{},onFailure:fail});"
+                  "const reject=(method,next)=>send({method,revision:1,index:0},code=>{if(code===409)next()});"
+                  "reject('integration.joinMeeting',()=>reject('integration.dismissMeeting',()=>"
+                  "send({method:'integration.preview',x:16,y:100,width:160,height:32},()=>{})));})()";
               browser->GetMainFrame()->ExecuteJavaScript(script,browser->GetMainFrame()->GetURL(),0);
             };
             const auto seed=state->workspace->DetachedSeed(id);
@@ -900,7 +926,7 @@ void IntegrationProbe(const std::shared_ptr<State>& s) {
               "const stale=await q({method:'integration.open',request:-1,revision:0,index:0});"
               "const staleCreate=await q({method:'integration.control',request:-1,action:'createFigma'});"
               "console.info('RED_INTEGRATION:'+JSON.stringify({rows:[...document.querySelectorAll('.integration-figma-row .archive-text > span')].map(r=>r.textContent),"
-              "times:[...document.querySelectorAll('.integration-figma-row time')].map(r=>r.dateTime),"
+              "connect:!!document.querySelector('[data-action=account]'),history:!!document.querySelector('[data-action=history]'),"
               "visible:document.visibilityState==='visible',stale,staleCreate}));})()",
               browser->GetMainFrame()->GetURL(),0);
             }

@@ -13,6 +13,9 @@
 #include "experiments/audible_probe.h"
 #include "experiments/video_frames_probe.h"
 #include "experiments/boost_probe.h"
+#include "easels/easel_live.h"
+#include "experiments/easel_board_probe.h"
+#include "experiments/easel_probe.h"
 #include "experiments/reader_probe.h"
 #include "reader/reader_mode.h"
 #include "experiments/browsing_probe.h"
@@ -78,6 +81,8 @@
 #include "web_url.h"
 #include "windows/auto_pip.h"
 #include "windows/boosts.h"
+#include "windows/boost_library.h"
+#include "windows/boost_window.h"
 #include "windows/browser_identity.h"
 #include "windows/command_bar.h"
 #include "windows/devtools.h"
@@ -594,6 +599,7 @@ void Client::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
     if (MovablePage()) RemoveWindowSubclass(browser->GetHost()->GetWindowHandle(), PageWindowMessage, browser->GetIdentifier());
     PageClients().erase(browser->GetIdentifier());
     red::UnregisterSessionUi(state_, browser->GetIdentifier());
+    if (internal_page_) red::StopLiveEasels(browser->GetIdentifier());
     state_->internal_pages.erase(browser->GetIdentifier());
     state_->pip_buttons.erase(browser->GetIdentifier());
     if (state_->session) red::ForgetBoostPage(*state_->session, browser->GetIdentifier());
@@ -886,6 +892,10 @@ void Client::OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> 
     if (!shell_ && !popup_ && !foreign_ && !internal_page_ && frame->IsMain()) red::UpdateReaderBackground(browser, url.ToString());
     // The site's own volume (site/site_volume.h); 100% on any other page.
     if (!shell_ && !popup_ && !foreign_ && !internal_page_ && frame->IsMain()) red::ApplySiteVolume(state_, browser, url.ToString());
+    // A Boost's dark mode follows the address at once (windows/boosts.cpp).
+    if (!shell_ && !popup_ && !internal_page_ && frame->IsMain() && state_->session) red::UpdateBoostDarkMode(*state_->session, browser, url.ToString());
+    // The Boost editor closes when its page leaves the site (windows/boost_window.cpp).
+    if (!shell_ && !popup_ && frame->IsMain() && state_->boost_window) state_->boost_window->PageNavigated(browser, url.ToString());
     if (!shell_ && !popup_ && frame->IsMain() && state_->workspace) {
       state_->workspace->OnTitleChanged(browser);
       state_->workspace->OnPageChanged(browser);
@@ -1018,6 +1028,8 @@ void Client::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
     if (!shell_ && !popup_ && state_->tabs) state_->tabs->OnLoad(browser, status);
     if (!shell_ && !popup_ && !internal_page_) red::InstallVideoPipButton(state_, browser);
     if (!shell_ && !popup_ && !internal_page_) red::InstallBoosts(state_, browser);
+    // Library → Boosts → Edit: the editor opens once the site is on screen (windows/boost_library.cpp).
+    if (!shell_ && !popup_ && !internal_page_) red::OpenPendingBoostEditor(state_, browser);
     if (!shell_ && !popup_ && status >= 200 && status < 400) {
       if (state_->history && !foreign_) {
         const auto url = frame->GetURL().ToString();
@@ -1030,6 +1042,8 @@ void Client::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
         red::OnTabActionsProbeLoad(state_, url);
         red::OnAudibleProbeLoad(state_, browser, url);
         red::OnReaderProbeLoad(state_, browser, url);
+        red::OnEaselProbeLoad(state_, browser, url);
+        red::OnEaselBoardProbeLoad(state_, browser, url);
         red::OnVideoFramesProbeLoad(state_, browser, url);
         red::OnWebAudioProbeLoad(state_, browser, url);
         red::OnTabVolumeProbeLoad(state_, browser, url);
@@ -1083,7 +1097,11 @@ bool Client::OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severity_t 
       const CefString& message, const CefString&, int) {
     if (state_->probe && shell_ && state_->live_folders_probe && message.ToString().starts_with("RED_LIVE:")) {
       const auto parsed = CefParseJSON(message.ToString().substr(9), JSON_PARSER_RFC);
-      if (parsed && parsed->GetType() == VTYPE_DICTIONARY) state_->Record("live_folders_dom", parsed->GetDictionary());
+      if (parsed && parsed->GetType() == VTYPE_DICTIONARY) {
+        const auto data = parsed->GetDictionary();
+        state_->Record("live_folders_dom", data);
+        if (data->GetString("step") == "pointer") red::OnLiveFolderRowBounds(state_, browser, data);
+      }
     }
     if (state_->probe && shell_ && !state_->protocols_probe.empty() && message == "RED_PROTOCOLS_LOCAL_ICON:pdf")
       state_->Record("protocols_local_pdf_icon");
@@ -1167,6 +1185,7 @@ bool Client::OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severity_t 
     if (!shell_) red::ObserveWebAudioProbe(state_, message.ToString());
     if (!shell_) red::ObservePipProbe(state_, message.ToString());
     red::ObserveDownloadsPageProbe(state_, message.ToString());
+    red::ObserveEaselBoardProbe(state_, message.ToString());
     if (shell_) red::ObserveCloseMotionProbe(state_, message.ToString());
     if (shell_) red::ObserveSidebarPerfProbe(state_, message.ToString());
     red::ObserveLifecycleProbe(state_, browser, message.ToString());

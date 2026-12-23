@@ -1,7 +1,10 @@
 import type { TreeNode } from '../../../packages/browser-contracts/src';
 import { fileIconKind, type FileIconKind } from './file-icon-model';
 import { googleEditor, type GoogleEditor } from './google-editor-icon';
+import { displayedAddress } from './site-icon-model';
+import { siteFavicon } from './site-icons';
 import { Icon } from './Icon';
+import { isEaselUrl } from './internal-pages';
 
 const artwork = {
   pdf: { color: '#bd3456', glyph: 'M6.2 15V9.5h2a1.4 1.4 0 0 1 0 2.8h-2 M11.4 11.5h1.8 M11.4 14h1.8' },
@@ -41,8 +44,10 @@ export function GoogleEditorMark({ editor }: { editor: GoogleEditor }) {
 export function SiteMark({ node }: { node: Pick<TreeNode, 'url' | 'currentUrl' | 'live' | 'favicon'> }) {
   const kind = fileIconKind(node);
   if (kind) return <DocumentMark {...artwork[kind]} file={kind} />;
-  if (node.favicon) return <img className="site-mark favicon" src={node.favicon} alt="" draggable={false} />;
-  const editor = googleEditor(node.live && node.currentUrl && node.currentUrl !== 'about:blank' ? node.currentUrl : node.url);
+  if (isEaselUrl(displayedAddress(node))) return <Icon name="easel" className="site-mark fallback-site-icon" />;
+  const favicon = siteFavicon(node);
+  if (favicon) return <img className="site-mark favicon" src={favicon} alt="" draggable={false} />;
+  const editor = googleEditor(displayedAddress(node));
   if (editor) return <GoogleEditorMark editor={editor} />;
   return <Icon name="globe" className="site-mark fallback-site-icon" />;
 }

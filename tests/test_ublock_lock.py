@@ -38,6 +38,14 @@ class UBlockLockTest(unittest.TestCase):
             storage = (prepared / 'js/storage.js').read_text(encoding='utf-8')
             self.assertIn("'selfie/staticSol1/'", storage)
             self.assertIn('network?.token !== token || cosmetic?.token !== token', storage)
+            # Like upstream since 1.77, scriptlet resources load before the engines.
+            self.assertLess(storage.index('await µb.loadRedirectResources();', storage.index("'selfie/staticSol1/'")),
+                            storage.index('staticNetFilteringEngine.fromSelfie(network.value)'))
+            # The full-URL malware and phishing variants hung Google results
+            # (docs/ublock-origin.md); the catalog names the domain-only ones.
+            catalog = json.loads((prepared / 'assets/assets.json').read_text(encoding='utf-8'))
+            self.assertIn('urlhaus-filter-agh-online.txt', catalog['urlhaus-1']['contentURL'][0])
+            self.assertIn('phishing-filter-agh.txt', catalog['curben-phishing']['contentURL'])
 
 
 if __name__ == "__main__":

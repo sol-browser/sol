@@ -223,6 +223,7 @@ std::string WelcomeWindow::Response(bool refresh_default) const {
   response->SetBool("contentBlocker", preferences ? preferences->Get().content_blocker : true);
   // The first space's theme, which the colour step edits with the theme editor.
   if (state && state->workspace && state->workspace->ready()) {
+    state->workspace->DescribeWelcomeSites(response);
     const auto snapshot = state->workspace->ThemeSnapshot();
     response->SetDictionary("theme", snapshot->GetDictionary("theme")->Copy(false));
     response->SetString("spaceId", snapshot->GetString("activeSpace"));
@@ -298,6 +299,24 @@ bool WelcomeWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fra
       if (code) { callback->Failure(code, error); return; }
       callback->Success(owner->Response(false));
     }, text("spaceId"));
+    return true;
+  }
+  if (method == "welcome.favorites" && data->GetSize() == 2 && data->GetType("sites") == VTYPE_LIST &&
+      state->workspace && state->workspace->ready()) {
+    const auto sites = data->GetList("sites");
+    if (!sites->GetSize() || sites->GetSize() > std::size(kWelcomeSites)) {
+      callback->Failure(400, "Invalid Favorites selection"); return true;
+    }
+    std::vector<std::string> ids;
+    for (size_t i = 0; i < sites->GetSize(); ++i) {
+      if (sites->GetType(i) != VTYPE_STRING) { callback->Failure(400, "Invalid site"); return true; }
+      ids.push_back(sites->GetString(i).ToString());
+    }
+    state->workspace->AddWelcomeFavorites(std::move(ids),
+        [callback](int code, const std::string& error, CefRefPtr<CefDictionaryValue>) {
+          if (code) callback->Failure(code, error);
+          else callback->Success("{}");
+        });
     return true;
   }
   if (method == "welcome.makeDefault" && data->GetSize() == 1 && window_) {

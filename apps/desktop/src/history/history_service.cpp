@@ -63,6 +63,9 @@ void HistoryService::ImportVisits(std::vector<Visit> visits, std::function<void(
 void HistoryService::Post(std::function<void(HistoryStore&)> work) {
   Run<bool>([work = std::move(work)](HistoryStore& s) { work(s); return true; }, nullptr);
 }
+void HistoryService::ProfileIO(std::function<void()> work) {
+  Post([work = std::move(work)](HistoryStore&) { work(); });
+}
 void HistoryService::RecordVisit(const std::string& url, const std::string& title) {
   if (!Recordable(url)) return;
   const auto now = Now();

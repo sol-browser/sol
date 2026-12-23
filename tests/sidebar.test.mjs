@@ -336,3 +336,12 @@ test('hover preload is offered only for unloaded Pinned tabs and Favorites', () 
     assert.equal(preloadable(node), false);
   assert.ok(preloadHoverMs >= 100 && preloadHoverMs <= 400, 'a short rest, not a pass-over');
 });
+
+test('Favorites tiles line up with the tab rows: no extra side margin', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../apps/browser-ui/src/style.css', import.meta.url), 'utf8');
+  // Rows and tiles share the sidebar's insets (12 px to the window and to the page,
+  // measured in the dev page 2026-12-21); a margin on .favorites shifted the tiles 4 px in.
+  assert.match(css, /^\.favorites \{ margin: 0; \}$/m);
+  assert.doesNotMatch(css, /^\.favorites \{[^}]*margin: 0 4px/m);
+});

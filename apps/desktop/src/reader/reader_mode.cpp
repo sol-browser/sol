@@ -1,4 +1,5 @@
 #include "reader/reader_mode.h"
+#include "web_url.h"
 #include <windows.h>
 #include <filesystem>
 #include <fstream>
@@ -277,7 +278,7 @@ void ToggleReaderMode(const std::shared_ptr<State>& state) {
     state->Record("reader_left");
     return;
   }
-  if (!url.starts_with("https://") && !url.starts_with("http://")) { NoArticle(state); return; }
+  if (!HasWebScheme(url)) { NoArticle(state); return; }
   if (Extraction::Busy(page->GetIdentifier())) return;
   state->Record("reader_extract_started");
   Extraction::Start(page, [weak = std::weak_ptr<State>(state), page, url](CefRefPtr<CefDictionaryValue> fields) {

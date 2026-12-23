@@ -1,4 +1,5 @@
 #include "app/browsing_profiles.h"
+#include "integrations/profile_cache.h"
 #include "app/chrome_session_restore.h"
 #include "app/session.h"
 #include "app/windows_locale.h"
@@ -47,6 +48,8 @@ void BrowsingProfiles::AdoptDefault(const std::shared_ptr<State>& state) {
   profile->downloads->SetHistory(profile->history);
   profile->pins = state->session->pinned_extensions;
   profile->install_watch = state->extension_install_watch;
+  if (!state->private_window)
+    profile->integration_cache = IntegrationCache::Open(profile->history, state->profile / "BrowserData", profile->id);
   profiles_.emplace(profile->id, profile);
 }
 std::shared_ptr<BrowsingProfile> BrowsingProfiles::Get(const std::shared_ptr<State>& state, const std::string& id) {
@@ -73,6 +76,8 @@ std::shared_ptr<BrowsingProfile> BrowsingProfiles::Get(const std::shared_ptr<Sta
   profile->downloads = std::make_shared<DownloadManager>(state, state->downloads_directory.empty() ? DownloadManager::DefaultDirectory() : state->downloads_directory);
   profile->downloads->SetHistory(profile->history);
   profile->pins = std::make_shared<PinnedExtensions>(); profile->pins->Load(data / "pinned_extensions.json");
+  if (!state->private_window)
+    profile->integration_cache = IntegrationCache::Open(profile->history, data, id);
   profiles_.emplace(id, profile);
   return profile;
 }
@@ -99,7 +104,14 @@ std::optional<BrowsingProfileData> BrowsingProfiles::Data(const std::shared_ptr<
 }
 void BrowsingProfiles::Forget(const std::string& id) {
   std::lock_guard lock(mutex_);
-  if (id != "default") deleted_.insert(id);
+  if (id != "default") {
+    deleted_.insert(id);
+    if (const auto found = profiles_.find(id); found != profiles_.end()) {
+      found->second->recent_documents.clear();
+      if (auto cache = found->second->integration_cache) { cache->ClearFiles(); cache->ClearAvatars(); }
+      found->second->integration_cache.reset();
+    }
+  }
 }
 void BrowsingProfiles::Readmit(const std::string& id) {
   std::lock_guard lock(mutex_);
@@ -121,6 +133,7 @@ void BrowsingProfiles::Stop() {
   for (const auto& [id,profile] : profiles_) {
     // Clean exit (app/chrome_session_restore.h). The default profile is the global context.
     if (profile->context && profile->initialized) KeepSessionCookiesForNextStart(profile->context);
+    profile->recent_documents.clear();
     profile->install_watch = nullptr;
     if (profile->blocker) { profile->blocker->Stop(); profile->blocker = nullptr; }
     profile->history->Stop();

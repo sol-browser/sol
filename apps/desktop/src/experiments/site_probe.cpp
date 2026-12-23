@@ -1,6 +1,7 @@
 #include "experiments/site_probe.h"
 #include <functional>
 #include "include/base/cef_callback.h"
+#include "include/cef_command_line.h"
 #include "include/cef_request_context.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "site/site_settings.h"
@@ -95,6 +96,20 @@ void WaitForExtensionStore(std::weak_ptr<State> weak, int attempts) {
 void StartSiteProbe(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser>) {
   if (!state->site_probe || state->site_phase != 0) return;
   state->site_phase = 1;
+  if (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-site-settings") == "blocker") {
+    // The ad blocker row only (scripts/site_blocker_smoke.py): once uBO has
+    // started (about 10 s on a fresh profile), open the popover, let it read
+    // uBO (site_blocker_read), then turn blocking off for the site.
+    CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) {
+      auto state = weak.lock(); if (!state || !state->window || !state->panel_popup) return;
+      state->window->Activate();
+      state->panel_popup->Toggle("site", CefRect(500, 8, 28, 28));
+      CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> w) {
+        if (auto s = w.lock(); s && s->panel_popup) s->panel_popup->ProbeClickSelector(".site-blocker input[role=switch]");
+      }, weak), 4000);
+    }, std::weak_ptr<State>(state)), 10000);
+    return;
+  }
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) {
     auto state = weak.lock(); if (!state || !state->window || !state->panel_popup) return;
     state->window->Activate();

@@ -41,6 +41,14 @@ inline std::vector<SidebarMenuItem> SpaceMenuItems(const std::vector<MenuSpace>&
   return {{label(InterfaceMessage::SidebarEditThemeMore),"editTheme","",true,{}},selection,{"","","",false,{}},
     {label(InterfaceMessage::SidebarNewFolderTitle),"newFolder","",true,{}},transfer,{"","","",false,{}},{label(InterfaceMessage::SidebarDeleteSpace),"deleteSpace","",spaces.size()>1,{}}};
 }
+// The "+" at the bottom of the sidebar: what can be made here. SidebarMenu adds the Live Folder.
+inline std::vector<SidebarMenuItem> CreateMenuItems(bool spaces, bool easels, std::string_view locale = "en") {
+  const auto label = [locale](InterfaceMessage entry) { return InterfaceText(locale, entry); };
+  std::vector<SidebarMenuItem> items{{label(InterfaceMessage::SidebarNewFolder), "newFolder", "", true, {}}, {"", "", "", false, {}},
+    {label(InterfaceMessage::SidebarNewSpace), "newSpace", "", spaces, {}}};
+  if (easels) items.push_back({label(InterfaceMessage::MenuNewEasel), "newEasel", "", true, {}});
+  return items;
+}
 // |spaces|: every space in switcher order; |active|: the one on screen.
 inline std::vector<SidebarMenuItem> SidebarMenuItems(const std::vector<MenuNode>& nodes, const std::string& id,
                                                      const std::vector<MenuSpace>& spaces = {}, const std::string& active = "", bool standalone = false,

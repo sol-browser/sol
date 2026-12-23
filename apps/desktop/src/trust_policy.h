@@ -41,14 +41,31 @@ inline bool IsDevToolsWindowUi(int browser, int trusted, bool main_frame, std::s
 // UI profile, each limited to its own IPC commands.
 inline constexpr std::string_view kHistoryUrl = "sol://ui/history.html";
 inline constexpr std::string_view kDownloadsUrl = "sol://ui/downloads.html";
-inline bool IsInternalPageUrl(std::string_view url) { return url == kHistoryUrl || url == kDownloadsUrl; }
+// Easels (docs/easels.md): the list of boards, and one address per board with its id in the path.
+inline constexpr std::string_view kEaselsUrl = "sol://ui/easels.html";
+inline constexpr std::string_view kEaselPrefix = "sol://ui/easel/", kEaselSuffix = ".html";
+// The board's id (a lowercase UUID), or empty for any other address.
+inline std::string_view EaselIdFromUrl(std::string_view url) {
+  if (url.size() != kEaselPrefix.size() + 36 + kEaselSuffix.size() || !url.starts_with(kEaselPrefix) || !url.ends_with(kEaselSuffix)) return {};
+  const auto id = url.substr(kEaselPrefix.size(), 36);
+  for (std::size_t i = 0; i < id.size(); ++i) {
+    const bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+    if (dash ? id[i] != '-' : !((id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f'))) return {};
+  }
+  return id;
+}
+inline std::string EaselUrl(std::string_view id) { return std::string(kEaselPrefix) + std::string(id) + std::string(kEaselSuffix); }
+inline bool IsInternalPageUrl(std::string_view url) {
+  return url == kHistoryUrl || url == kDownloadsUrl || url == kEaselsUrl || !EaselIdFromUrl(url).empty();
+}
 // The short addresses the address bar shows and accepts for them.
 inline std::string_view InternalPageForAddress(std::string_view address) {
-  return address == "sol://history" ? kHistoryUrl : address == "sol://downloads" ? kDownloadsUrl : std::string_view{};
+  return address == "sol://history" ? kHistoryUrl : address == "sol://downloads" ? kDownloadsUrl :
+      address == "sol://easels" ? kEaselsUrl : std::string_view{};
 }
 // What Copy link puts on the clipboard: the short address for those pages.
 inline std::string_view ShownAddress(std::string_view url) {
-  return url == kHistoryUrl ? "sol://history" : url == kDownloadsUrl ? "sol://downloads" : url;
+  return url == kHistoryUrl ? "sol://history" : url == kDownloadsUrl ? "sol://downloads" : url == kEaselsUrl ? "sol://easels" : url;
 }
 inline bool IsInternalPageUi(bool registered_page, bool main_frame, std::string_view url) {
   return registered_page && main_frame && IsInternalPageUrl(url);
@@ -181,6 +198,6 @@ inline bool IsAllowedBrowserSwitch(std::string_view name, bool probe) {
   if (name == "probe-developer-mode") return probe;  // windows/developer_mode.h: developer mode in a probe run.
   return name == "profile-dir" || name == "workspace" || name == "trace-tab-switches" || name == "make-default-browser" || name == "auto-archive-test-clock" || (probe && (name == "probe-report" ||
       name == "probe-url" || name == "probe-navigation" || name == "probe-browsing" || name == "probe-lifecycle" || name == "probe-tabs" || name == "probe-window-transfer" || name == "probe-proxy-auth" ||
-      name == "probe-native-tabs" || name == "probe-embedded-tabs" || name == "probe-workspace" || name == "probe-organization" || name == "probe-input" || name == "probe-chrome-toolbar" || name == "probe-downloads-dir" || name == "probe-screenshots-dir" || name == "probe-downloads" || name == "probe-fullscreen" || name == "probe-permissions" || name == "probe-site-settings" || name == "probe-history" || name == "probe-tab-actions" || name == "probe-audible" || name == "probe-video-frames" || name == "probe-web-audio" || name == "probe-tab-volume" || name == "probe-downloads-page" || name == "probe-extension-popup" || name == "probe-protocols" || name == "probe-close-motion" || name == "probe-sidebar-peek" || name == "probe-sidebar-perf" || name == "probe-pip" || name == "probe-split" || name == "probe-capture-mute" || name == "probe-theme" || name == "probe-spaces" || name == "probe-ua-brand" || name == "probe-boost" || name == "probe-reader" || name == "probe-menu" || name == "probe-screenshot-ask" || name == "probe-private" || name == "probe-little-window" || name == "probe-pin" || name == "probe-backdrop" || name == "probe-link-headers" || name == "probe-unload" || name == "probe-preload-ms" || name == "probe-preload-background" || name == "probe-interface-language" || name == "probe-import" || name == "load-extension"));
+      name == "probe-native-tabs" || name == "probe-embedded-tabs" || name == "probe-workspace" || name == "probe-organization" || name == "probe-input" || name == "probe-chrome-toolbar" || name == "probe-downloads-dir" || name == "probe-screenshots-dir" || name == "probe-downloads" || name == "probe-fullscreen" || name == "probe-permissions" || name == "probe-site-settings" || name == "probe-history" || name == "probe-tab-actions" || name == "probe-audible" || name == "probe-video-frames" || name == "probe-web-audio" || name == "probe-tab-volume" || name == "probe-downloads-page" || name == "probe-extension-popup" || name == "probe-protocols" || name == "probe-close-motion" || name == "probe-sidebar-peek" || name == "probe-sidebar-perf" || name == "probe-pip" || name == "probe-split" || name == "probe-capture-mute" || name == "probe-theme" || name == "probe-spaces" || name == "probe-ua-brand" || name == "probe-boost" || name == "probe-reader" || name == "probe-easel" || name == "probe-easel-board" || name == "probe-menu" || name == "probe-screenshot-ask" || name == "probe-private" || name == "probe-little-window" || name == "probe-pin" || name == "probe-backdrop" || name == "probe-link-headers" || name == "probe-unload" || name == "probe-preload-ms" || name == "probe-preload-background" || name == "probe-interface-language" || name == "probe-import" || name == "load-extension"));
 }
 }  // namespace red

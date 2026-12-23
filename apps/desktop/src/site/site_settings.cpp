@@ -76,10 +76,18 @@ CefRefPtr<CefDictionaryValue> SiteInfo(const std::shared_ptr<State>& state) {
       state->session->preferences->Get().developer_mode && !state->private_window)
     info->SetBool("developer", DeveloperSiteEnabled(state->session->preferences->Get(), state->content->GetMainFrame()->GetURL().ToString()));
   if (const auto key = BoostKeyFromOrigin(origin); !key.empty() && state->session && state->session->boosts) {
-    // The Boost of this exact host (a parent domain's Boost also applies but is edited on that domain).
-    const auto* boost = state->session->boosts->Find(key);
-    auto row = CefDictionaryValue::Create();
-    row->SetString("host", key); row->SetBool("enabled", boost ? boost->enabled : true); row->SetBool("active", boost && !boost->Empty());
+    // This exact host's Boosts, as Zen's site panel lists them (a parent domain's Boost also applies but
+    // is edited on that domain): name and whether it is the active one.
+    auto row = CefDictionaryValue::Create(); row->SetString("host", key);
+    auto boosts = CefListValue::Create();
+    if (const auto* site = state->session->boosts->Site(key)) {
+      for (const auto& entry : site->boosts) {
+        auto item = CefDictionaryValue::Create();
+        item->SetString("id", entry.id); item->SetString("name", entry.name); item->SetBool("active", entry.id == site->active);
+        boosts->SetDictionary(boosts->GetSize(), item);
+      }
+    }
+    row->SetList("boosts", boosts);
     info->SetDictionary("boost", row);
   }
   return info;

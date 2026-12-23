@@ -46,6 +46,7 @@ class PasswordsWindow;
 class SettingsWindow;
 class WelcomeWindow;
 class BoostWindow;
+struct BoostScatter;
 class UpdateWindow;
 class CaptureWindow;
 class SidebarPeek;
@@ -137,6 +138,9 @@ struct State {
   std::atomic<int> capture_id{-1};
   std::shared_ptr<MenuPopup> menu_popup;
   std::shared_ptr<BoostWindow> boost_window;  // Boost editor, on demand.
+  // Library → Boosts → Edit: "host/id" of the Boost whose editor opens once its site has loaded.
+  std::string boost_pending_edit;
+  long long boost_pending_since = 0;
   std::shared_ptr<UpdateWindow> update_window;  // Check for Updates, on demand.
   std::shared_ptr<CaptureWindow> capture_window;  // Capture (Ctrl+Shift+5), on demand.
   std::shared_ptr<ExtensionCatalog> extensions;  // Web profile extensions (site popover).
@@ -257,11 +261,16 @@ struct State {
   bool menu_probe = false, menu_probe_started = false, menu_done = false, menu_page = false, menu_translate = false, menu_translate_now = false, menu_edges = false, menu_update = false, menu_update_restart = false, menu_screenshot = false, menu_recent = false, menu_capture = false, menu_capture_tiles = false, menu_settings = false, screenshot_ask_probe = false, menu_copy = false, menu_switcher = false, menu_switcher_empty = false, menu_switcher_again = false;
   int menu_loads = 0;
   bool menu_translate_offer = false;
-  bool boost_probe = false, boost_done = false, boost_store = false, boost_pick = false;
+  bool boost_probe = false, boost_done = false, boost_store = false, boost_pick = false, boost_dark = false;
   int boost_phase = 0;
   std::string boost_origin;
   CefRefPtr<CefRegistration> boost_observer;
   std::map<std::string, std::string> boost_seen;  // frame -> report line.
+  std::shared_ptr<BoostScatter> boost_scatter;  // --probe-boost=pick: the scatter being played.
+  std::string easel_board_probe;  // --probe-easel-board=first|again (experiments/easel_board_probe.h).
+  int easel_board_phase = 0;
+  bool easel_board_done = false;
+  bool easel_probe = false, easel_done = false;  // --probe-easel (experiments/easel_probe.cpp).
   // --probe-reader (experiments/reader_probe.cpp).
   bool reader_probe = false, reader_done = false, reader_busy = false;
   int reader_index = -1, reader_generation = 0;

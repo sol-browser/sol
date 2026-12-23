@@ -36,6 +36,11 @@ std::string LivePullUrl(const LivePull& pull) {
 std::string GitHubReviewSearchUrl() { return std::string(kSearchBase) + kReviewQuery; }
 std::string GitHubAuthoredSearchUrl() { return std::string(kSearchBase) + kAuthoredQuery; }
 
+std::string GitHubChecksSearchUrl(std::string_view status) {
+  if (status != "success" && status != "pending" && status != "failure") return {};
+  return std::string(kSearchBase) + "is%3Apr+is%3Aopen+archived%3Afalse+involves%3A%40me+sort%3Aupdated-desc+status%3A" + std::string(status);
+}
+
 std::string PlainSearchTitle(std::string_view html, size_t max_bytes) {
   std::string text;
   for (size_t i = 0; i < html.size(); ++i) {
@@ -112,6 +117,11 @@ std::optional<GitHubPullSearch> ParseGitHubPullSearch(std::string_view json) {
     pull.title = PlainSearchTitle(item.Str("hl_title"));
     if (pull.title.empty()) pull.title = "#" + std::to_string(pull.number);
     pull.draft = item.Str("reviewable_state") == "draft";
+    pull.author = PlainSearchTitle(item.Str("author_name"), 80);
+    if (const auto* status = item.Get("status"); status && status->IsObject())
+      pull.status = PlainSearchTitle(status->Str("name"), 64);
+    const auto comments = item.Int("num_comments", -1);
+    if (comments >= 0 && comments <= 1000000) pull.comments = static_cast<int>(comments);
     result.pulls.push_back(std::move(pull));
   }
   return result;

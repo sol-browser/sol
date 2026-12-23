@@ -7,6 +7,30 @@
 #include "include/wrapper/cef_closure_task.h"
 
 namespace red {
+void WorkspaceController::DescribeWelcomeSites(CefRefPtr<CefDictionaryValue> response) const {
+  const auto profile = BrowsingProfileId(tree_);
+  int slots = 12;
+  std::set<std::string> existing;
+  for (const auto& node : tree_.nodes) if (node.favorite && node.profile == profile) {
+    --slots; existing.insert(node.url);
+  }
+  auto sites = CefListValue::Create();
+  for (const auto& site : kWelcomeSites) {
+    auto item = CefDictionaryValue::Create();
+    item->SetString("id", site.id);
+    item->SetString("name", site.name);
+    item->SetBool("saved", existing.contains(site.url));
+    sites->SetDictionary(sites->GetSize(), item);
+  }
+  response->SetList("sites", sites);
+  response->SetInt("slots", slots);
+}
+void WorkspaceController::AddWelcomeFavorites(std::vector<std::string> sites, Reply done) {
+  TreeCommand command{TreeAction::AddWelcomeFavorites};
+  command.expected_revision = tree_.revision;
+  command.welcome_favorites = std::move(sites);
+  Dispatch(std::move(command), std::move(done));
+}
 void WorkspaceController::ChangeProfile(TreeCommand command, Reply done) {
   if (command.expected_revision!=tree_.revision) { done(409,"Workspace changed; retry",nullptr); return; }
   std::set<std::string> spaces(command.spaces.begin(),command.spaces.end());

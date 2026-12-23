@@ -29,7 +29,8 @@ export type TreeNode = { id: string; parentId: string; kind: 'folder' | 'tab'; t
 /** A Live Folder's rows from GitHub (workspace/live_folder_controller.cpp). A row whose pull
  *  request is open in a child tab names that tab; the tab is drawn in the row's place. */
 export type LiveFolderRow = { key: string; url: string; group: 'review' | 'mine'; title: string; repo: string; number: number;
-  draft?: boolean; isNew?: boolean; tabId?: string };
+  draft?: boolean; isNew?: boolean; tabId?: string; author?: string; comments?: number;
+  status?: string; checks?: 'success' | 'pending' | 'failure' };
 export type LiveFolder = { source: 'github'; status: 'loading' | 'ready' | 'signedOut' | 'failed'; loading: boolean;
   updatedAt?: number; rows: LiveFolderRow[]; reviewCount: number };
 const pullUrl = /^https:\/\/github\.com\/[A-Za-z0-9._-]{1,39}\/[A-Za-z0-9._-]{1,100}\/pull\/[1-9][0-9]{0,9}$/u;
@@ -43,6 +44,10 @@ export function validLiveFolder(value: unknown): value is LiveFolder {
         (row.group !== 'review' && row.group !== 'mine') || typeof row.title !== 'string' || !row.title || row.title.length > 300 ||
         typeof row.repo !== 'string' || !row.url.startsWith(`https://github.com/${row.repo}/pull/`) ||
         !integer(row.number) || !row.url.endsWith(`/pull/${row.number}`) ||
+        (row.author !== undefined && (typeof row.author !== 'string' || row.author.length > 80)) ||
+        (row.status !== undefined && (typeof row.status !== 'string' || row.status.length > 64)) ||
+        (row.comments !== undefined && (!integer(row.comments) || row.comments > 1000000)) ||
+        (row.checks !== undefined && !['success', 'pending', 'failure'].includes(row.checks as string)) ||
         (row.draft !== undefined && row.draft !== true) || (row.isNew !== undefined && row.isNew !== true) ||
         (row.tabId !== undefined && (typeof row.tabId !== 'string' || row.tabId.length !== 36))) return false;
     keys.add(row.url);
@@ -101,7 +106,11 @@ export type SplitViewInfo = { anchor: string; focused: string; expanded: string;
 export type DevToolsInfo = { id: number; side: 'right' | 'bottom' | 'left' | 'window'; extent: number; header: DockBounds; divider: DockBounds };
 export type DeviceSettings = { enabled: boolean; width: number; height: number; dpr: number; scale: number; mobile: boolean; touch: boolean };
 export type DevicePreview = DeviceSettings & { id: number; pending: boolean; error: string; effectiveScale: number; toolbar: DockBounds; viewport: DockBounds; area: DockBounds };
-export type LibrarySection = 'spaces' | 'archive' | 'downloads' | 'routes';
+export type LibrarySection = 'spaces' | 'archive' | 'downloads' | 'routes' | 'boosts' | 'easels';
+export type CalendarMeeting = {
+  id: string; revision: number; index: number; title: string;
+  start: number; end: number; expires: number; tileOnly?: boolean;
+};
 export type Snapshot = { revision: number; canGoBack: boolean; canGoForward: boolean; probeMode: boolean;
   workspaceEnabled?: boolean; schemaVersion?: number; treeRevision?: number; ready?: boolean; error?: string; browserFullscreen?: boolean;
   windowKind?: 'workspace' | 'standalone';
@@ -117,6 +126,8 @@ export type Snapshot = { revision: number; canGoBack: boolean; canGoForward: boo
   whatsappUnread?: number;
   /** Reddit's unread bell notifications plus chats (integrations/reddit_unread.h), without a loaded Reddit tab; absent when unknown. */
   redditUnread?: number;
+  mailUnread?: string[];
+  meetings?: CalendarMeeting[];
   searchEngine?: SearchEngine; searchSuggestions?: boolean; siteSearches?: SiteSearch[]; siteSearchActivation?: SiteSearchActivation; shortcutLabels?: Record<string, string>;
   splitView?: SplitViewInfo;
   linkPeek?: LinkPeekInfo;
@@ -435,7 +446,7 @@ export type Command = { method: 'browser.getSnapshot' | 'navigation.back' | 'nav
   /** The page card started Library glide |id| |elapsed| ms ago; the native page edge follows its clock. */
   | { method: 'library.glideStarted'; id: number; elapsed: number }
   /** The sidebar's Create Space form; its theme is previewed by the spaceTheme editor. */
-  | { method: 'space.startCreate' } | { method: 'space.cancelDraft'; themed: boolean; library: boolean }
+  | { method: 'easel.new' } | { method: 'space.startCreate' } | { method: 'space.cancelDraft'; themed: boolean; library: boolean }
   | { method: 'space.createDraft'; title: string; icon: string; themed: boolean; library: boolean; profileId?: string }
   /** Library: the window's modal confirms before a Space is deleted. */
   | { method: 'space.confirmDelete'; id: string }
@@ -469,7 +480,8 @@ export type Command = { method: 'browser.getSnapshot' | 'navigation.back' | 'nav
   | { method: 'tab.setIntegration'; id: string; provider: IntegrationId; enabled: boolean }
   | { method: 'panel.open'; kind: 'archive' | 'downloads' | 'site' | 'history' | 'space' | 'newSpace' | 'spaceTheme' | 'translation';
       x: number; y: number; width: number; height: number; offerId?: number }
-  | { method: 'integration.preview'; id: string; x: number; y: number; width: number; height: number }
+  | { method: 'integration.joinMeeting' | 'integration.dismissMeeting'; id: string; revision: number; index: number }
+  | { method: 'integration.preview'; id: string; pull?: string; x: number; y: number; width: number; height: number }
   | { method: 'navigation.load'; url: string }
   | { method: 'developer.action'; id: string; action: 'copy' | 'portrait' | 'capture' | 'console' | 'network' | 'inspect' | 'site' }
   | { method: 'developer.action'; id: string; action: 'navigate'; url: string }
@@ -483,7 +495,7 @@ export type Command = { method: 'browser.getSnapshot' | 'navigation.back' | 'nav
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 export const sidebarMenuActions = ['cancel', 'activate', 'expand', 'rename', 'folderIcon', 'automaticTitle', 'newFolder', 'newTab', 'showArchive', 'restore', 'reset', 'favorites', 'pinned', 'today', 'folder', 'up', 'down', 'close', 'archive', 'removeFolder', 'duplicate', 'detach', 'mute', 'unmute', 'space', 'newSpace', 'split', 'unsplit', 'swapSplit', 'renamePane',
   'copyLink', 'setHome', 'editPinned', 'archiveOthers', 'archiveBelow', 'newSpaceWith', 'editTheme', 'setProfile', 'newProfile', 'exportSpace', 'deleteSpace', 'showXBadge', 'hideXBadge', 'enableIntegration', 'disableIntegration',
-  'newLiveFolder', 'refreshLive', 'convertLive'] as const;
+  'newLiveFolder', 'refreshLive', 'convertLive', 'newEasel'] as const;
 export type SidebarMenuChoice = { action: typeof sidebarMenuActions[number]; targetId: string };
 export function parseSidebarMenuChoice(raw: string): SidebarMenuChoice {
   const choice: unknown = JSON.parse(raw);
@@ -562,6 +574,13 @@ export function parseSnapshot(raw: string): Snapshot {
     || typeof s.probeMode !== 'boolean') throw new Error('Invalid native snapshot');
   if (s.workspaceEnabled === true) {
     if (s.integrations !== undefined && !validIntegrationSettings(s.integrations)) throw new Error('Invalid integrations');
+    if (s.mailUnread !== undefined && (!Array.isArray(s.mailUnread) || s.mailUnread.length > 96 ||
+        s.mailUnread.some(id => typeof id !== 'string' || id.length !== 36))) throw new Error('Invalid unread mail tabs');
+    if (s.meetings !== undefined && (!Array.isArray(s.meetings) || s.meetings.length > 96 ||
+        s.meetings.some(m => !object(m) || typeof m.id !== 'string' || m.id.length !== 36 ||
+          !integer(m.revision) || !integer(m.index) || m.index >= 8 || typeof m.title !== 'string' ||
+          m.title.length > 400 || !integer(m.start) || !integer(m.end) || m.end <= m.start ||
+          (m.tileOnly !== undefined && typeof m.tileOnly !== 'boolean') || !integer(m.expires)))) throw new Error('Invalid calendar reminders');
     for (const field of ['xUnread', 'whatsappUnread', 'redditUnread'])
       if (s[field] !== undefined && (!integer(s[field]) || (s[field] as number) < 0 || (s[field] as number) > 999999)) throw new Error('Invalid unread count');
     if (s.searchEngine !== undefined && !['google','duckduckgo','bing','brave'].includes(String(s.searchEngine))) throw new Error('Invalid search engine');
@@ -675,7 +694,7 @@ export function parseSnapshot(raw: string): Snapshot {
       if (typeof s.activeSpace !== 'string' || (s.windowKind !== 'standalone' && !seen.has(s.activeSpace))) throw new Error('Invalid active space');
     }
     if (typeof s.sidebarVisible !== 'boolean' || (s.libraryOpen !== undefined && typeof s.libraryOpen !== 'boolean') ||
-        (s.librarySection !== undefined && s.librarySection !== 'archive' && s.librarySection !== 'spaces' && s.librarySection !== 'downloads' && s.librarySection !== 'routes') || !object(s.contentBounds)
+        (s.librarySection !== undefined && s.librarySection !== 'archive' && s.librarySection !== 'spaces' && s.librarySection !== 'downloads' && s.librarySection !== 'routes' && s.librarySection !== 'boosts' && s.librarySection !== 'easels') || !object(s.contentBounds)
       || !integer(s.contentBounds.x) || !integer(s.contentBounds.y)
       || !integer(s.contentBounds.width) || s.contentBounds.width < 1
       || !integer(s.contentBounds.height) || s.contentBounds.height < 1) throw new Error('Invalid workspace layout');

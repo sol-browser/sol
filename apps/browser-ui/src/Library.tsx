@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
-import { Archive, ArrowLeft, Brush, ChevronLeft, ChevronRight, Download, Ellipsis, Folder, Layers2, Move, Plus, RotateCcw, Route } from 'lucide-react';
+import { Archive, ArrowLeft, Brush, ChevronLeft, ChevronRight, Download, Ellipsis, Folder, Layers2, Move, Paintbrush, Plus, Presentation, RotateCcw, Route } from 'lucide-react';
 import { parseArchive, type LibrarySection, type Snapshot, type SpaceInfo, type SpacePlacement,
   type TreeMutation, type TreeNode } from '../../../packages/browser-contracts/src';
 import { openSidebarMenu, request } from './bridge';
 import { Icon } from './Icon';
 import { SiteMark } from './SiteMark';
 import { LibraryRoutes } from './LibraryRoutes';
+import { LibraryBoosts } from './LibraryBoosts';
 import { LibraryDownloads } from './LibraryDownloads';
+import { LibraryEasels } from './LibraryEasels';
 import { LibrarySelect, LibraryTooltip } from './LibrarySelect';
 import { dayKey, dayLabel } from './history-model';
 import { FolderGlyph, hasFolderGlyph } from './FolderGlyph';
@@ -33,7 +35,9 @@ export function Library({ snapshot, mutate, section, select, close, createSpace,
     { id: 'archive', icon: Archive, label: t('sidebar.archive') },
     // A short rail label: "Завантаження" does not fit the rail.
     { id: 'downloads', icon: Download, label: t('library.downloads') },
+    { id: 'easels', icon: Presentation, label: t('easel.list.title') },
     { id: 'routes', icon: Route, label: t('library.routes') },
+    { id: 'boosts', icon: Paintbrush, label: t('library.boosts') },
   ] as const;
   const index = Math.max(0, sections.findIndex(item => item.id === section));
   // The section's content enters from the side of the rail item it came
@@ -55,13 +59,15 @@ export function Library({ snapshot, mutate, section, select, close, createSpace,
         aria-label={t('library.close')} data-tip={t('library.close')} onClick={close}><ArrowLeft size={18} aria-hidden="true" /></button>
     </aside>
     <LibraryContent key={section} direction={shown.direction}>
-      {section !== 'routes' && <h1 className="sr-only">{t(section === 'spaces' ? 'sidebar.spaces' : section === 'downloads' ? 'settings.section.downloads' : 'sidebar.archive')}</h1>}
+      {section !== 'routes' && <h1 className="sr-only">{t(section === 'spaces' ? 'sidebar.spaces' : section === 'downloads' ? 'settings.section.downloads' : section === 'boosts' ? 'library.boosts' : section === 'easels' ? 'easel.list.title' : 'sidebar.archive')}</h1>}
       {error && <p className="library-notice" role="alert">{error}</p>}
       {section === 'spaces' && <LibrarySpaces snapshot={snapshot} mutate={mutate} createSpace={createSpace} editSpace={editSpace}
         openProfiles={openProfiles} />}
       {section === 'archive' && <LibraryArchive snapshot={snapshot} mutate={mutate} />}
       {section === 'downloads' && <LibraryDownloads snapshot={snapshot} />}
+      {section === 'easels' && <LibraryEasels revision={snapshot.treeRevision ?? 0} />}
       {section === 'routes' && <LibraryRoutes spaces={snapshot.spaces ?? []} />}
+      {section === 'boosts' && <LibraryBoosts />}
     </LibraryContent>
   </section>;
 }
@@ -302,7 +308,7 @@ function LibrarySpaces({ snapshot, mutate, createSpace, editSpace, openProfiles 
     setMenuError('');
     const box = button.getBoundingClientRect();
     try {
-      const choice = await openSidebarMenu('', box.left, box.bottom, true, space.id);
+      const choice = await openSidebarMenu('', box.left, box.bottom, 'space', space.id);
       if (choice.action === 'rename') setRename({ id: space.id, title: spaceDisplayName(space, t) });
       else if (choice.action === 'editTheme') await editTheme(space, button);
       else if (choice.action === 'setProfile') await mutate({ method: 'space.profile', id: space.id, profileId: choice.targetId });

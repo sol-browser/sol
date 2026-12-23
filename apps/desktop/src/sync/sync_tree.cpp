@@ -2,6 +2,7 @@
 #include "history/favicon_key.h"
 #include "import/formats/json_lite.h"
 #include "sync/sync_crypto.h"
+#include "trust_policy.h"
 #include "workspace/split_layout.h"
 #include <algorithm>
 #include <climits>
@@ -31,7 +32,9 @@ const TreeNode* RootOf(const TreeSnapshot& tree, const TreeNode& node) {
   for (int depth = 0; current && !current->parent.empty() && depth < 64; ++depth) current = FindNode(tree, current->parent);
   return current;
 }
-bool Synced(const TreeNode& n) { return !n.archived && (n.pinned || n.favorite); }
+// An Easel's board is a file of this PC (docs/easels.md), so its tab stays here too, pinned or not.
+bool LocalBoard(const TreeNode& n) { return !EaselIdFromUrl(n.url).empty() || n.url == kEaselsUrl; }
+bool Synced(const TreeNode& n) { return !n.archived && (n.pinned || n.favorite) && !LocalBoard(n); }
 
 void Field(std::string& out, const char* name, std::string_view value) {
   out += out.size() > 1 ? ",\"" : "\""; out += name; out += "\":"; AppendJsonString(out, value);
@@ -94,7 +97,7 @@ bool ParseNode(const std::string& id, std::string_view value, NodeRecord& out) {
   if (r.favorite ? (!r.node.parent.empty() || r.node.folder || !r.space.empty()) : (r.space.size() != 36 || !r.node.profile.empty())) return false;
   if (r.node.parent == id || (!r.node.parent.empty() && r.node.parent.size() != 36)) return false;
   if (!r.favorite) r.node.profile = "default";
-  if (!ValidNodeFields(r.node)) return false;
+  if (!ValidNodeFields(r.node) || LocalBoard(r.node)) return false;
   out = std::move(r); return true;
 }
 
@@ -383,10 +386,29 @@ TreeApply ApplyTreeValues(const TreeSnapshot& local, const Values& values) {
     }
     nodes.push_back(std::move(n));
   }
-  std::vector<TreeNode> locals;
-  for (const auto& n : local.nodes) if (!Synced(n) && n.parent.empty() && space_ids.contains(n.space) && !records.contains(n.id)) {
-    locals.push_back(n);
-    if (!profile_ids.contains(n.profile)) locals.back().profile = "default";
+  std::vector<TreeNode> locals, nested;  // |nested|: this PC's boards inside synced folders.
+  std::map<std::string, int> favorite_count;
+  for (const auto& n : nodes) if (n.favorite) ++favorite_count[n.profile];
+  const auto pin_in = [&](TreeNode& n, const std::string& space) {
+    n.parent.clear(); n.favorite = false; n.space = space; n.position = kMaxNodes;
+    return space_ids.contains(space);
+  };
+  for (const auto& n : local.nodes) {
+    if (Synced(n) || records.contains(n.id)) continue;
+    TreeNode kept = n;
+    if (!profile_ids.contains(kept.profile)) kept.profile = "default";
+    if (!n.parent.empty()) {
+      if (!LocalBoard(n)) continue;
+      if (const auto parent = records.find(n.parent); parent != records.end() && parent->second.node.folder) { nested.push_back(std::move(kept)); continue; }
+      const auto* root = RootOf(local, n);
+      if (!root || !pin_in(kept, root->space)) continue;  // Its folder is gone: the Space's Pinned.
+    } else if (n.favorite) {
+      if (favorite_count[kept.profile] >= kMaxFavorites) {
+        const auto space = std::find_if(tree.spaces.begin(), tree.spaces.end(), [&](const auto& s) { return s.profile == kept.profile; });
+        if (space == tree.spaces.end() || !pin_in(kept, space->id)) continue;
+      } else ++favorite_count[kept.profile];
+    } else if (!space_ids.contains(n.space)) continue;
+    locals.push_back(std::move(kept));
   }
   std::sort(locals.begin(), locals.end(), [](const auto& a, const auto& b) { return a.position < b.position; });
 
@@ -424,9 +446,16 @@ TreeApply ApplyTreeValues(const TreeSnapshot& local, const Values& values) {
   for (auto& n : nodes) if (!n.parent.empty()) children[n.parent].push_back(&n);
   for (auto& [parent, list] : children) {
     std::sort(list.begin(), list.end(), by_order);
-    for (size_t i = 0; i < list.size(); ++i) list[i]->position = static_cast<int>(i);
   }
+  std::sort(nested.begin(), nested.end(), [](const auto& a, const auto& b) { return a.position < b.position; });
+  for (auto& n : nested) {
+    auto& list = children[n.parent];
+    list.insert(list.begin() + std::min<std::ptrdiff_t>(n.position, std::ssize(list)), &n);
+  }
+  for (auto& [parent, list] : children)
+    for (size_t i = 0; i < list.size(); ++i) list[i]->position = static_cast<int>(i);
   nodes.insert(nodes.end(), locals.begin(), locals.end());
+  nodes.insert(nodes.end(), nested.begin(), nested.end());
   if (nodes.size() > static_cast<size_t>(kMaxNodes)) return out;
   tree.nodes = std::move(nodes);
 

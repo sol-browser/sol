@@ -346,6 +346,9 @@ def main():
         'update_notice_not_covered_by_media': any(d.get('updateClickable') is True for d in documents),
         'floating_restart_routes_to_native_update_handler': any(d.get('restartRouted') is True and d.get('invalidUpdate')==400 for d in documents),
         'both_hosts_use_shared_restart_dispatch': {r['details']['surface'] for r in rows if r['event']=='shared_sidebar_action' and r['details']['method']=='browser.restartToUpdate'} == {'docked','floating'},
+        'both_hosts_reject_non_calendar_meetings': all(
+            {r['details']['surface'] for r in rows if r['event']=='shared_sidebar_action' and r['details']['method']==method}
+            == {'docked','floating'} for method in ('integration.joinMeeting', 'integration.dismissMeeting')),
         'both_hosts_route_integration_cards': {r['details']['surface'] for r in rows if r['event']=='shared_sidebar_action' and r['details']['method']=='integration.preview'} == {'docked','floating'},
         # docs/folder-icons.md: each host saves, draws on a coloured back, refuses a bad name, clears.
         'both_hosts_set_folder_icon': set(folder_icons) == {'docked', 'floating'} and all(
@@ -390,9 +393,9 @@ def main():
             c['composed'] == c['motion_enabled'] for c in cards),
         'integration_hands_off_to_the_visible_window': first('integration_floating').get('settled') is True and
             first('integration_floating').get('hit_testable') is True,
-        # One row per Figma file, named from its titled visit or its address; newest visit sets the time.
-        'integration_uses_real_profile_history_and_filters_spoofs': first('integration_document').get('rows') == ['Abyss Cup', 'Slug Name', 'Drafts', 'Owned recent design'] and
-            first('integration_document').get('times') == ['1970-01-01T00:00:02.600Z', '1970-01-01T00:00:02.400Z', '1970-01-01T00:00:01.500Z', '1970-01-01T00:00:01.000Z'],
+        # The fixture seeds local visits to prove Figma never exposes them.
+        'figma_account_only': first('integration_document').get('rows') == [] and
+            first('integration_document').get('connect') is False and first('integration_document').get('history') is False,
         'integration_rejects_stale_opening': first('integration_document').get('stale', {}).get('code') == 409 and first('integration_document').get('stale', {}).get('message') == 'Integration opening changed',
         'figma_create_rejects_stale_opening': first('integration_document').get('staleCreate', {}).get('code') == 409,
         'figma_create_opens_in_original_pin': first('figma_create_in_pin').get('passed') is True,

@@ -480,6 +480,26 @@ void TestTree() {
   Check(limited.ok && favorites == 12, "favorites limited to 12");
   Check(limited.ok && FindIn(limited.tree, 112) && !FindIn(limited.tree, 112)->favorite && FindIn(limited.tree, 112)->space == Id(1), "extra favorite pinned");
 
+  // An Easel's tab stays on its PC: never in the records, never moved or removed by them.
+  {
+    auto boards = tree;
+    auto in_folder = Node(30, 1, "Board", "sol://ui/easel/00000000-0000-4000-8000-000000000001.html"); in_folder.pinned = true; in_folder.parent = Id(11);
+    auto favorite = Node(31, 6, "Board 2", "sol://ui/easel/00000000-0000-4000-8000-000000000002.html"); favorite.pinned = favorite.favorite = true;
+    auto pinned_board = Node(32, 7, "Easels", "sol://ui/easels.html"); pinned_board.pinned = true; pinned_board.space = Id(1);
+    boards.nodes.push_back(in_folder); boards.nodes.push_back(favorite); boards.nodes.push_back(pinned_board);
+    Check(red::TreeStore::ValidateSnapshot(boards), "sample with boards is valid");
+    Check(TreeValues(boards) == values, "boards are not in the records");
+    auto same_boards = ApplyTreeValues(boards, values);
+    Check(same_boards.ok && !same_boards.changed, "applying the records keeps boards where they are");
+    auto no_folder = values; no_folder.erase("node/" + Id(11)); no_folder.erase("node/" + Id(12));
+    auto moved = ApplyTreeValues(boards, no_folder);
+    Check(moved.ok && FindIn(moved.tree, 30) && FindIn(moved.tree, 30)->pinned && FindIn(moved.tree, 30)->space == Id(1), "a board outlives its folder");
+    auto crowded = ApplyTreeValues(boards, many_values);
+    int crowded_favorites = 0;
+    if (crowded.ok) for (const auto& n : crowded.tree.nodes) crowded_favorites += n.favorite;
+    Check(crowded.ok && crowded_favorites == 12 && FindIn(crowded.tree, 31) && !FindIn(crowded.tree, 31)->favorite, "a board makes room for synced Favorites");
+  }
+
   // Damaged records are ignored, never applied.
   auto bad = values;
   bad["node/" + Id(13)] = "{\"parent\":\"\",\"section\":\"pinned\",\"space\":\"" + Id(1) + "\",\"profile\":\"\",\"folder\":false,\"title\":\"x\",\"custom_title\":false,\"url\":\"javascript:alert(1)\",\"order\":0}";

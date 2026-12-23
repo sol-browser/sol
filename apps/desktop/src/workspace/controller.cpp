@@ -1,4 +1,5 @@
 #include "windows/browser_dialogs.h"
+#include <ctime>
 #include "web_url.h"
 #include "windows/page_animations.h"
 #include "include/cef_command_line.h"
@@ -221,11 +222,11 @@ void WorkspaceController::Start() {
   const auto path = data_->path;
   worker_->GetTaskRunner()->PostTask(CefCreateClosureTask(base::BindOnce(
       [](std::shared_ptr<WorkspaceController> self, std::filesystem::path path, std::string initial_url, bool seed_default,
-          std::string title, bool custom_title, bool standalone, Theme theme, bool main_scope) {
+          std::string title, bool custom_title, bool standalone, Theme theme, bool main_scope, std::string locale, bool fresh) {
         std::error_code error;
         if (path != ":memory:") std::filesystem::create_directories(path.parent_path(), error);  // A private window's sidebar is in memory.
         self->data_->store = std::make_unique<TreeStore>();
-        auto result = error ? TreeResult{500, "Cannot create workspace directory", {}, {}} : self->data_->store->Open(path);
+        auto result = error ? TreeResult{500, "Cannot create workspace directory", {}, {}} : self->data_->store->Open(path, main_scope ? locale : "", fresh);
         // Folders of profiles deleted earlier, before any website profile loads (docs/profiles.md).
         if (result && main_scope) {
           std::set<std::string> live;
@@ -251,7 +252,7 @@ void WorkspaceController::Start() {
       }, shared_from_this(), path, state->initial_url, external_pending_.empty() && !state->private_window && !state->little_launcher &&
           (state->probe || state->secondary_window || session_->preferences->Get().startup == "restore"),
       state->standalone_window ? state->initial_title : "Start", state->initial_custom_title, state->standalone_window, state->theme,
-      data_ == session_->workspace && path != ":memory:")));
+      data_ == session_->workspace && path != ":memory:", state->probe ? "" : session_->interface_locale, state->fresh_profile)));
 }
 void WorkspaceController::Stop() {
   stopped_ = true;
@@ -545,6 +546,45 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
       ? session_->protected_media->Get(content->GetIdentifier()) : nullptr;
   if (auto peek=DescribeLinkPeek()) result->SetDictionary("linkPeek",peek);
   if (auto media=DescribeMedia()) result->SetList("media",media);
+  if (integration_previews_ && state && !state->private_window) {
+    const auto profile = BrowsingProfileId(tree_);
+    auto meetings = CefListValue::Create();
+    auto unread = CefListValue::Create();
+    std::set<std::string> reminders;
+    for (const auto& n : tree_.nodes) {
+      if (!n.pinned || n.folder || n.archived || BrowsingProfileId(tree_, n.id) != profile) continue;
+      const auto target = PreviewTarget(n.url);
+      const auto provider = target ? LiveIntegration(*target) : std::nullopt;
+      if (!provider || !BrowserIntegrationEnabled(state, provider->id)) continue;
+      const auto cached = integration_previews_->SidebarIndicator(*target);
+      if (!cached) continue;
+      const auto entries = cached->GetList("items");
+      if (provider->IsMail()) {
+        if (unread->GetSize() < 96 && (cached->GetBool("unread") || (entries && entries->GetSize())))
+          unread->SetString(unread->GetSize(), n.id);
+        continue;
+      }
+      const bool restored = !cached->HasKey("revision");
+      const bool actionable = !restored && n.favorite && reminders.insert(*target).second;
+      for (size_t i = 0; entries && i < entries->GetSize(); ++i) {
+        const auto item = entries->GetDictionary(i);
+        if (!item || item->GetBool("reminderDismissed") || !item->HasKey("startAt") || item->GetDouble("endAt") <= item->GetDouble("startAt")) continue;
+        auto meeting = CefDictionaryValue::Create();
+        if (meetings->GetSize() >= 96) break;
+        if (!actionable || !item->HasKey("join")) meeting->SetBool("tileOnly", true);
+        meeting->SetString("id", n.id);
+        meeting->SetString("title", item->GetString("title"));
+        meeting->SetDouble("start", item->GetDouble("startAt"));
+        meeting->SetDouble("end", item->GetDouble("endAt"));
+        meeting->SetDouble("expires", restored ? (std::time(nullptr) + 90) * 1000.0 : cached->GetDouble("expiresAt"));
+        meeting->SetInt("revision", cached->GetInt("revision"));
+        meeting->SetInt("index", static_cast<int>(i));
+        meetings->SetDictionary(meetings->GetSize(), meeting);
+      }
+    }
+    if (unread->GetSize()) result->SetList("mailUnread", unread);
+    if (meetings->GetSize()) result->SetList("meetings", meetings);
+  }
   if (x_unread_) if (const auto count = x_unread_->count()) result->SetInt("xUnread", *count);
   if (reddit_unread_) if (const auto count = reddit_unread_->count()) result->SetInt("redditUnread", *count);
   if (whatsapp_unread_) if (const auto count = whatsapp_unread_->count()) result->SetInt("whatsappUnread", *count);
@@ -1490,9 +1530,10 @@ void WorkspaceController::EnsurePage(const std::string& id) {
     if (state->initial_tab == node.id && !state->initial_page_url.empty()) { url = std::move(state->initial_page_url); state->initial_page_url.clear(); }
 #if RED_CEF_NAVIGATION_STATE
     // A page unloaded for memory comes back with its history, unless something
-    // else asked for another address or its saved address changed since.
+    // else asked for another address or its saved address changed since. Sol's
+    // own pages load anew: only their address gives them the trusted UI profile.
     if (auto saved = discarded_.extract(node.id); saved && saved.mapped().first == url && url == node.url && !state->adopt_page &&
-        !RoutesProtectedMedia(url)) {
+        !IsInternalPageUrl(url) && !RoutesProtectedMedia(url)) {
       if (state->embedded->Create("", node.id)) { restoring_[node.id] = saved.mapped().second; return; }
       creating_.erase(node.id); error_ = "Cannot create page"; return;
     }
@@ -1854,8 +1895,6 @@ void WorkspaceController::OnPageChanged(CefRefPtr<CefBrowser> browser) {
   if (!crashed_.contains(browser->GetIdentifier()) && PageUrlAllowed(url) && !IsReaderUrl(url)) last_urls_[browser->GetIdentifier()] = url;
   if (IsLinkPeekBrowser(browser->GetIdentifier())) { link_peek_url_=url; Publish(); return; }
   Publish();
-  if (integration_previews_ && browser_nodes_.contains(browser->GetIdentifier()))
-    integration_previews_->ObserveOutlookInbox(browser);
   if (stopped_ || shutting_down_ || !closing_.empty() || closing_commits_ || browser->IsLoading() || !loaded_.contains(browser->GetIdentifier())) return;
   const auto binding = browser_nodes_.find(browser->GetIdentifier());
   if (binding == browser_nodes_.end()) return;
@@ -2473,7 +2512,9 @@ int WorkspaceController::SetMuted(const std::string& id, bool muted, std::string
 void WorkspaceController::OpenInternalPage(std::string_view url, const std::string& title) {
   // Reuse an open tab of that page instead of stacking copies.
   for (const auto& node : tree_.nodes) {
-    if (node.folder || node.archived || node.url != url || BrowsingProfileId(tree_,node.id) != BrowsingProfileId(tree_)) continue;
+    // A board has one tab in the whole window: two would save over each other.
+    if (node.folder || node.archived || node.url != url ||
+        (EaselIdFromUrl(url).empty() && BrowsingProfileId(tree_,node.id) != BrowsingProfileId(tree_))) continue;
     auto command = CefDictionaryValue::Create(); command->SetString("method", "tree.activate");
     command->SetString("id", node.id); command->SetDouble("expectedRevision", static_cast<double>(tree_.revision));
     Handle(command, [](int, const std::string&, CefRefPtr<CefDictionaryValue>) {});
@@ -2629,9 +2670,12 @@ void WorkspaceController::OpenDownloads(bool toggle) {
   if (SetLibraryOpen(true) && SetLibrarySection("downloads")) return;
   OpenDownloadsPage();
 }
+void WorkspaceController::OpenEasels() {
+  if (!SetLibraryOpen(true) || !SetLibrarySection("easels")) OpenInternalPage(kEaselsUrl, "Easels");
+}
 bool WorkspaceController::SetLibrarySection(const std::string& section) {
   const auto state = state_.lock();
-  if (!state || !state->library_open || (section != "spaces" && section != "archive" && section != "downloads" && section != "routes")) return false;
+  if (!state || !state->library_open || (section != "spaces" && section != "archive" && section != "downloads" && section != "routes" && section != "boosts" && section != "easels")) return false;
   if (section == state->library_section) return true;
   state->library_section = section;
   SetSidebarVisible(state->sidebar_visible, false, true);

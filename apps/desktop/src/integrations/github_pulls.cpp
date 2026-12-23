@@ -66,12 +66,15 @@ void GitHubPulls::Start() {
   }, weak_from_this(), generation), static_cast<int64_t>(std::chrono::milliseconds(kTimeout).count()));
   Ask(0);
 }
+namespace {
+constexpr const char* kSearchStages[] = {"review", "mine", "success", "pending", "failure"};
+}
 void GitHubPulls::Ask(int step) {
   const auto state = state_.lock();
   if (!state || !profile_ || !profile_->context) { OnReply(generation_, step, 0, {}, true, false); return; }
   if (state->probe) {
     // Probes never reach github.com: the probe supplies each list's answer (or none, a failure).
-    const auto fixture = state->live_github_fixture.find(step == 0 ? "review" : "mine");
+    const auto fixture = state->live_github_fixture.find(kSearchStages[step]);
     const bool known = fixture != state->live_github_fixture.end();
     CefPostTask(TID_UI, base::BindOnce([](std::weak_ptr<GitHubPulls> weak, int g, int s, bool ok, std::string body) {
       if (const auto self = weak.lock()) self->OnReply(g, s, ok ? 200 : 0, std::move(body), true, false);
@@ -79,7 +82,8 @@ void GitHubPulls::Ask(int step) {
     return;
   }
   auto request = CefRequest::Create();
-  request->SetURL(step == 0 ? GitHubReviewSearchUrl() : GitHubAuthoredSearchUrl());
+  request->SetURL(step == 0 ? GitHubReviewSearchUrl() : step == 1 ? GitHubAuthoredSearchUrl() :
+      GitHubChecksSearchUrl(kSearchStages[step]));
   request->SetMethod("GET");
   CefRequest::HeaderMap headers;
   headers.emplace("Accept", "application/json");
@@ -96,12 +100,27 @@ void GitHubPulls::OnReply(int generation, int step, int status, std::string body
   request_ = nullptr;
   pending_.http_status = status;
   const auto page = status == 200 && complete && !redirected && step >= 0 ? ParseGitHubPullSearch(body) : std::nullopt;
-  if (!page) { pending_.status = Status::Failed; Finish(std::move(pending_)); return; }
+  if (status == 401 || redirected) {
+    pending_.status = Status::SignedOut; pending_.review.clear(); pending_.mine.clear();
+    Finish(std::move(pending_)); return;
+  }
+  // Optional check summaries may be rate limited. A timeout or error during
+  // enrichment must not discard the two lists or claim missing checks passed.
+  if (!page) { Finish(std::move(pending_)); return; }
   if (!page->logged_in) { pending_.status = Status::SignedOut; pending_.review.clear(); pending_.mine.clear(); Finish(std::move(pending_)); return; }
-  (step == 0 ? pending_.review : pending_.mine) = page->pulls;
-  if (step == 0) { Ask(1); return; }
-  pending_.status = Status::Ready;
-  Finish(std::move(pending_));
+  if (step < 2) {
+    (step == 0 ? pending_.review : pending_.mine) = page->pulls;
+    if (step == 0) { Ask(1); return; }
+    pending_.status = Status::Ready;
+    if (pending_.review.empty() && pending_.mine.empty()) { Finish(std::move(pending_)); return; }
+  } else {
+    std::set<std::string> matched;
+    for (const auto& pull : page->pulls) matched.insert(LivePullUrl(pull));
+    for (auto* group : {&pending_.review, &pending_.mine})
+      for (auto& pull : *group) if (matched.contains(LivePullUrl(pull))) pull.checks = kSearchStages[step];
+  }
+  if (step < 4) Ask(step + 1);
+  else Finish(std::move(pending_));
 }
 void GitHubPulls::Finish(Answer answer) {
   ++generation_;  // Ends the timeout task for this fetch.

@@ -4,6 +4,7 @@ import logoSvg from '../../../icons/sol-logo.svg?raw';
 import { validTheme, type Theme } from '../../../packages/browser-contracts/src';
 import { Icon } from './Icon';
 import { WindowCaptionIcon } from './WindowCaptionIcon';
+import { siteIcons } from './site-icons';
 import { WelcomeImport } from './WelcomeImport';
 import { Choice, WelcomeCard } from './WelcomeCard';
 import { ThemePanel } from './Theme';
@@ -24,7 +25,9 @@ const STEP_MOVE = 1.1;
 
 type Step = 'intro' | WelcomeStep;
 type SearchEngine = 'google' | 'duckduckgo' | 'bing' | 'brave';
+type WelcomeSite = { id: string; name: string; saved: boolean };
 type WelcomeState = {
+  sites: WelcomeSite[]; slots: number;
   music: boolean; ready: boolean; searchEngine: SearchEngine; contentBlocker: boolean;
   theme?: Theme; spaceId?: string; defaultBrowser: { isDefault?: boolean };
 };
@@ -46,7 +49,9 @@ function parseState(raw: string): WelcomeState | null {
         typeof value?.contentBlocker !== 'boolean') return null;
     // The first space's theme comes once Sol's workspace is ready.
     const themed = validTheme(value.theme) && typeof value.spaceId === 'string' && value.spaceId.length > 0;
-    return { music: value.music, ready: value.ready, searchEngine: value.searchEngine, contentBlocker: value.contentBlocker,
+    const sites = Array.isArray(value.sites) ? value.sites.filter((site: WelcomeSite) =>
+      typeof site?.id === 'string' && typeof site.name === 'string' && typeof site.saved === 'boolean') : [];
+    return { sites, slots: Number.isInteger(value.slots) ? value.slots : 0, music: value.music, ready: value.ready, searchEngine: value.searchEngine, contentBlocker: value.contentBlocker,
       theme: themed ? value.theme : undefined, spaceId: themed ? value.spaceId : undefined,
       defaultBrowser: { isDefault: typeof value.defaultBrowser?.isDefault === 'boolean' ? value.defaultBrowser.isDefault : undefined } };
   } catch { return null; }
@@ -56,7 +61,7 @@ function parseState(raw: string): WelcomeState | null {
  * Sol's first-run window, before the browser: flying through the stars, a black
  * hole forms and light bends round it, Sol's logo appears in its photon ring,
  * "meet the internet, once more."; then the setup, one card per step on a field
- * of the chosen colour (import, colour, search, ad blocking, default browser);
+ * of the chosen colour (import, colour, search, ad blocking, Favorites, default browser);
  * then the browser opens. About 15 s of intro, in time with the welcome music
  * when Sol has one.
  */
@@ -79,6 +84,8 @@ export function Welcome() {
   const [muted, setMuted] = useState(false);
   const [ready, setReady] = useState(false);    // the intro's arrow can be used
   const [error, setError] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
   const [makeDefault, setMakeDefault] = useState(true);
 
   useEffect(() => {
@@ -197,6 +204,11 @@ export function Welcome() {
   // field behind the card is that theme's real background (welcome.css).
   const starting = !state?.ready || !state.theme;
 
+  useEffect(() => {
+    if (step === 'favorites') void welcomeQuery({ method: 'welcome.state' })
+      .then(raw => setState(parseState(raw))).catch(e => setError(String(e)));
+  }, [step]);
+
   let card: ReactNode = null;
   if (step === 'import') card = <WelcomeImport query={welcomeQuery} ready={!!state?.ready} index={index} onDone={forward} />;
   else if (step === 'theme') card = <WelcomeCard index={index} title={t('welcome.theme.title')} detail={t('welcome.theme.detail')} back={back} next={forward} wide>
@@ -218,10 +230,34 @@ export function Welcome() {
         <strong>{t('welcome.no')}</strong>{t('welcome.blocker.no')}</Choice>
     </div>
   </WelcomeCard>;
+  else if (step === 'favorites') {
+    const slots = state?.slots ?? 0;
+    card = <WelcomeCard index={index} title={t('welcome.favorites.title')}
+      detail={t(slots ? 'welcome.favorites.detail' : 'welcome.favorites.full')} back={back} next={forward}
+      nextLabel={picked.length ? undefined : t('welcome.favorites.skip')}>
+      <div className="welcome-sites" role="group" aria-label={t('welcome.favorites.title')}>
+        {state?.sites.map(site => {
+          const selected = site.saved || picked.includes(site.id);
+          return <button type="button" key={site.id} data-name={site.id} className="welcome-option"
+            role="checkbox" aria-checked={selected} disabled={site.saved || (!selected && picked.length >= slots)}
+            onClick={() => setPicked(current => selected ? current.filter(id => id !== site.id) : [...current, site.id])}>
+            <img src={siteIcons.get(site.id)} width="34" height="34" alt="" draggable={false} />
+            {site.name}
+            {selected && <Check size={15} strokeWidth={3} aria-hidden="true" />}
+          </button>;
+        })}
+      </div>
+    </WelcomeCard>;
+  }
   else if (step === 'default') {
     const already = !!state?.defaultBrowser.isDefault;
     card = <WelcomeCard index={index} title={t('welcome.default.title')} detail={t('welcome.default.detail')} back={back}
-      nextLabel={t('welcome.start')} next={() => {
+      busy={saving} nextLabel={t('welcome.start')} next={async () => {
+        if (picked.length) {
+          setSaving(true);
+          try { await welcomeQuery({ method: 'welcome.favorites', sites: picked }); }
+          catch (e) { setSaving(false); setError(e instanceof Error ? e.message : String(e)); return; }
+        }
         // Windows' own Default Apps page confirms the choice; the browser opens meanwhile.
         if (makeDefault && !already) void welcomeQuery({ method: 'welcome.makeDefault' }).catch(() => undefined);
         go('finish');

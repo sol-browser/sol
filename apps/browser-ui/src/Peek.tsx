@@ -3,6 +3,7 @@ import { request, subscribe, treeCommand, type Command, type Snapshot, type Tree
 import { WorkspaceSidebar } from './WorkspaceSidebar';
 import { SidebarResizer } from './SidebarResizer';
 import { applyBackdropTint, applyTheme } from './theme-apply';
+import { useHoverGuard } from './hover-guard';
 
 /** The floating sidebar (sol://ui/peek.html): the docked sidebar's content in
  * its own owned window, shown from the left edge while the docked one is
@@ -23,6 +24,8 @@ export function Peek() {
     ready(); window.addEventListener('resize', ready);
     return () => window.removeEventListener('resize', ready);
   }, [snapshot]);
+  // Stuck :hover after the pointer crosses into the native page (hover-guard.ts).
+  useHoverGuard(true);
   const [error, setError] = useState('');
   const latest = useRef<Snapshot>(undefined);
   const inFlight = useRef(false);
@@ -53,8 +56,10 @@ export function Peek() {
   const field = snapshot.sidebarBackground;
   return <main className="peek-root" style={{
     '--sidebar-size': `${snapshot.sidebarWidth ?? 256}px`,
-    '--peek-field-size': field ? `${field.width}px ${field.height}px` : undefined,
-    '--peek-field-origin': field ? `${-field.x}px ${-field.y}px` : undefined,
+    '--peek-field-width': field ? `${field.width}px` : undefined,
+    '--peek-field-height': field ? `${field.height}px` : undefined,
+    '--peek-field-x': field ? `${-field.x}px` : undefined,
+    '--peek-field-y': field ? `${-field.y}px` : undefined,
   } as CSSProperties}>
     <WorkspaceSidebar snapshot={snapshot} surface="floating" command={send} mutate={action} panel={openPanel} />
     <SidebarResizer width={snapshot.sidebarWidth ?? 256} hidden={false} disabled={!ready}

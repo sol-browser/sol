@@ -87,7 +87,7 @@
     radial-gradient(60% 60% at 8% 95%, oklch(calc(.28 + .34 * var(--l)) calc(.2 * var(--welcome-c)) calc(var(--welcome-hue) - 15)) 0%, transparent 70%),
     oklch(calc(.3 + .5 * var(--l)) calc(.1 * var(--welcome-c)) var(--welcome-hue)));
 }
-.welcome-field::after { content: ''; position: absolute; inset: 0; background: var(--theme-grain, none); mix-blend-mode: overlay; }
+.welcome-field::after { content: ''; position: absolute; inset: 0; background: var(--theme-grain, none); mix-blend-mode: var(--texture-blend, overlay); }
 .welcome-card-slot { display: contents; }
 .welcome-card {
   position: relative; display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 56px;
@@ -100,7 +100,7 @@
 }
 /* The colour card holds Sol's theme editor (Theme.tsx) as it is in Settings, without its title and Save. */
 .welcome-card[data-wide="true"] { width: min(980px, calc(100% - 80px)); height: min(640px, calc(100% - 56px)); grid-template-columns: minmax(0, 330px) minmax(0, 1fr);
-  padding-top: 50px; padding-bottom: 44px; }
+  padding-top: 26px; padding-bottom: 26px; }
 .welcome-card .popover.theme-popover.orbit-editor { width: 100%; max-width: 380px; margin: 0 auto; padding: 18px; border-radius: 22px;
   box-shadow: inset 0 0 0 1px var(--welcome-line), 0 18px 40px -20px rgba(10, 10, 30, .4); }
 .welcome-card .theme-popover > header, .welcome-card .orbit-done { display: none; }
@@ -142,6 +142,11 @@
 }
 
 .welcome-card-side { display: flex; flex-direction: column; justify-content: center; gap: 14px; min-width: 0; min-height: 0; }
+.welcome-sites { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.welcome-sites .welcome-option { flex-direction: column; justify-content: center; min-height: 88px; padding: 8px 0; gap: 6px; font-size: 13px; font-weight: 600; }
+.welcome-sites svg { position: absolute; top: 7px; right: 7px; color: var(--welcome-accent); }
+.welcome-sites img { object-fit: contain; border-radius: 7px; }
+[data-theme="dark"] .welcome-sites [data-name="github"] img { filter: invert(1); }
 .welcome-options { display: grid; gap: 12px; }
 .welcome-options-wide { gap: 14px; }
 .welcome-option {

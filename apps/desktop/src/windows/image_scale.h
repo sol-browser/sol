@@ -16,6 +16,8 @@ std::optional<std::string> PortraitPng(const std::string& encoded, int palette, 
 std::optional<std::string> ScaledJpeg(const std::string& encoded, unsigned max_width, float quality);
 // A rectangle of the picture given as fractions of its size (0..1), as PNG. Empty when nothing is left.
 std::optional<std::string> CroppedPng(const std::string& encoded, double left, double top, double width, double height);
+// Pixels a page without a window painted (32-bit BGRA rows, top down, no gaps) as an opaque PNG.
+std::optional<std::string> PixelsPng(std::string pixels, unsigned width, unsigned height);
 // The picture as a packed Windows bitmap for the clipboard (CF_DIB): a BITMAPINFOHEADER, then 32-bit BGRA rows
 // bottom-up. Empty for pictures over |max_pixels|.
 std::optional<std::string> PackedDib(const std::string& encoded, unsigned long long max_pixels);

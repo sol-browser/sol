@@ -9,7 +9,9 @@ export interface CaptureView { x: number; y: number; width: number; height: numb
  * (the view, or the whole page once |full|). |more|: a (newer) whole-page picture is on its way.
  */
 export interface CaptureState { generation: number; view: CaptureView; page: { width: number; height: number }; picture: CaptureView;
-  full: boolean; more: boolean; boxes: number[]; portrait?: boolean }
+  full: boolean; more: boolean; boxes: number[]; portrait?: boolean;
+  /** Easels the area can go to, newest first; absent where it cannot. */
+  easels?: { id: string; title: string }[] }
 export interface Rect { l: number; t: number; r: number; b: number }
 export type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 export const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -19,7 +21,7 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 export function parseCaptureState(raw: string): CaptureState {
   const value: unknown = JSON.parse(raw);
   if (typeof value !== 'object' || value === null) throw new Error('Invalid capture state');
-  const { generation, view, page, picture, full, more, boxes, portrait } = value as Record<string, unknown>;
+  const { generation, view, page, picture, full, more, boxes, portrait, easels } = value as Record<string, unknown>;
   const v = view as Record<string, unknown> | undefined, p = page as Record<string, unknown> | undefined;
   const c = picture as Record<string, unknown> | undefined;
   if (!Number.isInteger(generation) || !v || !p || !c || ![v.x, v.y, v.width, v.height, p.width, p.height, c.x, c.y, c.width, c.height].every(finite) ||
@@ -27,9 +29,12 @@ export function parseCaptureState(raw: string): CaptureState {
       typeof full !== 'boolean' || typeof more !== 'boolean' || (portrait !== undefined && typeof portrait !== 'boolean') ||
       !Array.isArray(boxes) || boxes.length % 4 !== 0 || boxes.length > 4 * 6000 || !boxes.every(n => Number.isInteger(n)))
     throw new Error('Invalid capture state');
+  const named = (row: unknown): row is { id: string; title: string } => typeof row === 'object' && row !== null &&
+    typeof (row as { id?: unknown }).id === 'string' && typeof (row as { title?: unknown }).title === 'string';
+  if (easels !== undefined && (!Array.isArray(easels) || !easels.every(named))) throw new Error('Invalid capture state');
   const rect = (r: Record<string, unknown>) => ({ x: r.x as number, y: r.y as number, width: r.width as number, height: r.height as number });
   return { generation: generation as number, view: rect(v), page: { width: p.width as number, height: p.height as number }, picture: rect(c),
-    full, more, boxes: boxes as number[], ...(portrait ? { portrait } : {}) };
+    full, more, boxes: boxes as number[], ...(portrait ? { portrait } : {}), ...(easels ? { easels } : {}) };
 }
 
 export const norm = (r: Rect): Rect => ({ l: Math.min(r.l, r.r), t: Math.min(r.t, r.b), r: Math.max(r.l, r.r), b: Math.max(r.t, r.b) });

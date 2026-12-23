@@ -1,7 +1,7 @@
 // The first-run setup (apps/browser-ui/src/Welcome.tsx) in the real React build,
 // driven through Edge's DevTools protocol with a deliberately simulated welcome
 // bridge (no Playwright needed: Node's own WebSocket). It walks the intro and the
-// five setup cards in English and Ukrainian, checks what each one asks the native
+// six setup cards in English and Ukrainian, checks what each one asks the native
 // side, and saves a picture of every card. The native commands themselves
 // (welcome_window.cpp) need a real first run; see docs/sol-plan.md, stage 6.
 //
@@ -18,7 +18,8 @@ const WIDTH = 1120, HEIGHT = 720;  // welcome_window.cpp's kWidth, kHeight
 
 // The welcome bridge as the page sees it (welcome_window.cpp's replies).
 const BRIDGE = `(() => {
-  const state = { music: false, ready: true, searchEngine: 'google', contentBlocker: true,
+  const state = { slots: 2, sites: ['Gmail', 'YouTube', 'Drive', 'Calendar', 'ChatGPT', 'GitHub', 'Notion', 'Reddit', 'Spotify']
+    .map(name => ({ id: name.toLowerCase(), name, saved: name === 'Drive' })), music: false, ready: true, searchEngine: 'google', contentBlocker: true,
     theme: { hue: 307, intensity: 100, mode: 'light', noise: 0, dark: false }, spaceId: 'space-1', defaultBrowser: { isDefault: false } };
   window.__welcome = { requests: [], state };
   window.cefQuery = ({ request, onSuccess, onFailure }) => {
@@ -35,7 +36,7 @@ const BRIDGE = `(() => {
       case 'import.read': return reply({ label: 'Chrome', tabs: 12, bookmarks: 140, history: 5200, passwords: { found: 30, ready: 30 }, notes: [] });
       case 'import.commit': return reply({ label: 'Chrome', tabs: 12, bookmarks: 140, history: 5200, folders: 0, favorites: 0, splits: 0, archived: 0,
         favicons: 0, passwords: { added: 30, existing: 0, failed: 0 }, errors: [] });
-      case 'import.cancel': case 'welcome.music': case 'welcome.finish': case 'welcome.makeDefault': return reply({});
+      case 'import.cancel': case 'welcome.music': case 'welcome.favorites': case 'welcome.finish': case 'welcome.makeDefault': return reply({});
       case 'welcome.state': return reply(state);
       default: setTimeout(() => onFailure(400, 'Unexpected ' + c.method), 0);
     }
@@ -137,7 +138,7 @@ async function run(lang, port) {
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.welcome-browser')].map(b => b.dataset.browser + ':' + b.disabled)`),
       ['chrome:false', 'edge:false', 'arc:true', 'zen:true']);
     let card = await picture('1-import');
-    assert.equal(card.count, lang === 'uk' ? '01 з 05' : '01 of 05');
+    assert.equal(card.count, lang === 'uk' ? '01 з 06' : '01 of 06');
     await click('.welcome-browser[data-browser="edge"]');
     await click('.welcome-primary');
     await until(`!!document.querySelector('.welcome-types')`, 'data types');
@@ -188,18 +189,39 @@ async function run(lang, port) {
     await click('.welcome-option[data-name="yes"]');
     await until(`document.querySelector('.welcome-option[data-name="yes"]').getAttribute('aria-checked') === 'true'`, 'yes chosen');
     await click('.welcome-primary');
-    // 5. Default browser: Yes asks Windows when the setup ends.
+    await until(`document.querySelectorAll('.welcome-sites button').length === 9`, 'Favorites');
+    await until(`Array.from(document.querySelectorAll('.welcome-sites button')).every(button => {
+      const icon = button.querySelector('img');
+      return icon?.src.startsWith('data:image/') && icon.complete && icon.naturalWidth > 0;
+    })`, 'nine offline site icons');
+    assert.ok(await evaluate(`document.querySelector('[data-name="drive"]').disabled`));
+    if (lang === 'en') {
+      await click('[data-name="gmail"]');
+      await click('[data-name="github"]');
+      assert.ok(await evaluate(`document.querySelector('[data-name="reddit"]').disabled`));
+    }
+    await picture('5-favorites');
+    await click('.welcome-primary');
+    await until(`!!document.querySelector('[data-step="default"]')`, 'last step');
+    await click('.welcome-back');
+    await until(`!!document.querySelector('.welcome-sites')`, 'back to Favorites');
+    assert.equal(await evaluate(`document.querySelectorAll('.welcome-sites [aria-checked="true"]').length`), lang === 'en' ? 3 : 1);
+    await click('.welcome-primary');
+    // 6. Default browser: Yes asks Windows when the setup ends.
     await until(`!!document.querySelector('.welcome-option[data-name="yes"][aria-checked="true"]')`, 'default card');
-    card = await picture('5-default');
-    assert.equal(card.count, lang === 'uk' ? '05 з 05' : '05 of 05');
+    card = await picture('6-default');
+    assert.equal(card.count, lang === 'uk' ? '06 з 06' : '06 of 06');
     await click('.welcome-primary');
     await until(`window.__welcome.requests.some(r => r.method === 'welcome.finish')`, 'finish', 5000);
     assert.equal((await requests('welcome.makeDefault')).length, 1);
+    assert.deepEqual(await requests('welcome.favorites'), lang === 'en' ? [{ method: 'welcome.favorites', sites: ['gmail', 'github'] }] : []);
     report.requests = (await evaluate(`window.__welcome.requests.map(r => r.method)`));
     assert.deepEqual(cdp.errors, [], `${lang}: page errors`);
     return report;
   } finally {
-    cdp.close(); edge.kill();
+    await Promise.race([cdp.send('Browser.close').catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+    cdp.close();
+    if (edge.exitCode === null) edge.kill();
     await new Promise(r => setTimeout(r, 300));
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   }

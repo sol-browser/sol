@@ -98,7 +98,7 @@ belong to several Spaces, so your browsing stays connected where you want it.
 ## <img src="assets/readme/feature-essentials.svg" width="26" height="26" alt=""> Everything else you need
 
 - **Command bar:** search the web, your open tabs and history, or a site directly.
-- **Integrations:** hover a pinned Gmail, Outlook, Google Calendar or Figma tab
+- **Integrations:** hover a pinned Gmail, Google Calendar, Figma or Notion tab
   for unread mail, today's agenda or recent files; WhatsApp and X show unread badges.
 - **Page translation:** translate pages on your device, with no text sent to a server.
 - **Media:** Picture-in-Picture and media controls in the sidebar; Netflix,
@@ -106,7 +106,8 @@ belong to several Spaces, so your browsing stays connected where you want it.
 - **Screenshots:** capture a region, the visible page or the whole page.
 - **Passwords:** saving, autofill and passkeys.
 - **Extensions and blocking:** Chrome extensions, and uBlock Origin built in.
-- **Boosts:** restyle any site with your own CSS.
+- **Easels:** boards for sketches, notes, pictures and live pieces of web pages.
+- **Boosts:** give a site your own colors, font and dark mode, hide parts of it, or write CSS.
 - **Sync:** your Spaces, pins and passwords on every PC, through your own cloud folder.
 - And the basics: downloads, Chrome's print preview and keyboard shortcuts you can change.
 
@@ -127,9 +128,9 @@ Arc for macOS, including its signature features.
 | Command bar and tab search | ✓ | ✓ |
 | Picture-in-Picture | ✓ | ✓ |
 | Chrome extensions | ✓¹ | ✓ |
-| Website styling (CSS Boosts) | Not polished | ✓ |
+| Website styling (CSS Boosts) | ✓ | ✓ |
 | JavaScript Boosts | No | ✓ |
-| Easels | No | ✓ |
+| Easels | ✓ | ✓ |
 | GitHub Live Folders | ✓ | ✓ |
 | Air Traffic Control | ✓ | ✓ |
 | AI tools / Arc Max | No | ✓ |
@@ -137,8 +138,6 @@ Arc for macOS, including its signature features.
 | Sync across devices | Beta² | Arc Sync |
 | Built-in ad blocker | ✓³ | Via extensions |
 | Protected streaming (Netflix, Spotify) | Experimental⁴ | ✓ |
-
-**Not polished**: available, with rough edges.
 
 ¹ Chrome extension support is nearly complete, with work planned on the remaining
 compatibility gaps.
@@ -164,8 +163,8 @@ Feature availability does not imply identical behavior.
 Arc references: [macOS release notes](https://resources.arc.net/hc/en-us/articles/20498293324823-Arc-for-macOS-2024-2026-Release-Notes),
 [2023 macOS release notes](https://resources.arc.net/hc/en-us/articles/20498377604887-Arc-for-macOS-2023-Release-Notes)
 and [feature and account FAQ](https://resources.arc.net/hc/en-us/articles/44413577819159-Arc-Sunset-Frequently-Asked-Questions).
-Arc availability reflects November 2026; The Browser Company has announced
-[Arc's sunset on December 22, 2026](https://resources.arc.net/hc/en-us/articles/44412972248471-Arc-Sunset-Key-Dates-and-What-to-Expect).
+Arc availability reflects November 2026. The Browser Company
+[shut Arc down on December 22, 2026](https://resources.arc.net/hc/en-us/articles/44412972248471-Arc-Sunset-Key-Dates-and-What-to-Expect).
 
 </details>
 

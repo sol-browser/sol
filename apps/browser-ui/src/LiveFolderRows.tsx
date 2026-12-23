@@ -7,9 +7,10 @@ import { useMessages } from './i18n';
 /** A GitHub Live Folder's rows under its tabs (docs/live-folders.md): review requests, then the
  *  user's own pull requests. A row opened in a tab is drawn as that tab, in the row's place.
  *  Rows are addressed by key only; native opens the URL GitHub gave it. */
-export function LiveFolderRows({ folder, live, tabs, busy, renderTab, open, signIn, refresh }: {
+export function LiveFolderRows({ folder, live, tabs, busy, renderTab, open, signIn, refresh, hover, leave }: {
   folder: TreeNode; live: LiveFolder; tabs: Map<string, TreeNode>; busy: boolean;
-  renderTab: (tab: TreeNode) => ReactNode; open: (key: string) => void; signIn: () => void; refresh: () => void;
+  hover: (key: string, anchor: HTMLElement) => void; leave: () => void;
+  renderTab: (tab: TreeNode, key: string) => ReactNode; open: (key: string) => void; signIn: () => void; refresh: () => void;
 }) {
   const t = useMessages();
   // Every entry is a row of the folder's own list with a motion key, so it flies out of the
@@ -32,17 +33,19 @@ export function LiveFolderRows({ folder, live, tabs, busy, renderTab, open, sign
   }
   const item = (row: LiveFolderRow) => {
     const tab = row.tabId ? tabs.get(row.tabId) : undefined;
-    if (tab) return renderTab(tab);
+    if (tab) return renderTab(tab, row.key);
     return <li className="tree-node live-item" key={row.key} data-live-key={row.key}>
-      <div className="tree-row live-row" data-new={row.isNew === true} data-draft={row.draft === true} data-motion-key={motion(row.key)}>
+      <div className="tree-row live-row" data-pull={row.key}
+        onPointerEnter={e => { if (e.pointerType !== 'touch' && !e.buttons) hover(row.key, e.currentTarget); }}
+        onPointerLeave={leave} onPointerDown={leave} data-new={row.isNew === true} data-draft={row.draft === true} data-motion-key={motion(row.key)}>
         {/* The same icon cell as a tab row's, so rows and opened tabs line up. */}
         <button type="button" className="node-icon" tabIndex={-1} aria-hidden="true" disabled={busy} onClick={() => open(row.key)}>
           <Icon name={row.draft ? 'pullRequestDraft' : 'pullRequest'} />
         </button>
-        <button type="button" className="node-name" disabled={busy} data-tip={`${row.title}\n${row.repo} #${row.number}`}
+        <button type="button" className="node-name" disabled={busy}
           aria-label={`${row.title}, ${row.repo} #${row.number}${row.draft ? `, ${t('sidebar.live.draft')}` : ''}`}
           onClick={() => open(row.key)}>
-          <span className="live-label"><span className="node-title">{row.title}</span><small>{row.repo} #{row.number}</small></span>
+          <span className="live-label"><span className="node-title">{row.title}</span><small>{row.author ? '@' + row.author : row.repo} · #{row.number}</small></span>
         </button>
       </div>
     </li>;

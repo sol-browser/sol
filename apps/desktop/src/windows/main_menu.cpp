@@ -1,6 +1,7 @@
 #include "app/browsing_profiles.h"
 #include "windows/main_menu.h"
 #include "app/session.h"
+#include "easels/easel_commands.h"
 #include "interface_strings.h"
 #include "navigation/shortcut_settings.h"
 #include <windows.h>
@@ -193,6 +194,10 @@ void ShowMainMenu(const std::shared_ptr<State>& state, const CefRect& anchor) {
   tabs.Add(label(InterfaceMessage::MenuNewTab), "plus", shortcut(Shortcut::NewTab), Chord(labels, "newTab"));
   tabs.Add(label(InterfaceMessage::MenuPinTab), "pin", shortcut(Shortcut::Pin), Chord(labels, "pin"), state->content != nullptr && !standalone);
   tabs.Add(label(InterfaceMessage::MenuNewFolder), "folder", run([](const std::shared_ptr<State>& s) { s->workspace->RequestSidebar("newFolder"); }), "", sidebar);
+  if (!standalone) {
+    tabs.Add(label(InterfaceMessage::MenuNewEasel), "easel", run([](const std::shared_ptr<State>& s) { OpenNewEasel(s); }), "", !state->private_window);
+    tabs.Add(label(InterfaceMessage::MenuEasels), "easel", run([](const std::shared_ptr<State>& s) { s->workspace->OpenEasels(); }), "", !state->private_window);
+  }
   tabs.Separator();
   tabs.Add(label(InterfaceMessage::MenuRecentTab), "history", shortcut(Shortcut::RecentTab), Chord(labels, "recentTab"));
   tabs.Add(label(InterfaceMessage::MenuNextTab), "arrowDown", shortcut(Shortcut::NextTab), Chord(labels, "nextTab"), true, false, "", "nextTab");

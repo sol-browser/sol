@@ -1,5 +1,6 @@
 #include "workspace/controller.h"
 #include "integrations/protected_media_host.h"
+#include "workspace/session_position.h"
 #include "web_url.h"
 #include "app/session.h"
 #include "windows/auto_pip.h"
@@ -73,15 +74,7 @@ void WorkspaceController::OnMediaSession(CefRefPtr<CefBrowser> browser, CefRefPt
       media.paused = !session.playing; media.title = session.title; media.artist = session.artist;
     }
   // The position as the page published it (setPositionState), or the element's (patch 09).
-  session.position = {};
-  if (const auto position = session.active ? info->GetDictionary("position") : nullptr) {
-    const auto number = [&](const char* key) {
-      return position->GetType(key) == VTYPE_INT ? double(position->GetInt(key)) : position->GetDouble(key);
-    };
-    const double duration = number("duration"), at = number("position"), rate = number("rate"), taken = number("time");
-    if (std::isfinite(duration) && std::isfinite(at) && std::isfinite(rate) && std::isfinite(taken) && at >= 0 && duration <= 1e7)
-      session.position = {true, std::max(duration, -1.), std::min(at, 1e7), std::clamp(rate, 0., 16.), taken};
-  }
+  session.position = ReadSessionPosition(info);
   const auto actions = info ? info->GetList("actions") : nullptr;
   session.previous = session.next = false;
   for (size_t i = 0; actions && i < actions->GetSize(); ++i) {

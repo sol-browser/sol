@@ -85,3 +85,21 @@
 body:has(.orbit-editor){overflow-y:auto;scrollbar-width:thin}
 @media(max-width:340px){.popover.theme-popover.orbit-editor{padding:16px}.orbit-editor .orbit-materials{gap:16px}.orbit-editor .orbit-presets{gap:8px}.orbit-editor .orbit-count button{min-width:26px}.orbit-editor .space-name input{font-size:16px}}
 @media(prefers-reduced-motion:reduce){.orbit-editor *{transition:none!important}}
+.orbit-editor .orbit-textures{display:grid;gap:9px;margin-top:12px}
+.orbit-editor .orbit-texture-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.orbit-editor .orbit-texture-sets{display:flex;gap:2px;padding:3px;background:var(--orbit-well);border-radius:11px;box-shadow:inset 0 1px 4px #0004,0 1px #ffffff07}
+.orbit-editor .orbit-texture-sets button{height:22px;padding:0 10px;border-radius:8px;background:transparent;color:var(--orbit-muted);font-size:11px;font-weight:500}
+.orbit-editor .orbit-texture-sets button:hover{color:var(--orbit-ink)}
+.orbit-editor .orbit-texture-sets button[aria-pressed=true]{background:linear-gradient(145deg,#ffffff19,#ffffff08);box-shadow:inset 0 1px #ffffff14,0 2px 4px #0004;color:var(--orbit-ink)}
+.orbit-editor[data-appearance=light] .orbit-texture-sets button[aria-pressed=true]{background:linear-gradient(145deg,#ffffffd0,#ffffff80);box-shadow:0 1px 3px #0002}
+.orbit-editor .orbit-texture-name{min-width:0;color:var(--orbit-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orbit-editor .orbit-texture-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:7px}
+.orbit-editor .orbit-texture-row[hidden]{display:none}
+/* Swatches are small chips of the real thing: a soft top light and a hairline
+   rim make them read as objects; the chosen one gets a ring set off by a gap. */
+.orbit-editor .orbit-texture-row button{position:relative;display:block;width:100%;height:44px;padding:0;border-radius:11px;overflow:hidden;background:var(--orbit-well);box-shadow:0 1px 3px #0003;transition:box-shadow .15s,filter .15s}
+.orbit-editor .orbit-texture-row button::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 1px #ffffff26,inset 0 0 0 1px #00000018;background:linear-gradient(180deg,#ffffff14,transparent 45%)}
+.orbit-editor .orbit-texture-row button:hover{filter:brightness(1.06)}
+.orbit-editor .orbit-texture-row button[aria-pressed=true]{box-shadow:0 0 0 2px var(--orbit-surface),0 0 0 3.5px var(--orbit-ink)}
+.orbit-editor .orbit-texture-row button:focus-visible{outline:2px solid #b8a5ee;outline-offset:3px}
+.orbit-editor .orbit-texture-row img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
