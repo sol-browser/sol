@@ -101,6 +101,7 @@ class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
   void Settle(Level& level);
   void Select(Level& level, int row, bool keyboard);
   void Scroll(Level& level, int offset);
+  void Wheel(HWND hit, int delta);
   int Hit(const Level& level, int x, int y) const;
   RECT RowScreenBounds(const Level& level, int row) const;
   Level* ProbeLevel(int index);

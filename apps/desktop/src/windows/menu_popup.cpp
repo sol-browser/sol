@@ -513,6 +513,12 @@ bool MenuPopup::ProbeSlide(int index, std::string_view key, int value) {
   return true;
 }
 
+// Scrolls the open menu whose window is under the pointer.
+void MenuPopup::Wheel(HWND hit, int delta) {
+  const auto target = std::ranges::find_if(levels_, [hit](const Level& level) { return level.open && level.window == hit; });
+  if (target != levels_.end()) Scroll(*target, target->scroll - delta * kRow * 3 / WHEEL_DELTA);
+}
+
 LRESULT CALLBACK MenuPopup::WindowProc(HWND window, UINT message, WPARAM w, LPARAM l) {
   if (message == WM_NCCREATE) {
     auto* created = static_cast<Level*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
@@ -574,15 +580,9 @@ LRESULT CALLBACK MenuPopup::WindowProc(HWND window, UINT message, WPARAM w, LPAR
       KillTimer(window, kHover);
       if (level->open && level->expanded < 0 && !level->keyboard) popup->Select(*level, -1, false);
       return 0;
-    case WM_MOUSEWHEEL: {
-      const auto hit = WindowFromPoint({GET_X_LPARAM(l), GET_Y_LPARAM(l)});
-      if (level->dragging >= 0) return 0;
-      for (auto& target : popup->levels_) if (target.open && target.window == hit) {
-        popup->Scroll(target, target.scroll - GET_WHEEL_DELTA_WPARAM(w) * kRow * 3 / WHEEL_DELTA);
-        break;
-      }
+    case WM_MOUSEWHEEL:
+      if (level->dragging < 0) popup->Wheel(WindowFromPoint({GET_X_LPARAM(l), GET_Y_LPARAM(l)}), GET_WHEEL_DELTA_WPARAM(w));
       return 0;
-    }
     case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
       if (level->open) {
         level->pressed = popup->Hit(*level, Dips(GET_X_LPARAM(l), level->dpi) - kShadow, Dips(GET_Y_LPARAM(l), level->dpi) - kShadow);
