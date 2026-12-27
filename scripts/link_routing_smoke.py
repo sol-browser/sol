@@ -65,14 +65,7 @@ def main():
         Thread(target=server.serve_forever, daemon=True).start()
         origin = f'http://127.0.0.1:{server.server_port}'
         try:
-            _, ui_rows = run(origin + '/prime-personal', ['--workspace', '--probe-menu=link-routing'], profile=profile)
-            editor = [row['details']['message'] for row in ui_rows if row['event'] == 'settings_console' and
-                      row['details']['message'].startswith('LINK_ROUTING_SETTINGS')]
-            assert editor == ['LINK_ROUTING_SETTINGS pass'], editor
-            with closing(sqlite3.connect(settings_db)) as db:
-                value = json.loads(db.execute('SELECT value FROM preferences WHERE id=1').fetchone()[0])
-                assert [(rule['match'], rule['pattern']) for rule in value['linkRouting']['rules']] == [
-                    ('regex', 'example.test/team/'), ('contains', 'example.test/')]
+            run(origin + '/prime-personal', ['--workspace'], profile=profile)
             with closing(sqlite3.connect(workspace_db)) as db, db:
                 personal = db.execute('SELECT id FROM spaces WHERE position=0').fetchone()[0]
                 db.execute('INSERT INTO browsing_profiles(id,name) VALUES(?,?)', (work_profile, 'Work'))

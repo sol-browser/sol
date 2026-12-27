@@ -31,6 +31,21 @@ int main() {
   check(!Find(menu, "setHome") && !Find(menu, "editPinned") && !Find(menu, "today"), "Today has no pinned-page actions");
   check(!Find(menu, "automaticTitle"), "automatic tab needs no reset-name action");
   check(Find(menu, "mute") && Find(menu, "mute")->enabled && !Find(menu, "unmute"), "live tab: mute");
+  // Volume: absent in silence, right under Mute for a page playing sound; a split names its sites.
+  auto quiet = red::SidebarMenuItems(nodes, "today"), playing = quiet, pair = quiet;
+  red::AddVolumeItems(quiet, {});
+  red::AddVolumeItems(playing, {{"https://music.example/", 60}, {"", 100}});
+  red::AddVolumeItems(pair, {{"https://www.a.example/", 100}, {"https://b.example:8443/", 0}, {"https://b.example:8443/", 0}});
+  const auto mute = std::find_if(playing.begin(), playing.end(), [](const auto& item) { return item.action == "mute"; });
+  check(!Find(quiet, "volume", "https://music.example/"), "no volume without sound");
+  check(mute != playing.end() && mute + 1 != playing.end() && (mute + 1)->volume == 60 && (mute + 1)->target == "https://music.example/" &&
+        (mute + 1)->label == "Volume" && playing.size() == quiet.size() + 1, "a tab playing sound: volume under mute");
+  check(pair.size() == quiet.size() + 2 && Find(pair, "volume", "https://www.a.example/")->label == "a.example" &&
+        Find(pair, "volume", "https://b.example:8443/")->label == "b.example:8443", "split panes: one volume per site");
+  check(Find(menu, "keepLoaded") && !Find(menu, "keepLoaded")->checked && !Find(red::SidebarMenuItems(nodes, "folder"), "keepLoaded"), "tabs, not folders, can be kept loaded");
+  nodes[0].keep_loaded = true;
+  check(Find(red::SidebarMenuItems(nodes, "today"), "allowUnload") && Find(red::SidebarMenuItems(nodes, "today"), "allowUnload")->checked, "a kept tab shows a check");
+  nodes[0].keep_loaded = false;
   nodes[0].muted = true;
   check(Find(red::SidebarMenuItems(nodes, "today"), "unmute") && !Find(red::SidebarMenuItems(nodes, "today"), "mute"), "muted tab offers unmute");
   nodes[0].muted = false;

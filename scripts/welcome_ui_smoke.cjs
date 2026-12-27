@@ -17,7 +17,12 @@ const EDGE = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C
 const WIDTH = 1120, HEIGHT = 720;  // welcome_window.cpp's kWidth, kHeight
 
 // The welcome bridge as the page sees it (welcome_window.cpp's replies).
+// `arc`: everything comes over except what only Arc itself can read.
+const ARC = { label: 'Arc', spaces: 5, tabs: 109, folders: 17, favorites: 6, splits: 2, archived: 179, bookmarks: 40, history: 5200, favicons: 90 };
+const EXTENSIONS = ['1Password – Password Manager', 'Dark Reader', 'Grammarly: AI Writing Assistant and Grammar Checker App', 'React Developer Tools', 'Raindrop.io', 'SponsorBlock',
+  'Stylus', 'Vimium', 'Wappalyzer'].map((name, i) => ({ id: String.fromCharCode(97 + i).repeat(32), name }));
 const BRIDGE = `(() => {
+  const arc = location.search.includes('arc');
   const state = { slots: 2, sites: ['Gmail', 'YouTube', 'Drive', 'Calendar', 'ChatGPT', 'GitHub', 'Notion', 'Reddit', 'Spotify']
     .map(name => ({ id: name.toLowerCase(), name, saved: name === 'Drive' })), music: false, ready: true, searchEngine: 'google', contentBlocker: true,
     theme: { hue: 307, intensity: 100, mode: 'light', noise: 0, dark: false }, spaceId: 'space-1', defaultBrowser: { isDefault: false } };
@@ -31,10 +36,17 @@ const BRIDGE = `(() => {
       case 'welcome.contentBlocker': state.contentBlocker = c.value; return reply(state);
       case 'import.sources': return reply({ sources: [
         { id: 'chrome', name: 'Chrome', profiles: [{ id: '0', name: 'Person 1' }] },
+        ...(arc ? [{ id: 'arc', name: 'Arc', profiles: [{ id: '3', name: 'Default' }] }] : []),
         { id: 'edge', name: 'Edge', profiles: [{ id: '1', name: 'Personal' }, { id: '2', name: 'Work' }] }] });
       case 'welcome.browserIcons': return reply({ icons: {} });
-      case 'import.read': return reply({ label: 'Chrome', tabs: 12, bookmarks: 140, history: 5200, passwords: { found: 30, ready: 30 }, notes: [] });
-      case 'import.commit': return reply({ label: 'Chrome', tabs: 12, bookmarks: 140, history: 5200, folders: 0, favorites: 0, splits: 0, archived: 0,
+      case 'import.read': if (arc) return reply({ ...${JSON.stringify(ARC)}, passwords: { found: 64, ready: 0, appBound: 64 },
+        notes: [{ id: 'arcSkipped', count: 3 }, { id: 'arcArchive', count: 0 }], extensions: ${JSON.stringify(EXTENSIONS)} });
+        return reply({ label: 'Chrome', tabs: 12, bookmarks: 140, history: 5200, passwords: { found: 30, ready: 30 }, notes: [] });
+      case 'import.chooseFile': window.__welcome.file = true; return reply({ label: 'Arc', passwords: { found: 64, ready: 64 }, notes: [] });
+      case 'import.openExtensions': return reply({});
+      case 'import.commit': if (window.__welcome.file) return reply({ label: 'Arc', passwords: { added: 60, existing: 4, failed: 0 }, errors: [] });
+        if (arc) { state.spaceId = 'arc-space'; return reply({ ...${JSON.stringify(ARC)}, passwords: { added: 0, existing: 0, failed: 0 }, errors: [] }); }
+        return reply({ label: 'Chrome', tabs: 12, bookmarks: 140, history: 5200, folders: 0, favorites: 0, splits: 0, archived: 0,
         favicons: 0, passwords: { added: 30, existing: 0, failed: 0 }, errors: [] });
       case 'import.cancel': case 'welcome.music': case 'welcome.favorites': case 'welcome.finish': case 'welcome.makeDefault': return reply({});
       case 'welcome.state': return reply(state);
@@ -85,19 +97,19 @@ function client(url) {
   return new Promise(resolve => { socket.onopen = () => resolve({ send, errors, close: () => socket.close() }); });
 }
 
-async function run(lang, port) {
+async function run(lang, port, scenario = '') {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sol-welcome-ui-'));
-  const debug = 9300 + Math.floor(Math.random() * 500);
+  const debug = 9300 + Math.floor(Math.random() * 5000);
   const edge = spawn(EDGE, ['--headless=new', `--remote-debugging-port=${debug}`, `--user-data-dir=${profile}`, '--no-first-run',
     '--disable-extensions', '--force-color-profile=srgb', `--window-size=${WIDTH},${HEIGHT}`, 'about:blank'], { stdio: 'ignore' });
   const cdp = await client(await devtools(debug));
-  const report = { lang, cards: [] };
+  const report = { lang, scenario, cards: [] };
   try {
     await cdp.send('Runtime.enable'); await cdp.send('Page.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
     await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: BRIDGE });
-    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/welcome.html?lang=${lang}` });
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/welcome.html?lang=${lang}${scenario && `&${scenario}`}` });
     const evaluate = async expression => {
       const result = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
       if (result.exceptionDetails) throw new Error(`${expression}: ${result.exceptionDetails.exception?.description}`);
@@ -112,10 +124,10 @@ async function run(lang, port) {
     const picture = async name => {
       await new Promise(r => setTimeout(r, 900));  // the card's own entrance and colour transitions
       const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
-      const file = path.join(OUT, `${lang}-${name}.png`); fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+      const file = path.join(OUT, `${lang}-${scenario && `${scenario}-`}${name}.png`); fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
       const card = await evaluate(`(() => { const c = document.querySelector('.welcome-card'); if (!c) return null; const r = c.getBoundingClientRect();
         const side = c.querySelector('.welcome-card-side'), text = c.querySelector('.welcome-card-text');
-        const overflow = [...c.querySelectorAll('*')].some(e => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.right > r.right + 0.5 || b.bottom > r.bottom + 0.5); });
+        const overflow = [...c.querySelectorAll('*')].filter(e => !e.closest('.welcome-extensions') || e.matches('.welcome-extensions')).some(e => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.right > r.right + 0.5 || b.bottom > r.bottom + 0.5); });
         return { title: c.querySelector('h2')?.textContent, count: c.querySelector('.welcome-count')?.textContent, width: r.width, height: r.height,
           overflow, textScroll: text.scrollHeight > text.clientHeight + 1, sideScroll: side.scrollHeight > side.clientHeight + 1 }; })()`);
       report.cards.push({ name, file: path.basename(file), ...card });
@@ -133,6 +145,39 @@ async function run(lang, port) {
     await click('.welcome-go');
     await until(`!!document.querySelector('.welcome-card')`, 'first card');
     await until(`getComputedStyle(document.querySelector('.welcome-card')).opacity === '1'`, 'card shown', 4000);
+    if (scenario === 'arc') {
+      await click('.welcome-browser[data-browser="arc"]');
+      await click('.welcome-primary');
+      await until(`!!document.querySelector('.welcome-types')`, 'Arc data types');
+      await picture('1-choose');
+      await click('.welcome-primary');
+      await until(`!!document.querySelector('.welcome-report')`, 'Arc report');
+      assert.equal((await requests('import.read')).at(-1).firstRun, true);
+      let card = await picture('2-done');
+      assert.equal(card.count, lang === 'uk' ? '01 з 04' : '01 of 04');  // no colour or Favorites steps
+      await click('.welcome-primary');
+      await until(`!!document.querySelector('.welcome-steps')`, 'locked passwords');
+      await picture('3-passwords');
+      await click('.welcome-primary');
+      await until(`!!document.querySelector('.welcome-done')`, 'passwords saved');
+      assert.deepEqual((await requests('import.chooseFile')).at(-1), { method: 'import.chooseFile', kind: 'passwords', source: 'arc' });
+      await picture('3b-passwords-saved');
+      await click('.welcome-primary');
+      await until(`document.querySelectorAll('.welcome-extensions .welcome-type').length === ${EXTENSIONS.length}`, 'extensions');
+      await click('.welcome-extensions .welcome-type:first-child input');
+      await picture('4-extensions');
+      await click('.welcome-primary');
+      await until(`!!document.querySelector('.welcome-option[data-name="duckduckgo"]')`, 'search follows');
+      assert.deepEqual((await requests('import.openExtensions')).at(-1).ids, EXTENSIONS.slice(1).map(item => item.id));
+      await click('.welcome-primary');
+      await until(`!!document.querySelector('.welcome-option[data-name="no"]')`, 'blocker card');
+      await click('.welcome-primary');
+      await until(`!!document.querySelector('[data-step="default"]')`, 'default browser follows');
+      card = await picture('5-default');
+      assert.equal(card.count, lang === 'uk' ? '04 з 04' : '04 of 04');
+      assert.deepEqual(cdp.errors, [], `${lang} ${scenario}: page errors`);
+      return report;
+    }
     // 1. Import: browsers on this PC first; Next waits for a choice.
     assert.equal(await evaluate(`document.querySelector('.welcome-primary').disabled`), true, 'Next before a browser is chosen');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.welcome-browser')].map(b => b.dataset.browser + ':' + b.disabled)`),
@@ -233,9 +278,9 @@ async function run(lang, port) {
   fs.mkdirSync(OUT, { recursive: true });
   const server = await serve();
   try {
-    const reports = [];
-    for (const lang of ['en', 'uk']) reports.push(await run(lang, server.address().port));
+    const port = server.address().port, reports = [];
+    for (const scenario of ['', 'arc']) reports.push(...await Promise.all(['en', 'uk'].map(lang => run(lang, port, scenario))));
     fs.writeFileSync(path.join(OUT, 'welcome_ui.json'), JSON.stringify(reports, null, 2));
-    console.log(`welcome UI: ${reports.map(r => `${r.lang} ${r.cards.length} cards`).join(', ')}; pictures in ${OUT}`);
+    console.log(`welcome UI: ${reports.map(r => `${r.lang}${r.scenario && ` ${r.scenario}`} ${r.cards.length} cards`).join(', ')}; pictures in ${OUT}`);
   } finally { server.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

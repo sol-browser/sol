@@ -380,7 +380,7 @@ TreeApply ApplyTreeValues(const TreeSnapshot& local, const Values& values) {
     if (!n.favorite) n.profile = "default";
     if (const auto* old = FindNode(local, id)) {
       n.expanded = old->expanded; n.last_active_at = old->last_active_at; n.closed_at = old->closed_at;
-      n.x_badge_hidden = old->x_badge_hidden;
+      n.x_badge_hidden = old->x_badge_hidden; n.keep_loaded = old->keep_loaded;
       if (old->url == n.url) n.page_title = old->page_title;
       if (!n.favorite && old->profile != n.profile && profile_ids.contains(old->profile)) n.profile = old->profile;
     }

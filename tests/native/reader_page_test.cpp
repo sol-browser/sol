@@ -30,6 +30,13 @@ int main() {
   }
   check(!store.Allowed(url, 7), "old articles leave once the store is full");
   store.Put(token, article);
+  auto unloaded = store.Take(7);
+  check(unloaded.size() == 1 && !store.Allowed(url, 7), "an unloaded tab takes its articles along");
+  store.Return(std::move(unloaded), 11);
+  check(store.Allowed(url, 11) && !store.Allowed(url, 7) && store.Get(url, 11)->content == article.content,
+        "and gets them back under its new browser");
+  store.ForgetBrowser(11);
+  store.Put(token, article);
   store.ForgetBrowser(7);
   check(!store.Allowed(url, 7), "a closed tab's articles are forgotten");
 

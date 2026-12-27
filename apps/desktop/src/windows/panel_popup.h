@@ -19,6 +19,8 @@ class PanelPopup : public std::enable_shared_from_this<PanelPopup> {
   void Toggle(const std::string& kind, const CefRect& anchor, int automatic_offer = 0);
   void ShowPageTranslation();
   void ShowSelectionTranslation(CefRefPtr<CefBrowser> page, const CefString& text);
+  // The page menu's QR code of |url| (the page or a picture), at the pointer.
+  void ShowQrCode(const std::string& url);
   bool EditPinnedPage(const std::string& id);
   bool editing_pin() const { return open_ && kind_ == "editPinned"; }
   // Centered over the window with the page shaded and the window disabled.
@@ -76,6 +78,7 @@ class PanelPopup : public std::enable_shared_from_this<PanelPopup> {
   // Probe-only fixed DOM driver: click the popover row containing |text|.
   void ProbeClick(const std::string& text, int attempts = 100);
   void ProbeClickSelector(const std::string& selector);
+  CefRect ProbeAnchor() const { return anchor_; }
  private:
   void ProbeClickButton(const std::string& target, bool selector, int attempts);
   void RestoreModalOwner();
@@ -127,6 +130,9 @@ class PanelPopup : public std::enable_shared_from_this<PanelPopup> {
   int translation_id_ = 0;
   int selection_document_ = 0, selection_browser_ = 0;
   SelectionTranslation selection_;
+  std::string qr_url_;
+  int qr_page_ = 0;  // The page in front when the code was opened.
+  CefRect PointerAnchor(const std::shared_ptr<State>& state) const;
   unsigned long long opened_ms_ = 0;
   bool open_ = false, ready_ = false, shutdown_ = false, menu_open_ = false;
   // The new-space editor previews its theme on the window without saving; it

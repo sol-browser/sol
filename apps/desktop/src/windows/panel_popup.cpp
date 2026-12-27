@@ -313,7 +313,7 @@ void PanelPopup::Reposition(bool moving_card) {
   // making the card grow from its unrelated geometric center.
   const bool compact_integration = hover_only_ && integration_;
   const bool modal = this->modal();
-  const int desired=kind_=="folderIcon" ? 288 : kind_=="translation" ? 292 : kind_=="selectionTranslation" || kind_=="moveToProfile" || kind_=="deleteSpace" || kind_=="deleteFolder" ? 360 : kind_=="installExtension" || kind_=="protectedMedia" ? 400 : kind_=="history" || modal ? kHistoryWidth : compact_integration ? 280 : kPanelWidth;
+  const int desired=kind_=="folderIcon" || kind_=="qrCode" ? 288 : kind_=="translation" ? 292 : kind_=="selectionTranslation" || kind_=="moveToProfile" || kind_=="deleteSpace" || kind_=="deleteFolder" ? 360 : kind_=="installExtension" || kind_=="protectedMedia" ? 400 : kind_=="history" || modal ? kHistoryWidth : compact_integration ? 280 : kPanelWidth;
   // spaceTheme: the theme of a Space being created in the sidebar (preview only).
   const bool editor=kind_=="space" || kind_=="newSpace" || kind_=="theme" || kind_=="spaceTheme";
   const auto page=WorkspaceContentArea(root.width,root.height,state && state->sidebar_visible,state?state->sidebar_width:kSidebarWidth,
@@ -683,19 +683,29 @@ void PanelPopup::ShowPageTranslation() {
   Toggle("translation", s->sidebar_address ? CefRect(std::max(0, root.width - 40), 0, 24, kContentInset)
                                            : CefRect(std::max(0, root.width - 135), 0, 24, kToolbarHeight));
 }
-void PanelPopup::ShowSelectionTranslation(CefRefPtr<CefBrowser> page, const CefString& text) {
-  const auto s = state_.lock();
-  if (!s || !s->window || !s->content || s->content->GetIdentifier() != page->GetIdentifier()) return;
-  if (open_ && kind_ == "selectionTranslation") Hide(false);
+CefRect PanelPopup::PointerAnchor(const std::shared_ptr<State>& s) const {
   const auto root = s->window->GetClientAreaBoundsInScreen();
   POINT cursor{};
   GetCursorPos(&cursor);
   const auto point = CefDisplay::ConvertScreenPointFromPixels(CefPoint(cursor.x, cursor.y));
+  const int top = WorkspaceTop(s->sidebar_address);
+  return CefRect(std::clamp(point.x - root.x, 0, root.width), std::clamp(point.y - root.y, top, std::max(top, root.height)), 1, 1);
+}
+void PanelPopup::ShowQrCode(const std::string& url) {
+  const auto s = state_.lock();
+  if (!s || !s->window || !s->content) return;
+  if (open_ && kind_ == "qrCode") Hide(false);
+  qr_url_ = url; qr_page_ = s->content->GetIdentifier();
+  Toggle("qrCode", PointerAnchor(s));
+}
+void PanelPopup::ShowSelectionTranslation(CefRefPtr<CefBrowser> page, const CefString& text) {
+  const auto s = state_.lock();
+  if (!s || !s->window || !s->content || s->content->GetIdentifier() != page->GetIdentifier()) return;
+  if (open_ && kind_ == "selectionTranslation") Hide(false);
   selection_ = SelectionTranslation{PageTranslationTarget(s)};
   selection_browser_ = page->GetIdentifier();
   selection_document_ = 0;
-  Toggle("selectionTranslation", CefRect(std::clamp(point.x - root.x, 0, root.width),
-                                         std::clamp(point.y - root.y, WorkspaceTop(s->sidebar_address), std::max(WorkspaceTop(s->sidebar_address), root.height)), 1, 1));
+  Toggle("selectionTranslation", PointerAnchor(s));
   if (!open_ || kind_ != "selectionTranslation") return;
   TranslateSelection(s, page, text, [weak = weak_from_this(), request = request_](const SelectionTranslation& next) {
     const auto self = weak.lock();
@@ -1130,7 +1140,8 @@ void PanelPopup::Deactivated() {
   if (!open_ || menu_open_ || modal()) return;
   // These probes can drive the trusted renderer while another app holds the foreground.
   if (const auto state = state_.lock(); state && (state->spaces_probe ||
-      (state->probe && state->menu_translate_offer && (kind_ == "translation" || kind_ == "selectionTranslation")))) return;
+      (state->probe && state->menu_translate_offer && (kind_ == "translation" || kind_ == "selectionTranslation")) ||
+      (state->probe && kind_ == "qrCode"))) return;
   const bool over_opener = PointerOverOpener(), owner_foreground = PopupOwnerIsForeground(parent());
   if (const auto state = state_.lock()) {
     auto details = CefDictionaryValue::Create(); details->SetInt("request", request_);
@@ -1219,6 +1230,7 @@ std::string PanelPopup::Response(CefRefPtr<CefDictionaryValue> theme) const {
     if (selection_.download >= 0) selection->SetInt("download", selection_.download);
     d->SetDictionary("selectionTranslation", selection);
   }
+  if (open_ && kind_ == "qrCode") d->SetString("qrUrl", qr_url_);
   if (kind_ == "integration" && integration_) d->SetDictionary("integration", integration_->Copy(false));
   if (editing_pin() && pinned_page_) d->SetDictionary("pinnedPage", pinned_page_->Copy(false));
   if (open_ && kind_ == "moveToProfile" && profile_move_) d->SetDictionary("profileMove", profile_move_->Copy(false));
@@ -1276,6 +1288,10 @@ void PanelPopup::Publish(CefRefPtr<CefDictionaryValue> theme) {
     if (!s || !s->content || s->content->GetIdentifier() != selection_browser_ ||
         (selection_document_ && PageTranslationDocumentId(s->content) != selection_document_)) { Hide(false); return; }
   }
+  if (open_ && kind_ == "qrCode") {
+    const auto s = state_.lock();
+    if (!s || !s->content || s->content->GetIdentifier() != qr_page_) { Hide(false); return; }
+  }
   if (observer_ && open_) observer_->Success(Response(theme));
 }
 void PanelPopup::Cancel(int64_t query) { if (query == observer_id_) { observer_ = nullptr; observer_id_ = -1; } }
@@ -1308,7 +1324,7 @@ void PanelPopup::ProbeClickSelector(const std::string& selector) {
   ProbeClickButton(selector, true, 100);
 }
 void PanelPopup::ProbeClickButton(const std::string& target, bool selector, int attempts) {
-  auto s = state_.lock(); if (!s || !s->probe || (!s->organization_probe && !s->downloads_probe && !s->site_probe && !s->extension_popup_probe && !s->capture_mute_probe && !s->spaces_probe && !s->sidebar_peek_probe && !s->menu_translate_offer && s->history_probe.empty())) return;
+  auto s = state_.lock(); if (!s || !s->probe || (!s->organization_probe && !s->downloads_probe && !s->site_probe && !s->extension_popup_probe && !s->pin_probe && !s->capture_mute_probe && !s->spaces_probe && !s->sidebar_peek_probe && !s->menu_translate_offer && !s->link_headers_probe && s->history_probe.empty())) return;
   // Commands that need a presented popover (translation, folder glyphs) wait until it is shown.
   if (!open_ || !ready_ || !observer_ || !browser_ ||
       (((selector && (s->menu_translate_offer || s->sidebar_peek_probe)) || s->organization_probe) && !presented_)) {
@@ -1353,7 +1369,7 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
       (!open_ || !window_ || d->GetType("request") != VTYPE_INT || d->GetInt("request") != request_)) {
     cb->Failure(409, "Panel opening changed"); return true;
   }
-  const bool translation_probe = s->probe && s->menu_translate_offer && (kind_ == "translation" || kind_ == "selectionTranslation");
+  const bool translation_probe = s->probe && ((s->menu_translate_offer && (kind_ == "translation" || kind_ == "selectionTranslation")) || kind_ == "qrCode");
   if (method == "panel.resize" && d->GetSize() == 3 && d->GetType("height") == VTYPE_INT &&
       d->GetInt("height") >= 60 && d->GetInt("height") <= 640) {
     if (!presented_ && !translation_probe && !(hover_only_ ? PointerOverIntegration() : PopupOwnerIsForeground(s->window))) {
@@ -1441,6 +1457,25 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
     }
     const int failure = CopyPlainText(window_->GetWindowHandle(), selection_.text.ToWString(), kMaxTranslationSelection * 4 + 2000);
     if (failure) cb->Failure(failure, "Could not copy the translation"); else cb->Success(Response());
+    return true;
+  }
+  if (kind_ == "qrCode" && method == "qr.picture" && d->GetSize() == 4 && d->GetType("action") == VTYPE_STRING &&
+      d->GetType("size") == VTYPE_INT && d->GetType("modules") == VTYPE_STRING) {
+    // The code as drawn: |size| rows of |size| modules, four to a hexadecimal digit.
+    const auto action = d->GetString("action").ToString(), digits = d->GetString("modules").ToString();
+    const int size = d->GetInt("size");
+    if ((action != "copy" && action != "save") || size < 21 || size > 177 || size % 4 != 1 ||
+        digits.size() != static_cast<size_t>(size * size + 3) / 4 || digits.find_first_not_of("0123456789abcdef") != std::string::npos) {
+      cb->Failure(400, "Invalid QR code"); return true;
+    }
+    std::vector<bool> modules(static_cast<size_t>(size) * size);
+    for (size_t i = 0; i < modules.size(); ++i) {
+      const char digit = digits[i / 4];
+      modules[i] = ((digit <= '9' ? digit - '0' : digit - 'a' + 10) >> (3 - i % 4)) & 1;
+    }
+    const auto url = qr_url_;
+    cb->Success(Response()); Hide(true, true);
+    DeliverQrCode(s, modules, size, url, action == "copy" ? ScreenshotAction::Copy : ScreenshotAction::Save);
     return true;
   }
   if (kind_ == "translation" && method.starts_with("translation.")) {
@@ -1856,15 +1891,10 @@ bool PanelPopup::Query(CefRefPtr<CefBrowser> b, CefRefPtr<CefFrame> f, int64_t q
       const int percent = d->GetInt("value");
       if (!SiteVolumeAvailable() || percent < kSiteVolumeMin || percent > kSiteVolumeMax) { cb->Failure(400, "Invalid volume"); return true; }
       if (origin.empty() || origin != SiteOrigin(s->content) || !s->session || !s->session->preferences) { cb->Failure(409, "The page changed; reopen site controls"); return true; }
-      ApplyVolumeToOrigin(s, origin, percent);
-      if (!d->GetBool("save")) { cb->Success(Response()); return true; }
-      auto next = s->session->preferences->Get();
-      if (percent == kSiteVolumeDefault) next.volume_sites.erase(origin);
-      else if (next.volume_sites.size() >= kSiteVolumeSitesMax && !next.volume_sites.contains(origin)) { cb->Failure(409, "Too many sites with their own volume"); return true; }
-      else next.volume_sites[origin] = percent;
-      s->session->preferences->Save(next, [weak = weak_from_this(), cb](const std::string& failure) {
+      if (!d->GetBool("save")) { ApplyVolumeToOrigin(s, origin, percent); cb->Success(Response()); return true; }
+      SaveSiteVolume(s, origin, percent, [weak = weak_from_this(), cb](int code, const std::string& failure) {
         const auto self = weak.lock(); if (!self) return;
-        if (!failure.empty()) { cb->Failure(500, failure); return; }
+        if (code) { cb->Failure(code, failure); return; }
         cb->Success(self->Response()); self->Publish();
       });
       return true;

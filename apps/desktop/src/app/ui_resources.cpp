@@ -108,8 +108,7 @@ class UiResources final : public CefSchemeHandlerFactory {
       // these backgrounds apply before React mounts or its first snapshot.
       *body += ":root[data-ui=panel],:root[data-ui=panel] body{background:#24252b;color-scheme:dark}"
                ":root[data-ui=command],:root[data-ui=command] body{background:#101012;color-scheme:dark}"
-               ":root[data-ui=settings],:root[data-ui=settings] body{background:#1c1a20;color-scheme:dark}"
-               ":root[data-ui=page],:root[data-ui=page] body{background:oklch(.2334 0 0);color-scheme:dark}"
+                              ":root[data-ui=page],:root[data-ui=page] body{background:oklch(.2334 0 0);color-scheme:dark}"
                ":root[data-ui=menu],:root[data-ui=menu] body{background:#24252b;color-scheme:dark}";
       CefResponse::HeaderMap headers;
       headers.emplace("X-Content-Type-Options", "nosniff");

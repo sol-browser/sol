@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
 import { RefreshCw, X } from 'lucide-react';
-import type { BrowserPreferences, SettingsCommand } from '../../../packages/browser-contracts/src';
 import { useMessages } from './i18n';
-import { SettingsToggle } from './SettingsToggle';
+import { SettingGroup, SettingsToggle } from './SettingControls';
+import { Setting } from './SettingsRows';
+import { useSettings } from './settings-context';
 import { groupBlockerLists, normalizeTrustedSite, parseBlockerState, type BlockerState } from './blocker-model';
 
 // Settings > Ad blocker: Sol's own controls for the built-in uBlock Origin.
@@ -21,9 +22,9 @@ function call(command: object, timeoutMs = 25000): Promise<BlockerState> {
   });
 }
 
-type Props = { preferences?: BrowserPreferences; ready: boolean; busy: boolean; save: (command: SettingsCommand) => Promise<void> };
-
-export function BlockerSettings({ preferences, ready, busy, save }: Props) {
+export function BlockerSettings() {
+  const { data, preferences, busy } = useSettings();
+  const ready = !!data?.ready;
   const t = useMessages();
   const intl = useIntl();
   const enabled = preferences?.contentBlocker ?? true;
@@ -59,19 +60,15 @@ export function BlockerSettings({ preferences, ready, busy, save }: Props) {
   const date = (ms: number) => ms ? intl.formatDate(ms, { dateStyle: 'medium' }) : '';
 
   return <div className="blocker-settings">
-    <section className="settings-card">
-      <div className="settings-option-list">
-        <SettingsToggle title={t('settings.blocker.title')} description={t('settings.blocker.detail')}
-          checked={enabled} disabled={busy || !ready}
-          onChange={() => void save({ method: 'settings.set', key: 'contentBlocker', value: !enabled })} />
-        {enabled && state && <SettingsToggle title={t('settings.blocker.wait')} description={t('settings.blocker.waitDetail')}
+    <SettingGroup>
+        <Setting id="contentBlocker" />
+        {enabled && state && <SettingsToggle id="blockerWait" title={t('settings.blocker.wait')} description={t('settings.blocker.waitDetail')}
           checked={state.waitForLists} disabled={disabled}
           onChange={() => void run({ method: 'blocker.setWaitForLists', value: !state.waitForLists })} />}
-      </div>
-      {error && <p className="settings-note" role="alert">{error}</p>}
-    </section>
+    </SettingGroup>
+    {error && <p className="settings-error" role="alert">{error}</p>}
     {enabled && state && <>
-      <section className="settings-card" aria-labelledby="blocker-lists">
+      <section className="settings-card" data-setting="blockerLists" aria-labelledby="blocker-lists">
         <div className="blocker-heading">
           <div><h2 id="blocker-lists">{t('settings.blocker.lists')}</h2>
             <p>{t('settings.blocker.listsDetail', { count: state.rules })}</p></div>
@@ -91,7 +88,7 @@ export function BlockerSettings({ preferences, ready, busy, save }: Props) {
           </div>
         </div>)}
       </section>
-      <section className="settings-card" aria-labelledby="blocker-trusted">
+      <section className="settings-card" data-setting="blockerTrusted" aria-labelledby="blocker-trusted">
         <h2 id="blocker-trusted">{t('settings.blocker.trusted')}</h2>
         <p>{t('settings.blocker.trustedDetail')}</p>
         <form className="blocker-add" onSubmit={event => { event.preventDefault(); if (!disabled) addSite(); }}>
@@ -105,7 +102,7 @@ export function BlockerSettings({ preferences, ready, busy, save }: Props) {
               onClick={() => void run({ method: 'blocker.setTrusted', sites: state.trusted.filter(entry => entry !== host) })}><X size={14} /></button></li>)}
         </ul> : <p className="settings-note">{t('settings.blocker.trustedEmpty')}</p>}
       </section>
-      <section className="settings-card" aria-labelledby="blocker-rules">
+      <section className="settings-card" data-setting="blockerRules" aria-labelledby="blocker-rules">
         <h2 id="blocker-rules">{t('settings.blocker.own')}</h2>
         <p>{t('settings.blocker.ownDetail')}</p>
         <textarea className="blocker-rules" value={rules ?? state.userFilters} spellCheck={false} disabled={disabled}

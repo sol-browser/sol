@@ -163,7 +163,24 @@ def main() -> int:
     counts = dict(spaces=3, tabs=8, bookmarks=3, folders=2, favorites=2, splits=1, archived=2)
     checks['arc_preview_and_commit'] = all(arc.get(stage, {}).get(key) == value for stage in ('preview', 'report')
                                            for key, value in counts.items()) and not arc.get('report', {}).get('errors')
-    checks['arc_preview_reports_skipped'] = any(note.startswith('4 Arc sidebar entries') for note in arc.get('preview', {}).get('notes', []))
+
+    # The welcome's move: Sol opens on the first Arc Space, and the chosen Arc profile becomes the
+    # main one, so its tabs, history and passwords are together. Extensions wait as store pages.
+    extension = 'a' * 32
+    (arc_profile / 'Secure Preferences').write_text(json.dumps({'extensions': {'settings': {extension: {
+        'from_webstore': True, 'location': 1, 'path': f'{extension}\\1.0_0', 'manifest': {'name': 'Fixture notes'}}}}}))
+    first_run = probe(exe, out / 'profileF', out / 'f1.jsonl', f'arc|{arc_profile}|tabs,first,store')
+    checks['first_run_lists_extensions'] = first_run.get('preview', {}).get('extensions') == [{'id': extension, 'name': 'Fixture notes'}] \
+        and first_run.get('storeCode') == 0
+    with sqlite3.connect(out / 'profileF' / 'BrowserData' / 'workspace.sqlite3') as c:
+        spaces = c.execute('SELECT id,name,profile_id FROM spaces ORDER BY position').fetchall()
+        active = c.execute('SELECT active_space FROM state').fetchone()[0]
+        store = c.execute("SELECT space_id,pinned FROM nodes WHERE url=?", (f'https://chromewebstore.google.com/detail/{extension}',)).fetchall()
+    checks['first_run_opens_on_arc'] = len(spaces) == 4 and active == spaces[0][0] and spaces[0][1] == 'Arc Work'
+    checks['first_run_store_page_waits'] = store == [(active, 0)]
+    main = [name for _, name, profile in spaces[:3] if profile == 'default']
+    checks['first_run_main_profile'] = 0 < len(main) < 3
+    checks['arc_preview_reports_skipped'] = {'id': 'arcSkipped', 'count': 4} in arc.get('preview', {}).get('notes', [])
     checks['arc_favicons_preview_and_commit'] = arc.get('preview', {}).get('favicons') == arc.get('report', {}).get('favicons') == 6
     checks['arc_favicons_available_to_cold_tabs'] = arc.get('coldIcons', 0) >= 6
     arc_file = probe(exe, out / 'profileE', out / 'e1.jsonl', f'arc-sidebar|{sidebar_path}|tabs').get('report', {})

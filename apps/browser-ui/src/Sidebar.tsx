@@ -78,7 +78,7 @@ export type TabCommand = { method: 'split.focus'; id: string }
   | { method: 'tab.editPinned'; id: string } | { method: 'tab.mute'; id: string; muted: boolean }
   | { method: 'space.confirmDelete' | 'folder.confirmDelete'; id: string } | { method: 'folder.chooseIcon'; id: string; x: number; y: number; width: number; height: number }
   | { method: 'tab.confirmMoveToSpace'; id: string; space: string }
-  | Extract<Command, { method: 'media.control' | 'tab.setXBadgeHidden' | 'tab.setIntegration' | 'split.add' | 'live.create' | 'live.refresh' | 'live.convert' | 'live.open' }>;
+  | Extract<Command, { method: 'media.control' | 'tab.setXBadgeHidden' | 'tab.setKeepLoaded' | 'tab.setIntegration' | 'split.add' | 'live.create' | 'live.refresh' | 'live.convert' | 'live.open' }>;
 function UnreadBadge({ node, settings, xUnread, whatsappUnread, redditUnread }: { node: TreeNode; settings?: IntegrationSettings; xUnread?: number; whatsappUnread?: number; redditUnread?: number }) {
   const t = useMessages();
   if (!node.pinned || node.closing) return null;
@@ -670,6 +670,7 @@ export function Sidebar({ nodes: tree, treeRevision, activeId, busy, openNewTab,
         case 'duplicate': tabCommand({ method: 'tab.duplicate', id }); break;
         case 'detach': tabCommand({ method: 'tab.detach', id }); break;
         case 'mute': case 'unmute': tabCommand({ method: 'tab.mute', id, muted: choice.action === 'mute' }); break;
+        case 'keepLoaded': case 'allowUnload': tabCommand({ method: 'tab.setKeepLoaded', id, keep: choice.action === 'keepLoaded' }); break;
         case 'showXBadge': case 'hideXBadge': tabCommand({ method: 'tab.setXBadgeHidden', id, hidden: choice.action === 'hideXBadge' }); break;
         case 'enableIntegration': case 'disableIntegration':
           if (isIntegrationId(choice.targetId)) tabCommand({ method: 'tab.setIntegration', id, provider: choice.targetId, enabled: choice.action === 'enableIntegration' });

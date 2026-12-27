@@ -179,7 +179,7 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
   const bool dismiss_meeting = method == "integration.dismissMeeting";
   const bool meeting = dismiss_meeting || method == "integration.joinMeeting";
   const bool integration=method=="integration.preview";
-  const bool x_badge=method=="tab.setXBadgeHidden";
+  const bool x_badge=method=="tab.setXBadgeHidden", keep_loaded=method=="tab.setKeepLoaded";
   const bool toggle_integration=method=="tab.setIntegration";
   const bool preload=method=="tab.preload";
   const bool library=method=="library.setOpen" || method=="library.setSection";
@@ -189,7 +189,7 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
   const bool folder_icon=method=="folder.chooseIcon";
   const bool folder_delete=method=="folder.confirmDelete";
   if (!navigation && !history && !visibility && !page_chrome && !open_address &&
-      !library && !creating && !new_easel && !confirm_delete && !folder_icon && !folder_delete && !new_tab && !address && !drag && !batch && !edit_pinned && !confirm_move && !mute && !duplicate && !meeting && !integration && !x_badge && !toggle_integration && !preload && method!="browser.restartToUpdate" && method!="settings.openProfiles")return false;
+      !library && !creating && !new_easel && !confirm_delete && !folder_icon && !folder_delete && !new_tab && !address && !drag && !batch && !edit_pinned && !confirm_move && !mute && !duplicate && !meeting && !integration && !x_badge && !keep_loaded && !toggle_integration && !preload && method!="browser.restartToUpdate" && method!="settings.openProfiles")return false;
   if(!s || !s->workspace || persistent){cb->Failure(400,"Invalid sidebar action");return true;}
   if(s->workspace->WindowClosing()){cb->Failure(409,"Window is closing");return true;}
   if (from_peek && (navigation || history || visibility || page_chrome || open_address) &&
@@ -461,6 +461,15 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
     s->workspace->SetXBadgeHidden(d->GetString("id"),d->GetBool("hidden"),[cb](int code,const std::string& error,CefRefPtr<CefDictionaryValue> snapshot) {
       if(code)cb->Failure(code,error);else Reply(cb,snapshot);
     });return true;
+  }
+  if (keep_loaded) {
+    if (d->GetSize() != 3 || d->GetType("id") != VTYPE_STRING || d->GetString("id").length() != 36 || d->GetType("keep") != VTYPE_BOOL) {
+      cb->Failure(400, "Invalid keep loaded command"); return true;
+    }
+    s->workspace->SetKeepLoaded(d->GetString("id"), d->GetBool("keep"), [cb](int code, const std::string& error, CefRefPtr<CefDictionaryValue> snapshot) {
+      if (code) cb->Failure(code, error); else Reply(cb, snapshot);
+    });
+    return true;
   }
   if(d->GetSize()!=(mute?3u:2u) || d->GetType("id")!=VTYPE_STRING || d->GetString("id").length()!=36 || (mute && d->GetType("muted")!=VTYPE_BOOL)){
     cb->Failure(400,"Invalid tab command");return true;

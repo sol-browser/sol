@@ -16,6 +16,23 @@
     spaces: [{ id, name: 'Personal', icon: '', position: 0, hue: 32, intensity: 70 }], theme,
     sidebarVisible: true, contentBounds: { x: 0, y: 36, width: 900, height: 700 }, searchEngine: 'google', searchSuggestions: true,
     siteSearches: sites, siteSearchActivation: 'spaceOrTab' };
+  // ?look=full: every page has something to show; &theme=light and &lang=uk change the look.
+  const look = new URLSearchParams(location.search);
+  if (look.has('lang')) document.documentElement.lang = look.get('lang');
+  if (look.get('look') === 'full') {
+    const shortcut = (action, title, label, extra) => ({ action, title, label, defaultLabel: label, editable: true, custom: false, ...extra });
+    Object.assign(settings, { profiles: [{ id: 'default', name: 'Personal' }, { id: '22222222-2222-4222-8222-222222222222', name: 'Work' }],
+      activeProfile: 'default', spaces: [{ id, name: 'Personal', profileId: 'default', icon: '', hue: 32, intensity: 70 }],
+      backdrop: { available: true, active: false }, translationLanguages: ['en', 'uk', 'de', 'pl'], translationSourceLanguages: ['en', 'uk', 'de', 'pl', 'fr'],
+      defaultBrowser: { installed: true, registered: true, isDefault: false },
+      keyboard: [shortcut('newTab', 'New tab', 'Ctrl+T'), shortcut('zen', 'Focus mode', 'Ctrl+S', { custom: true }), shortcut('reopen', 'Reopen closed tab', ''),
+        shortcut('find', 'Find on page', 'Ctrl+F', { editable: false })] });
+    Object.assign(settings.preferences, { interfaceLanguage: look.get('lang') ?? 'en',
+      translationKnownLanguages: ['uk'], translationExcludedSites: ['https://example.com'] });
+    if (look.get('theme') === 'light') Object.assign(theme, { mode: 'light', dark: false });
+    if (look.has('hue')) theme.hue = Number(look.get('hue'));
+    if (look.has('intensity')) theme.intensity = Number(look.get('intensity'));
+  }
   let observer, sequence = 0;
   const cancelled = new Set();
   const state = { request: 1, open: true, mode: 'new', sourceUrl: '', snapshot };
@@ -38,6 +55,9 @@
         snapshot.integrations = settings.preferences.integrations;
         fixture.publish();
       }
+      if (request.method === 'settings.sync.status') { onSuccess(JSON.stringify({ configured: false, running: false, folder: '', provider: '', error: '', join: '',
+        lastSync: 0, devices: 0, unreadable: 0, passwords: 0, detected: [{ provider: 'onedrive', path: 'C:\\OneDrive', hasVault: false, clientRunning: true }] })); return; }
+      if (request.method.startsWith('blocker.') || request.method.startsWith('settings.protectedMedia.')) { onFailure(409, 'unavailable'); return; }
       if (request.method.startsWith('settings.')) { onSuccess(JSON.stringify(settings)); return; }
       if (request.method === 'command.history') { onSuccess(JSON.stringify({ text: request.text, visits: [] })); return; }
       if (request.method === 'command.suggest') { onSuccess(JSON.stringify({ suggestions: fixture.suggestions?.[request.text] ?? [] })); return; }

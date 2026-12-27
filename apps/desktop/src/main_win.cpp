@@ -151,7 +151,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
   state->menu_recent = command->GetSwitchValue("probe-menu") == "recent";
   state->menu_capture = command->GetSwitchValue("probe-menu") == "capture";
   state->menu_capture_tiles = command->GetSwitchValue("probe-menu") == "capture-tiles";
-  state->menu_settings = command->GetSwitchValue("probe-menu") == "settings" || command->GetSwitchValue("probe-menu") == "link-routing";
+  state->menu_settings = command->GetSwitchValue("probe-menu") == "settings";
   // The capture experiment: screenshots ask where to save, and the probe answers the dialog (Client::OnFileDialog).
   state->screenshot_ask_probe = state->probe && command->HasSwitch("probe-screenshot-ask");
   state->menu_copy = command->GetSwitchValue("probe-menu") == "copy";
@@ -180,7 +180,8 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandb
   state->link_headers_park = command->GetSwitchValue("probe-link-headers") == "park";
   state->link_headers_minimize = command->GetSwitchValue("probe-link-headers") == "minimize";
   state->link_headers_unload = command->GetSwitchValue("probe-link-headers") == "unload";
-  state->link_headers_discard = command->GetSwitchValue("probe-link-headers") == "discard";
+  state->link_headers_discard = command->GetSwitchValue("probe-link-headers") == "discard" ||
+      command->GetSwitchValue("probe-link-headers") == "discard-reader";
   state->link_headers_preload_open = command->GetSwitchValue("probe-link-headers") == "preload-open" ||
       command->GetSwitchValue("probe-link-headers") == "preload-open-fast" ||
       command->GetSwitchValue("probe-link-headers") == "preload-favorite-search";

@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <map>
 #include <string>
 #include "app/state.h"
@@ -18,4 +19,8 @@ int SiteVolumePercent(const std::map<std::string, int>& sites, const std::string
 void ApplySiteVolume(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> browser, const std::string& url);
 // Sets |percent| on every page of |origin| in this window (not saved).
 void ApplyVolumeToOrigin(const std::shared_ptr<State>& state, const std::string& origin, int percent);
+// ApplyVolumeToOrigin, then saves it for the site (site controls and the tab menu). |done| gets
+// 0, or an HTTP-like code and the reason.
+void SaveSiteVolume(const std::shared_ptr<State>& state, const std::string& origin, int percent,
+                    std::function<void(int, const std::string&)> done);
 }  // namespace red

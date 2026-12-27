@@ -215,7 +215,7 @@ int wmain(int argc, wchar_t** argv) {
         "DROP TABLE split_members; DROP TABLE split_groups;"
         "CREATE TABLE splits(anchor TEXT PRIMARY KEY,other TEXT NOT NULL UNIQUE,title TEXT NOT NULL DEFAULT '',ratio INTEGER NOT NULL,vertical INTEGER NOT NULL,reversed INTEGER NOT NULL);"
         "CREATE TABLE archived_splits(anchor TEXT PRIMARY KEY,other TEXT NOT NULL UNIQUE,title TEXT NOT NULL,ratio INTEGER NOT NULL,vertical INTEGER NOT NULL,reversed INTEGER NOT NULL);"
-        "ALTER TABLE nodes DROP COLUMN x_badge_hidden; ALTER TABLE nodes DROP COLUMN closed_at; ALTER TABLE nodes DROP COLUMN icon; PRAGMA user_version=10;",
+        "ALTER TABLE nodes DROP COLUMN x_badge_hidden; ALTER TABLE nodes DROP COLUMN closed_at; ALTER TABLE nodes DROP COLUMN icon; ALTER TABLE nodes DROP COLUMN keep_loaded; PRAGMA user_version=10;",
         nullptr, nullptr, nullptr) == SQLITE_OK, "seed legacy titles before v11 migration");
     sqlite3_close(db);
     {
@@ -226,6 +226,30 @@ int wmain(int argc, wchar_t** argv) {
           "migration discards unverified pin metadata and preserves saved labels and Today titles");
     }
     for (const auto& suffix : {L"", L"-wal", L"-shm"}) { std::error_code error; std::filesystem::remove(legacy_path + suffix, error); }
+  }
+  {
+    // The welcome's import: Sol opens on what was brought; its starter Space goes last.
+    const auto move_path = path.wstring() + L"-first-run";
+    red::TreeSnapshot brought;
+    const auto space = [&](const char* id, const char* name, int position) {
+      red::Space s; s.id = id; s.name = name; s.position = position; brought.spaces.push_back(s);
+    };
+    space("aaaaaaaa-1111-4111-8111-111111111111", "Work", 0); space("aaaaaaaa-2222-4222-8222-222222222222", "Home", 1);
+    brought.active_space = brought.spaces[0].id;
+    red::TreeNode page; page.id = "aaaaaaaa-3333-4333-8333-333333333333"; page.title = "Page"; page.url = "https://example.test/";
+    page.space = brought.spaces[0].id; brought.nodes.push_back(page);
+    red::TreeStore store;
+    const auto opened = store.Open(move_path);
+    const auto starter = opened.snapshot.spaces.front().id;
+    const auto moved = store.Import(brought, move_path + L"-backup", true);
+    Check(moved && moved.snapshot.spaces.size() == 3 && moved.snapshot.active_space == brought.spaces[0].id && moved.snapshot.active_id.empty() &&
+        moved.snapshot.spaces[0].name == "Work" && moved.snapshot.spaces[1].name == "Home" && moved.snapshot.spaces[2].id == starter &&
+        moved.snapshot.spaces[2].position == 2, "a first import opens on the imported Spaces and keeps the starter Space last");
+    brought.spaces[0].id = "bbbbbbbb-1111-4111-8111-111111111111"; brought.spaces.pop_back();
+    brought.active_space = brought.nodes[0].space = brought.spaces[0].id; brought.nodes[0].id = "bbbbbbbb-3333-4333-8333-333333333333";
+    const auto later = store.Import(brought, move_path + L"-backup2");
+    Check(later && later.snapshot.active_space == moved.snapshot.active_space && later.snapshot.spaces.back().id == brought.spaces[0].id,
+        "a later import from Settings adds its Spaces and stays where the person is");
   }
   {
     const auto badge_path = path.wstring() + L"-x-badge";
@@ -246,11 +270,16 @@ int wmain(int argc, wchar_t** argv) {
       const auto hidden = store.Apply(hide);
       Check(placed && !Find(placed.snapshot, id).x_badge_hidden && hidden && Find(hidden.snapshot, id).x_badge_hidden,
           "X badge is visible by default and can be hidden per pin");
+      red::TreeCommand keep{red::TreeAction::SetKeepLoaded}; keep.id = id; keep.value = true;
+      keep.expected_revision = hidden.snapshot.revision;
+      const auto kept = store.Apply(keep);
+      Check(kept && !Find(hidden.snapshot, id).keep_loaded && Find(kept.snapshot, id).keep_loaded, "A tab can be kept loaded");
     }
     {
       red::TreeStore store;
       const auto reopened = store.Open(badge_path);
       Check(reopened && Find(reopened.snapshot, id).x_badge_hidden, "Hidden X badge survives reopening the workspace");
+      Check(reopened && Find(reopened.snapshot, id).keep_loaded, "A kept tab stays kept after reopening the workspace");
       red::TreeCommand edit{red::TreeAction::SetUrl}; edit.id = id; edit.section = "home";
       edit.url = "https://example.test/"; edit.expected_revision = reopened.snapshot.revision;
       edit.title = "Invalid\ntitle";

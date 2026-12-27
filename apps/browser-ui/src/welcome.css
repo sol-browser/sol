@@ -208,6 +208,20 @@
 .welcome-report li { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-radius: 12px; background: var(--welcome-surface);
   border: 1px solid var(--welcome-line); box-shadow: var(--welcome-surface-shadow); }
 .welcome-report svg { flex: none; color: var(--welcome-accent); }
+/* A whole Arc sidebar is nine lines: two columns keep them on the card. */
+.welcome-report[data-many="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 13px; }
+.welcome-report[data-many="true"] li { gap: 9px; padding: 10px 12px; }
+.welcome-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: step; font-size: 14px; line-height: 1.45; }
+.welcome-steps li { counter-increment: step; display: flex; align-items: flex-start; gap: 14px; padding: 14px 16px; border-radius: 12px;
+  background: var(--welcome-surface); border: 1px solid var(--welcome-line); box-shadow: var(--welcome-surface-shadow); }
+.welcome-steps li::before { content: counter(step); flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--welcome-accent-soft); color: var(--welcome-accent); font-size: 12px; font-weight: 700; }
+.welcome-steps li > span { min-width: 0; }
+.welcome-place { display: block; margin-top: 4px; overflow-wrap: anywhere; user-select: text; cursor: text; }
+.welcome-extensions { max-height: 340px; padding: 2px 8px 8px 2px; overflow-y: auto; scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--welcome-muted) 45%, transparent) transparent; }
+.welcome-extensions .welcome-type { align-items: center; }
+.welcome-extensions .welcome-check { margin-top: 0; }
 
 .welcome-note { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--welcome-muted); }
 .welcome-note-error { color: #c4314b; }

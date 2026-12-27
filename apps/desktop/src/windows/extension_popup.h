@@ -85,6 +85,7 @@ class ExtensionPopup : public std::enable_shared_from_this<ExtensionPopup> {
   // Probe only: what a drag of the edges does, without the mouse.
   void ProbeUserResize(const CefSize& size);
   CefRect ProbeBounds() const { return window_ ? window_->GetBounds() : CefRect(); }
+  CefPoint ProbeAnchor() const { return anchor_; }
  private:
   void Place();
   void Show();

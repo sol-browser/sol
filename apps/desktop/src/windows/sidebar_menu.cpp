@@ -4,6 +4,8 @@
 #include "windows/workspace_layout.h"
 #include "windows/focus.h"
 #include "app/session.h"
+#include "app/preferences.h"
+#include "site/site_volume.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/cef_parser.h"
@@ -29,7 +31,7 @@ std::string IconFor(const std::string& action) {
     {"unsplit", "columns"}, {"archive", "archive"}, {"archiveOthers", "archive"}, {"archiveBelow", "archive"}, {"copyLink", "link"},
     {"up", "arrowUp"}, {"down", "arrowDown"}, {"expand", "folder"}, {"removeFolder", "trash"}, {"setHome", "home"}, {"reset", "undo"},
     {"automaticTitle", "text"}, {"folderIcon", "emoji"}, {"editPinned", "pencil"}, {"newSpaceWith", "spaces"}, {"editTheme", "palette"},
-    {"showXBadge", "bell"}, {"hideXBadge", "bell"}, {"enableIntegration", "settings"}, {"disableIntegration", "settings"}};
+    {"keepLoaded", "bolt"}, {"showXBadge", "bell"}, {"hideXBadge", "bell"}, {"enableIntegration", "settings"}, {"disableIntegration", "settings"}};
   const auto found = icons.find(action);
   return found == icons.end() ? "" : found->second;
 }
@@ -43,6 +45,20 @@ std::optional<SidebarMenuKind> SidebarMenuMethod(std::string_view method) {
 void SidebarMenu::Fill(MenuPopup::Builder& menu, const std::vector<SidebarMenuItem>& items) {
   for (const auto& item : items) {
     if (item.label.empty()) { menu.Separator(); continue; }
+    if (item.volume >= 0) {
+      menu.Slider(Label(item.label), "volume", {kSiteVolumeMin, kSiteVolumeMax, 5}, item.volume,
+          [weak = state_, origin = item.target](int percent, bool final) {
+            const auto state = weak.lock();
+            if (!state) return;
+            if (!final) { ApplyVolumeToOrigin(state, origin, percent); return; }
+            SaveSiteVolume(state, origin, percent, [weak, origin](int code, const std::string&) {
+              // Not saved: the pages go back to the volume the site has.
+              if (const auto s = weak.lock(); s && code && s->session && s->session->preferences)
+                ApplyVolumeToOrigin(s, origin, SiteVolumePercent(s->session->preferences->Get().volume_sites, origin));
+            });
+          }, "volume");
+      continue;
+    }
     const int command = 27000 + static_cast<int>(actions_.size());
     actions_[command] = {item.action, item.target};
     if (!item.children.empty()) {
@@ -77,7 +93,7 @@ void SidebarMenu::Open(const std::string& id, int x, int y, int64_t query, CefRe
     const auto row = rows->GetDictionary(i);
     nodes.push_back({row->GetString("id"), row->GetString("parentId"), row->GetString("title"), row->GetString("url"), row->GetString("currentUrl"), row->GetString("kind") == "folder",
       row->GetBool("pinned"), row->GetBool("favorite"), row->GetBool("archived"), row->GetBool("live"), row->GetBool("closing"), row->GetBool("expanded"), row->GetInt("position"), row->GetBool("customTitle"), row->GetBool("muted"),
-      row->GetString("space"), row->GetBool("xBadgeHidden")});
+      row->GetString("space"), row->GetBool("xBadgeHidden"), row->GetBool("keepLoaded")});
   }
   const auto locale = state->session ? state->session->interface_locale : "en";
   std::vector<MenuSpace> spaces; const auto space_rows = snapshot->GetList("spaces");
@@ -159,6 +175,23 @@ void SidebarMenu::Open(const std::string& id, int x, int y, int64_t query, CefRe
       !(entry->GetBool("favorite") && active->GetBool("favorite") && !active->HasKey("splitAnchor"))) {
     // With the page on screen in a split of fewer than four, the tab joins it.
     for (auto& item : items) if (item.action == "split") item.target = active->GetString("id");
+  }
+  if (!space_menu && !create_menu && entry && entry->GetString("kind") == "tab" && SiteVolumeAvailable() &&
+      state->session && state->session->preferences && !items.empty()) {
+    const auto saved = state->session->preferences->Get().volume_sites;
+    const auto panes = entry->GetString("splitAnchor") == id ? entry->GetList("splitPanes") : nullptr;
+    std::vector<MenuSound> sounds;
+    for (size_t i = 0; i < rows->GetSize(); ++i) {
+      const auto row = rows->GetDictionary(i);
+      const auto node = row->GetString("id").ToString();
+      bool wanted = node == id;
+      for (size_t pane = 0; panes && pane < panes->GetSize(); ++pane) wanted = wanted || panes->GetString(pane) == node;
+      // Protected tabs play in WebView2, out of reach of the engine's tab volume.
+      if (!wanted || !row->GetBool("audible") || row->HasKey("mediaService")) continue;
+      const auto origin = SiteVolumeOrigin(row->GetString("currentUrl").ToString());
+      sounds.push_back({origin, SiteVolumePercent(saved, origin)});
+    }
+    AddVolumeItems(items, sounds, locale);
   }
   // Without another tab to pair with, the split item is unavailable.
   for (auto& item : items) if (item.action == "split" && item.target.empty()) item.enabled = false;

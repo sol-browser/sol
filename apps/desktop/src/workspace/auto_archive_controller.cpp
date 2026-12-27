@@ -8,6 +8,7 @@
 #include "downloads/download_manager.h"
 #include "windows/embedded_content.h"
 #include "integrations/providers.h"
+#include "reader/reader_mode.h"
 namespace red {
 void WorkspaceController::TouchAudibleActivity(int browser) {
   const auto found=browser_nodes_.find(browser);
@@ -25,6 +26,8 @@ bool WorkspaceController::AutoArchiveProtected(const std::string& id) const {
   const auto browser=LiveBrowser(id);
   // Developer mode: a local site keeps its state while you work on it; never unloaded or archived.
   const auto node=std::find_if(tree_.nodes.begin(),tree_.nodes.end(),[&](const auto& n) { return n.id==id; });
+  // "Keep loaded" in the tab's menu.
+  if (node!=tree_.nodes.end() && node->keep_loaded) return true;
   if (DevelopmentPage(browser ? browser->GetMainFrame()->GetURL().ToString() : node!=tree_.nodes.end() ? node->url : "")) return true;
   if (!state->window->IsMinimized() && IsWindowVisible(state->window->GetWindowHandle())) {
     if (tree_.active_id==id) return true;
@@ -53,7 +56,10 @@ void WorkspaceController::AutoArchiveUnload(const std::string& id, std::function
   });
   // Keyed by the page's address: Today tabs save it as theirs when the page closes;
   // Pinned/Favorites unload only while on their saved address (UnloadKeepsPlace).
-  if (auto saved = browser->GetHost()->GetNavigationState()) discarded_[id] = {browser->GetMainFrame()->GetURL().ToString(), saved};
+  if (auto saved = browser->GetHost()->GetNavigationState()) {
+    const auto shown = browser->GetMainFrame()->GetURL().ToString();
+    discarded_[id] = {PageAddress(browser), IsReaderUrl(shown) ? shown : "", saved, {}};  // OnClosed adds the articles.
+  }
   else if (under_pressure) { done(false); return; }
   else discarded_.erase(id);
 #endif
@@ -86,10 +92,9 @@ bool WorkspaceController::UnloadKeepsPlace(const std::string& id, bool under_pre
 #endif
   }
   if (!node->pinned && !node->favorite) {  // Its current web address is saved on unload.
-    const auto url=browser->GetMainFrame()->GetURL().ToString();
-    return HasWebScheme(url);
+    return HasWebScheme(PageAddress(browser));
   }
-  return browser->GetMainFrame()->GetURL().ToString()==node->url;
+  return PageAddress(browser)==node->url;
 }
 bool WorkspaceController::AutoArchiveClosing(int browser) const {
   const auto node=browser_nodes_.find(browser); return node!=browser_nodes_.end() && auto_closing_.contains(node->second);

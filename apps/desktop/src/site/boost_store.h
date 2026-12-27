@@ -10,13 +10,13 @@ namespace red {
 // The visual editor's settings (all zero = untouched). BoostCss turns them into CSS.
 struct BoostLook {
   int hue = 0;         // 0..359, page tint colour (the pad's big dot)
-  int tint = 0;        // 0..100, tint strength
+  int tint = 0;        // 0..100, tint strength (painted by the engine, BoostStore::ColorsFor)
   int hue2 = 0;        // 0..359, accent colour for links, selection and form controls (the small dot)
   int tint2 = 0;       // 0..100, accent strength; 0 leaves the page's own accents
   int brightness = 0;  // -50..50
   int contrast = 0;    // -50..50
   int saturation = 0;  // -50..50
-  int dark = 0;        // 1: Chromium's Auto Dark Mode for the page (BoostStore::DarkFor), not CSS
+  int dark = 0;        // 1: the engine darkens the page as it paints (BoostStore::ColorsFor), not CSS
   int font = 0;        // 0 = the page's own, else a slot of the font grid (BoostFontStack)
   int size = 0;        // -30..50, percent change of the page size (the editor cycles 10, 25, 50, -10, 0)
   int caps = 0;        // 0 as is, 1 UPPER, 2 lower, 3 Capitalized
@@ -122,6 +122,13 @@ std::string BoostInvertCss(const Boost& boost);
 // picture. It runs before the loader: the element is kept on screen until the particles cover it.
 std::string BoostScatterScript(const BoostScatter& scatter);
 
+// What the engine changes while it paints a page (CefDisplayHandler::GetPageColors).
+struct BoostColors {
+  bool dark = false;
+  int accent = 0;       // 0xRRGGBB the page's colours go toward.
+  double strength = 0;  // 0..1, 0 leaves them.
+  bool Any() const { return dark || strength > 0; }
+};
 class BoostStore {
  public:
   const BoostSite* Site(const std::string& key) const;
@@ -138,9 +145,9 @@ class BoostStore {
   const std::map<std::string, BoostSite>& All() const { return sites_; }
   void Replace(std::map<std::string, BoostSite> sites) { sites_ = std::move(sites); }
   size_t Count() const;
-  // Whether a page of |host| (BoostKeyFromOrigin form) gets dark mode: the active Boost of its site or of
-  // a parent domain has it on, with colours on (same matching as Loader).
-  bool DarkFor(const std::string& host) const;
+  // How the engine paints a page of |host| (BoostKeyFromOrigin form): the active Boosts of its site and
+  // of its parent domains with colours on (same matching as Loader). The closest site's tint wins.
+  BoostColors ColorsFor(const std::string& host) const;
   // 16 hex characters, unique in the store.
   std::string NewId() const;
   // Isolated-world script: applies the CSS of the active Boost of every site whose key is the frame's

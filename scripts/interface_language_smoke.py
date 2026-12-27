@@ -67,10 +67,10 @@ def main():
         "localized_menu_action": all(any(row["event"] == "menu_action_ran" for row in rows) for rows in (first, second)),
         "settings_groups_and_links": all(group.get("sidebar") == [
             "general", "tabs", "appearance", "search", "blocker", "languages", "profiles", "integrations", "protectedMedia", "keyboard", "releases"]
-            and all(group.get(key) for key in ("browserGroup", "littleRows", "shortcutLink", "passwords", "imports",
+            and all(group.get(key) for key in ("browserGroup", "littleRows", "shortcutLink", "imports",
                                                 "integrations", "appearance", "about", "languages")) for group in groups),
         "minimum_width": all(0 < doc.get("width", 0) <= 720 for doc in (before, after)),
-        "translated_search_and_shortcuts": after.get("search") == "Пошук з адресного рядка"
+        "translated_search_and_shortcuts": after.get("search") == "Типова пошукова система"
         and after.get("searchOverflow") is False and after.get("shortcuts") is True,
         "no_horizontal_overflow": all(doc.get("overflow") is False and doc.get("expandedOverflow") is False
                                       for doc in (before, after)),

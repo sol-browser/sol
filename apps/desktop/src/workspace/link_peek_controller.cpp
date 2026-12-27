@@ -9,6 +9,7 @@
 #include "include/views/cef_display.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
+#include "reader/reader_mode.h"
 #include <algorithm>
 #include <cctype>
 #include <objbase.h>
@@ -107,7 +108,7 @@ bool WorkspaceController::RouteLinkPeek(CefRefPtr<CefBrowser> source,const std::
     (expanded_split_pane_.empty() || expanded_split_pane_==binding->second);
   if (tree_.active_id!=binding->second && !visible_split) return false;
   const auto node=std::find_if(tree_.nodes.begin(),tree_.nodes.end(),[&](const auto& n) { return n.id==binding->second; });
-  if (node==tree_.nodes.end() || (!force && (!node->pinned || !LeavesSite(source->GetMainFrame()->GetURL().ToString(),url)))) return false;
+  if (node==tree_.nodes.end() || (!force && (!node->pinned || !LeavesSite(PageAddress(source),url)))) return false;
   GUID guid{}; wchar_t name[40]{};
   if (FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(guid,name,40)) return false;
   link_peek_id_=CefString(std::wstring(name+1,36)).ToString();
@@ -157,7 +158,7 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::DescribeLinkPeek() const {
     auto value=CefDictionaryValue::Create(); value->SetDouble("x",rect.x/scale); value->SetDouble("y",rect.y/scale);
     value->SetDouble("width",rect.width/scale); value->SetDouble("height",rect.height/scale); return value;
   };
-  result->SetString("id",link_peek_id_); result->SetString("url",(browser ? browser->GetMainFrame()->GetURL().ToString() : link_peek_url_).substr(0,4096));
+  result->SetString("id",link_peek_id_); result->SetString("url",(browser ? PageAddress(browser) : link_peek_url_).substr(0,4096));
   const auto title=page_titles_.find(link_peek_id_); result->SetString("title",title==page_titles_.end() ? "Link preview" : title->second.text);
   result->SetDictionary("bounds",bounds(card)); result->SetDictionary("area",bounds(area));
   result->SetBool("loading",!browser || browser->IsLoading()); result->SetBool("closing",link_peek_closing_ || link_peek_promoting_);
@@ -214,14 +215,14 @@ bool WorkspaceController::HandleLinkPeek(CefRefPtr<CefDictionaryValue> request,R
   if (!browser || link_peek_closing_ || link_peek_promoting_) { done(409,"Link preview is busy",nullptr); return true; }
   if (action=="promote" || action=="split") {
     if (action=="split" && !CanSplitLinkPeek()) { done(409,"Source is already in a split or unavailable",nullptr); return true; }
-    const auto url=browser->GetMainFrame()->GetURL().ToString(); if (Site(url).empty()) { done(400,"Preview address cannot become a tab",nullptr); return true; }
+    const auto url=PageAddress(browser); if (Site(url).empty()) { done(400,"Preview address cannot become a tab",nullptr); return true; }
     TreeCommand command{TreeAction::CreateTab}; command.id=link_peek_id_; command.url=url; command.value=true;
     if (action=="split") {
       command.split_with=link_peek_opener_;
       const auto source=std::find_if(tree_.nodes.begin(),tree_.nodes.end(),[&](const auto& node) { return node.id==link_peek_opener_; });
       if (source!=tree_.nodes.end() && source->pinned) {
         const auto source_browser=LiveBrowser(source->id);
-        command.split_source_url=source_browser ? source_browser->GetMainFrame()->GetURL().ToString() : source->url;
+        command.split_source_url=source_browser ? PageAddress(source_browser) : source->url;
         const auto page=page_titles_.find(source->id);
         command.split_source_title=source->custom_title || page==page_titles_.end() || page->second.text.empty() ? source->title : page->second.text;
       }

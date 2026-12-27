@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace red {
 // Reader mode (docs/reader-mode.md). The tab navigates to https://sol-reader.invalid/<token>, which Sol
@@ -101,6 +102,19 @@ class ReaderStore {
   void ForgetBrowser(int browser) {
     std::lock_guard lock(mutex_);
     std::erase_if(articles_, [browser](const auto& entry) { return entry.second.browser == browser; });
+  }
+  // A tab unloaded for memory takes its articles along and gets them back, under its new browser,
+  // when it returns with its history.
+  using Articles = std::vector<std::pair<std::string, ReaderArticle>>;
+  Articles Take(int browser) {
+    std::lock_guard lock(mutex_);
+    Articles taken;
+    for (auto& entry : articles_) if (entry.second.browser == browser) taken.push_back(std::move(entry));
+    std::erase_if(articles_, [browser](const auto& entry) { return entry.second.browser == browser; });
+    return taken;
+  }
+  void Return(Articles articles, int browser) {
+    for (auto& [token, article] : articles) { article.browser = browser; Put(token, std::move(article)); }
   }
  private:
   mutable std::mutex mutex_;

@@ -12,7 +12,7 @@ import { createSky, type Sky } from './welcome-gl';
 import { useMessages } from './i18n';
 import { WELCOME_TIMELINE, exitAt, welcomeAt } from './welcome-timeline';
 import { BANDS, loadSpectrum, type Spectrum } from './welcome-audio';
-import { WELCOME_STEPS, type WelcomeStep } from './welcome-model';
+import { welcomeSteps, type Brought, type WelcomeStep } from './welcome-model';
 import './welcome.css';
 
 // The thin logo (icons/sol-logo.svg): its viewBox frames the circle exactly.
@@ -87,6 +87,7 @@ export function Welcome() {
   const [picked, setPicked] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [makeDefault, setMakeDefault] = useState(true);
+  const [brought, setBrought] = useState<Brought>({ theme: false, favorites: false });
 
   useEffect(() => {
     void welcomeQuery({ method: 'welcome.state' }).then(raw => setState(parseState(raw))).catch(e => setError(String(e)));
@@ -195,8 +196,9 @@ export function Welcome() {
   const ask = (command: Record<string, unknown>) =>
     void welcomeQuery(command).then(raw => { setError(''); setState(parseState(raw)); }).catch(e => setError(e instanceof Error ? e.message : String(e)));
   const go = (next: WelcomeStep | 'finish') => { setError(''); if (next === 'finish') finish(); else setStep(next); };
-  const neighbour = (offset: number) => WELCOME_STEPS[WELCOME_STEPS.indexOf(step as WelcomeStep) + offset];
-  const index = WELCOME_STEPS.indexOf(step as WelcomeStep) + 1;
+  const steps = welcomeSteps(brought);
+  const neighbour = (offset: number) => steps[steps.indexOf(step as WelcomeStep) + offset];
+  const index = steps.indexOf(step as WelcomeStep) + 1, total = steps.length;
   const back = index > 1 ? () => go(neighbour(-1)) : undefined;
   const forward = () => go(neighbour(1) ?? 'finish');
 
@@ -210,19 +212,24 @@ export function Welcome() {
   }, [step]);
 
   let card: ReactNode = null;
-  if (step === 'import') card = <WelcomeImport query={welcomeQuery} ready={!!state?.ready} index={index} onDone={forward} />;
-  else if (step === 'theme') card = <WelcomeCard index={index} title={t('welcome.theme.title')} detail={t('welcome.theme.detail')} back={back} next={forward} wide>
+  if (step === 'import') card = <WelcomeImport query={welcomeQuery} ready={!!state?.ready} index={index} total={total} onDone={forward}
+    onImported={result => {
+      setBrought(now => ({ theme: now.theme || result.theme, favorites: now.favorites || result.favorites }));
+      // Sol now stands on the imported Space: the field takes its colours.
+      void welcomeQuery({ method: 'welcome.state' }).then(raw => setState(parseState(raw))).catch(() => undefined);
+    }} />;
+  else if (step === 'theme') card = <WelcomeCard index={index} total={total} title={t('welcome.theme.title')} detail={t('welcome.theme.detail')} back={back} next={forward} wide>
     {state?.theme && state.spaceId ? <ThemePanel theme={state.theme} spaceId={state.spaceId} label={t('welcome.theme.title')}
       command={async request => { const raw = await welcomeQuery(request as Record<string, unknown>); setState(parseState(raw) ?? state); }} /> : null}
     {starting && <p className="welcome-note">{t('welcome.starting')}</p>}
   </WelcomeCard>;
-  else if (step === 'search') card = <WelcomeCard index={index} title={t('welcome.search.title')} detail={t('welcome.searchDetail')} back={back} next={forward}>
+  else if (step === 'search') card = <WelcomeCard index={index} total={total} title={t('welcome.search.title')} detail={t('welcome.searchDetail')} back={back} next={forward}>
     <div className="welcome-options" role="radiogroup" aria-label={t('settings.site.engine')}>
       {ENGINES.map(engine => <Choice key={engine.id} name={engine.id} checked={state?.searchEngine === engine.id}
         onSelect={() => ask({ method: 'welcome.searchEngine', value: engine.id })}><strong>{engine.name}</strong></Choice>)}
     </div>
   </WelcomeCard>;
-  else if (step === 'blocker') card = <WelcomeCard index={index} title={t('welcome.blocker.title')} detail={t('welcome.blocker.detail')} back={back} next={forward}>
+  else if (step === 'blocker') card = <WelcomeCard index={index} total={total} title={t('welcome.blocker.title')} detail={t('welcome.blocker.detail')} back={back} next={forward}>
     <div className="welcome-options welcome-options-wide" role="radiogroup" aria-label={t('settings.blocker.title')}>
       <Choice name="yes" checked={!!state?.contentBlocker} onSelect={() => ask({ method: 'welcome.contentBlocker', value: true })}>
         <strong>{t('welcome.yes')}</strong>{t('welcome.blocker.yes')}</Choice>
@@ -232,7 +239,7 @@ export function Welcome() {
   </WelcomeCard>;
   else if (step === 'favorites') {
     const slots = state?.slots ?? 0;
-    card = <WelcomeCard index={index} title={t('welcome.favorites.title')}
+    card = <WelcomeCard index={index} total={total} title={t('welcome.favorites.title')}
       detail={t(slots ? 'welcome.favorites.detail' : 'welcome.favorites.full')} back={back} next={forward}
       nextLabel={picked.length ? undefined : t('welcome.favorites.skip')}>
       <div className="welcome-sites" role="group" aria-label={t('welcome.favorites.title')}>
@@ -251,7 +258,7 @@ export function Welcome() {
   }
   else if (step === 'default') {
     const already = !!state?.defaultBrowser.isDefault;
-    card = <WelcomeCard index={index} title={t('welcome.default.title')} detail={t('welcome.default.detail')} back={back}
+    card = <WelcomeCard index={index} total={total} title={t('welcome.default.title')} detail={t('welcome.default.detail')} back={back}
       busy={saving} nextLabel={t('welcome.start')} next={async () => {
         if (picked.length) {
           setSaving(true);

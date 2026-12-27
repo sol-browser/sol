@@ -132,7 +132,7 @@ void PickLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page) {
   // #ad is fixed at 100,100 (200x50) in the probe page.
   CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefBrowser> page) { Click(page, 150, 120); }, page), 1500);
 }
-// --probe-boost=dark: a Boost with dark mode on a white page, then off. Each step reads one pixel of
+// --probe-boost=dark: a Boost with dark mode on a white page, then off, then a return to the page. Each step reads one pixel of
 // the page's background from a screenshot (Auto Dark Mode paints, it changes no computed style).
 class Shot final : public CefDevToolsMessageObserver {
  public:
@@ -189,11 +189,22 @@ void DarkLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page) {
     state->session->boosts->SetActive("localhost", ""); RefreshBoosts(*state->session);
   }, state), 3400);
   TakeShot(state, page, "off", 4600);
+  // On again, away to a site without a Boost, off while the page waits in the back/forward cache, back.
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::shared_ptr<State> state, CefRefPtr<CefBrowser> page) {
+    state->session->boosts->SetActive("localhost", "0123456789abcdef"); RefreshBoosts(*state->session);
+    auto other = page->GetMainFrame()->GetURL().ToString();
+    if (const auto host = other.find("localhost"); host != std::string::npos) Navigate(page, other.replace(host, 9, "127.0.0.1"), 800);
+  }, state, page), 5400);
+  TakeShot(state, page, "away", 7600);
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::shared_ptr<State> state, CefRefPtr<CefBrowser> page) {
+    state->session->boosts->SetActive("localhost", ""); RefreshBoosts(*state->session); page->GoBack();
+  }, state, page), 8600);
+  TakeShot(state, page, "back", 10000);
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::shared_ptr<State> state) {
     auto data = CefDictionaryValue::Create();
     for (const auto& [key, value] : state->boost_seen) data->SetString(key, value);
     state->Record("boost_result", data); state->boost_done = true;
-  }, state), 6200);
+  }, state), 11600);
 }
 void StoreLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page, const std::string& url) {
   if (!state->session || !state->session->boosts) return;

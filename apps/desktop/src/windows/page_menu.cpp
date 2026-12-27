@@ -23,7 +23,8 @@ const std::map<int, std::string>& Icons() {
       {"IDC_CONTENT_CONTEXT_SEARCHWEBFOR", "search"}, {"IDC_CONTENT_CONTEXT_SEARCHWEBFORIMAGE", "search"},
       {"IDC_CONTENT_CONTEXT_TRANSLATE", "translate"}, {"IDC_CONTENT_CONTEXT_EMOJI", "emoji"},
       {"IDC_CONTENT_CONTEXT_SAVEAVAS", "save"}, {"IDC_CONTENT_CONTEXT_COPYAVLOCATION", "link"}, {"IDC_CONTENT_CONTEXT_PICTUREINPICTURE", "pip"},
-      {"IDC_CONTENT_CONTEXT_LOOP", "reload"}, {"IDC_CONTENT_CONTEXT_CONTROLS", "sliders"}, {"IDC_CONTENT_CONTEXT_COPYLINKTEXT", "copy"}};
+      {"IDC_CONTENT_CONTEXT_LOOP", "reload"}, {"IDC_CONTENT_CONTEXT_CONTROLS", "sliders"}, {"IDC_CONTENT_CONTEXT_COPYLINKTEXT", "copy"},
+      {"IDC_CONTENT_CONTEXT_GENERATE_QR_CODE", "qrCode"}};
     std::map<int, std::string> result;
     for (const auto& [name, icon] : kNames) if (const int id = cef_id_for_command_id_name(name); id >= 0) result[id] = icon;
     result[kOpenLittleWindowMenu] = "window";
@@ -92,7 +93,13 @@ bool ShowPageMenu(const std::shared_ptr<State>& state, CefRefPtr<CefMenuModel> m
                   CefRefPtr<CefWindow> return_to, std::function<void()> closed) {
   if (!state->window || !state->workspace || state->workspace->WindowClosing() || !model || !model->GetCount()) return false;
   POINT cursor{};
-  if (!GetCursorPos(&cursor)) return false;
+  if (!GetCursorPos(&cursor)) {
+    if (!state->probe) return false;
+    // Tests on a desktop that is not on screen have no pointer.
+    const auto bounds = state->window->GetClientAreaBoundsInScreen();
+    const auto point = CefDisplay::ConvertScreenPointToPixels(CefPoint(bounds.x + bounds.width / 2, bounds.y + 200));
+    cursor = {point.x, point.y};
+  }
   if (!state->menu_popup) state->menu_popup = std::make_shared<MenuPopup>(state);
   auto answer = std::make_shared<Answer>(); answer->callback = callback; answer->closed = std::move(closed);
   MenuPopup::Builder menu;

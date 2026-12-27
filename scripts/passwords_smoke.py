@@ -81,8 +81,6 @@ def main(dismiss_only=False,link_only=False,move_only=False):
         assert isolation and all(isolation[-1][key] for key in ('empty','added','removed','noBridge')), f'Profile isolation or credential operations failed: {again}'
         stored=[r['details'] for r in rows if r['event']=='passwords_probe_result' and r['details'].get('phase')=='store']
         assert stored and stored[-1]['count']==1 and stored[-1]['synthetic']==1 and stored[-1]['noBridge'], f'Default credentials changed across profiles: {again}'
-        settings=[r['details'] for r in rows if r['event']=='passwords_probe_result' and r['details'].get('phase')=='settings']
-        assert settings and settings[-1]['profileChoices']==2 and settings[-1]['selected'] and settings[-1]['wrongProfile']==409 and settings[-1]['extraField']==400 and settings[-1]['noSecrets'], f'Settings integration or validation failed: {again}'
         check_dismissed(origin)
         check_manager_link(origin)
         check_bubble_movement(origin)

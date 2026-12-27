@@ -119,7 +119,16 @@ CefRect EmbeddedContent::PhysicalBounds() const {
 void EmbeddedContent::SetDeveloperPages(std::set<int> pages) {
   if (developer_pages_ == pages) return;
   developer_pages_ = std::move(pages);
-  Relayout();
+  // Leaving or opening a local page changes this right after the switch. Lay
+  // out under the running transition: ending it here would show the next page
+  // before it has painted, without the keyboard.
+  if (presenting_id_ != -1 && !split_enabled_) Resize(bounds_);
+  else Relayout();
+}
+bool EmbeddedContent::BlocksPageActivation(int id) const {
+  if (cold_cover_ && (presenting_id_ == -1 || id == leaving_id_)) return true;
+  constexpr unsigned long long kSettleMs = 250;
+  return id == leaving_id_ && !IsSplitPage(id) && (presenting_id_ != -1 || GetTickCount64() - left_ms_ < kSettleMs);
 }
 void EmbeddedContent::Relayout() {
   if (!cold_cover_) FinishPresentation(presentation_generation_, false);
@@ -267,7 +276,8 @@ void EmbeddedContent::Resize(const CefRect& bounds) {
     // thread, a visible stall). Activate() applies the current target bounds;
     // resizing never introduces a page-readiness or screenshot dependency.
     if (!IsWindowVisible(handle) && id != fullscreen_id_) continue;
-    if (split_leaving_.contains(id)) continue;  // Stays a pane until the next page covers it.
+    // Stays as it was until the next page covers it.
+    if (split_leaving_.contains(id) || id == presentation_backdrop_id_) continue;
     RECT actual{};
     POINT origin{};
     const bool known = GetWindowRect(handle, &actual) != FALSE;
@@ -718,6 +728,7 @@ void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
   if (HasLinkPeek()) { LayoutLinkPeek(); return; }
   if (state->content != browser) {
     leaving_id_ = state->content ? state->content->GetIdentifier() : -1;
+    left_ms_ = GetTickCount64();
     OnPageShown(state, browser);
     // Another tab: the Boost editor of the page left closes, as in Zen (windows/boost_window.cpp).
     if (state->boost_window) state->boost_window->ContentActivated(browser);

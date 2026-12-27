@@ -5,6 +5,7 @@
 #include <set>
 #include "app/state.h"
 #include "trust_policy.h"
+#include "reader/reader_page.h"
 #include "storage/tree_store.h"
 #include "workspace/media_track.h"
 #include "integrations/github_pulls.h"
@@ -18,6 +19,8 @@ class IntegrationPreviews;
 class XUnread;
 class RedditUnread;
 class WhatsAppUnread;
+// How a tab's link is copied. All but Address leave out tracking parameters; Markdown and Rich carry the title.
+enum class LinkFormat { Address, Clean, Markdown, Rich };
 class WorkspaceController : public std::enable_shared_from_this<WorkspaceController> {
  public:
   using Reply = std::function<void(int, const std::string&, CefRefPtr<CefDictionaryValue>)>;
@@ -133,12 +136,10 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   void CycleTab(bool reverse);
   // Ctrl+Tab: the recently used order (workspace/recent_cycle.h).
   void CycleRecentTab(bool reverse);
-  // Ctrl+Shift+C: copies the active tab's address without tracking parameters.
-  void CopyCleanLink();
   // Ctrl+W while the switcher strip is open: closes the selected tab (not the current one). False when not handled.
   bool CloseCycleSelection();
-  // The same, as it is (the top bar's copy-link button).
-  void CopyActiveLink();
+  // Copies the active tab's link: as it is (the top bar's copy-link button), or as |format| says.
+  void CopyActiveLink(LinkFormat format = LinkFormat::Address);
   void OnMediaResult(int browser, int id, const std::string& json);
   // CefDisplayHandler::OnMediaSessionChanged (engine patch 09) for a workspace page.
   void OnMediaSession(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> info);
@@ -185,9 +186,10 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   // session only). Return an HTTP-like status and an error for the shell.
   int Duplicate(const std::string& id, std::string& error);
   // Sidebar tab menu actions (tab_menu_actions.cpp).
-  int CopyTabLink(const std::string& id, std::string& error, bool clean = false);
+  int CopyTabLink(const std::string& id, std::string& error, LinkFormat format = LinkFormat::Address);
   int SetPinnedPage(const std::string& id, std::string url, const std::string& title, std::string& error, Reply done = {});  // Empty url: current page.
   void SetXBadgeHidden(const std::string& id, bool hidden, Reply done);
+  void SetKeepLoaded(const std::string& id, bool keep, Reply done);
   // Archives the Today tabs of |id|'s space: the others, those below it, or (|all|, the divider's Clear) every one.
   int ArchiveTodayTabs(const std::string& id, bool below, std::string& error, bool all = false);
   int MoveToNewSpace(const std::string& id, std::string& error);
@@ -264,7 +266,9 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   void AttachContent() { ApplyStartup(); EnsureActive(); Publish(); DrainExternalUrls(); }
   // Re-send the snapshot after browser-owned state outside the tree changed.
   void Refresh() { Publish(); }
-  void ImportZen(const TreeSnapshot& incoming, Reply done);
+  void ImportZen(const TreeSnapshot& incoming, Reply done, bool first_run = false);
+  // Today tabs in the current Space that load only when selected, in this order.
+  void AddWaitingTabs(std::vector<std::pair<std::string, std::string>> titles_and_urls, Reply done);
   // Cloud sync (app/sync_service.cpp): replaces the tree with |next| if the
   // store is still at |revision|; pages of removed entries close as for a
   // deleted space. |done(false)|: the tree changed meanwhile, or it failed.
@@ -386,8 +390,15 @@ class WorkspaceController : public std::enable_shared_from_this<WorkspaceControl
   // Session history of pages unloaded to free memory, by node: the node's URL
   // when it unloaded and the engine's saved state (back/forward, scroll, forms).
   // Reopening the node with the same URL restores it (EnsurePage, OnCreated).
-  std::map<std::string, std::pair<std::string, CefRefPtr<CefBinaryValue>>> discarded_;
-  std::map<std::string, CefRefPtr<CefBinaryValue>> restoring_;
+  // A tab in reader mode keeps its articles too (reader/reader_mode.h).
+  struct DiscardedPage {
+    std::string url;     // The page's address (PageAddress).
+    std::string reader;  // The reader page it showed, if any.
+    CefRefPtr<CefBinaryValue> state;
+    ReaderStore::Articles articles;
+  };
+  std::map<std::string, DiscardedPage> discarded_;
+  std::map<std::string, DiscardedPage> restoring_;
 #endif
   void ExpirePreload(const std::string& id);
   void KeepPreloadHidden(const std::string& id, int checks);

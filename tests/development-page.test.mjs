@@ -34,8 +34,8 @@ test('the site panel carries the switch only when native sends it', () => {
 });
 
 test('developer mode strings exist in both languages', () => {
-  for (const key of ['settings.preference.developerHeading', 'settings.preference.developerMode',
-    'settings.preference.developerModeDetail', 'site.developer', 'native.menu.DevConsole', 'native.menu.DevNetwork',
+  for (const key of ['settings.group.development', 'settings.preference.developerMode',
+    'settings.preference.developerModeShort', 'site.developer', 'native.menu.DevConsole', 'native.menu.DevNetwork',
     'native.menu.DevInspect', 'native.menu.DeveloperSite', 'command.action.devConsole', 'command.action.devNetwork',
     'command.action.devInspect', 'command.action.developerSite', 'developer.portrait', 'developer.capture',
     'developer.background', 'developer.padding', 'developer.invalid'])

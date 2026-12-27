@@ -20,6 +20,7 @@
 #include "include/views/cef_display.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
+#include "reader/reader_mode.h"
 
 // Split View (docs/split-view.md): 2-4 pages of one group shown together. The
 // layout tree and its geometry are pure (workspace/split_layout.h); this file
@@ -441,7 +442,7 @@ bool WorkspaceController::HandleSplit(CefRefPtr<CefDictionaryValue> request, Rep
     } else if (navigation == "copy") {
       const auto node = std::find_if(tree_.nodes.begin(),tree_.nodes.end(),[&](const auto& item) { return item.id == id; });
       if (node == tree_.nodes.end()) { done(409,"Split pane is unavailable",nullptr); return true; }
-      const auto address = browser && browser->GetMainFrame() ? browser->GetMainFrame()->GetURL() : CefString(node->url);
+      const auto address = browser && browser->GetMainFrame() ? CefString(PageAddress(browser)) : CefString(node->url);
       const int code = CopyLinkText(state->window->GetWindowHandle(),address.ToWString());
       std::string_view locale = "en";
       if (session_) locale = session_->interface_locale;

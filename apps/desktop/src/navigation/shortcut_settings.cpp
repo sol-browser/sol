@@ -60,6 +60,7 @@ std::string Title(Shortcut action, std::string_view locale = "en") {
     case Shortcut::ReopenClosed:return InterfaceText(locale, InterfaceMessage::ShortcutReopenClosed); case Shortcut::Fullscreen:return InterfaceText(locale, InterfaceMessage::ShortcutFullscreen);
     case Shortcut::Settings:return InterfaceText(locale, InterfaceMessage::ShortcutSettings); case Shortcut::PictureInPicture:return InterfaceText(locale, InterfaceMessage::ShortcutPictureInPicture);
     case Shortcut::Print:return InterfaceText(locale, InterfaceMessage::ShortcutPrint); case Shortcut::CopyUrl:return InterfaceText(locale, InterfaceMessage::ShortcutCopyUrl);
+    case Shortcut::CopyMarkdown:return InterfaceText(locale, InterfaceMessage::ShortcutCopyMarkdown); case Shortcut::CopyRichLink:return InterfaceText(locale, InterfaceMessage::ShortcutCopyRichLink);
     case Shortcut::Capture:return InterfaceText(locale, InterfaceMessage::ShortcutCapture); case Shortcut::Screenshot:return InterfaceText(locale, InterfaceMessage::ShortcutScreenshot); case Shortcut::FullPageScreenshot:return InterfaceText(locale, InterfaceMessage::ShortcutFullPageScreenshot);
     case Shortcut::RecentTab:return InterfaceText(locale, InterfaceMessage::ShortcutRecentTab); case Shortcut::RecentTabBack:return InterfaceText(locale, InterfaceMessage::ShortcutRecentTabBack);
     case Shortcut::SplitFocusLeft:return InterfaceText(locale, InterfaceMessage::ShortcutSplitFocusLeft); case Shortcut::SplitFocusRight:return InterfaceText(locale, InterfaceMessage::ShortcutSplitFocusRight);
@@ -154,7 +155,8 @@ CefRefPtr<CefListValue> DescribeShortcuts(const Preferences& prefs, std::string_
   auto rows = CefListValue::Create(); const auto effective = Effective(prefs);
   size_t index = 0;
   for (int i = 0; i < static_cast<int>(std::size(kShortcutNames)); ++i) {
-    const auto action = static_cast<Shortcut>(i); const auto label = Labels(effective,action); if (label.empty()) continue;
+    const auto action = static_cast<Shortcut>(i); const auto label = Labels(effective,action);
+    if (label.empty() && !Editable(action)) continue;  // An editable one without keys is offered with an empty label.
     auto row = CefDictionaryValue::Create(); const auto name = std::string(kShortcutNames[i]);
     row->SetString("action",name); row->SetString("title",Title(action, locale)); row->SetString("label",label);
     row->SetString("defaultLabel",Labels(Defaults(),action)); row->SetBool("custom",prefs.shortcuts.contains(name));

@@ -92,7 +92,7 @@ export function shuffled(look: BoostLook, random = Math.random): BoostLook {
     hue, tint, hue2: (hue + 180) % 360, tint2: Math.max(30, Math.round(tint * .7)) };
 }
 /** The code editor's picker: the element's selector as an empty rule at the end of the CSS. */
-export const withRule = (css: string, selector: string) => `${css.replace(/\s+$/, '')}${css.trim() ? '\n\n' : ''}${selector} {\n  \n}\n`;
+export const withRule = (css: string, selector: string) => `${css.trimEnd()}${css.trim() ? '\n\n' : ''}${selector} {\n  \n}\n`;
 
 /** Pad position (-1..1 on both axes from the centre): angle is the hue, distance the strength. */
 export function dotPosition(look: Pick<BoostLook, 'hue' | 'tint'>) {

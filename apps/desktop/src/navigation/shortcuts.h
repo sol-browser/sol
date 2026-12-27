@@ -7,10 +7,10 @@ namespace red {
 struct State;
 enum class Shortcut { Suppressed = -1, Address = 0, NewTab, CloseTab, NextTab, PreviousTab, Sidebar, Pin, Back, Forward, Reload, ReloadBypass, Stop, FocusPage, CloseWindow, DevTools, History, Downloads, HistoryPage, ReopenClosed,
   Space1, Space2, Space3, Space4, Space5, Space6, Space7, Space8, Space9, Fullscreen, Settings, NewWindow, PictureInPicture, NewPrivateWindow, Print, CopyUrl, RecentTab, RecentTabBack, Screenshot, FullPageScreenshot, Capture,
-  SplitFocusLeft, SplitFocusRight, SplitFocusUp, SplitFocusDown, SplitExpand };
+  SplitFocusLeft, SplitFocusRight, SplitFocusUp, SplitFocusDown, SplitExpand, CopyMarkdown, CopyRichLink };
 inline constexpr std::string_view kShortcutNames[] = {"address", "newTab", "closeTab", "nextTab", "previousTab", "sidebar", "pin", "back", "forward", "reload", "reloadBypass", "stop", "focusPage", "closeWindow", "devTools", "history", "downloads", "historyPage", "reopenClosed",
   "space1", "space2", "space3", "space4", "space5", "space6", "space7", "space8", "space9", "fullscreen", "settings", "newWindow", "pictureInPicture", "newPrivateWindow", "print", "copyUrl", "recentTab", "recentTabBack", "screenshot", "fullPageScreenshot", "capture",
-  "splitFocusLeft", "splitFocusRight", "splitFocusUp", "splitFocusDown", "splitExpand"};
+  "splitFocusLeft", "splitFocusRight", "splitFocusUp", "splitFocusDown", "splitExpand", "copyMarkdown", "copyRichLink"};
 inline std::optional<Shortcut> ShortcutNamed(std::string_view name) {
   for (int i = 0; i < static_cast<int>(std::size(kShortcutNames)); ++i) if (kShortcutNames[i] == name) return static_cast<Shortcut>(i);
   return std::nullopt;

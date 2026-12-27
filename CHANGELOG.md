@@ -17,6 +17,28 @@ One short line that sums up the release. Optional; the website shows it as the h
 New things first, smaller fixes under "### Fixes". Describe the result for the user, not the code.
 -->
 
+## 0.19.0 — 2026-12-27
+
+New Settings, and dark mode without the white flash.
+
+- **Settings:** a new look and a search that finds any setting.
+- **Tab volume:** right-click a tab that plays sound to change its volume.
+- **Keep loaded:** right-click a tab and Sol will never unload or archive it
+  on its own.
+- **Copy as Markdown and Copy as Rich Link:** two more ways to copy a page's
+  address, in the menu of the copy link button.
+- **Chromium update:** Sol's engine moves to Chromium 160.0.8195.45 with its
+  security fixes.
+
+### Fixes
+
+- A Boost's dark mode no longer flashes white while a page loads.
+- A tab left in reader mode opens its article again after it was unloaded.
+- An extension's popup no longer closes right after you open it while site
+  controls are open.
+- "Create QR code" in the page menu works.
+- Switching away from a local site no longer flickers or jumps back to it.
+
 ## 0.18.0 — 2026-12-23
 
 Easels, better Boosts, and textures for your Spaces.

@@ -2,6 +2,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 #include "app/state.h"
 namespace red {
 // Screenshots of the page in front. The PNG is saved as a download is (the download folder, and "Ask where to
@@ -20,6 +21,9 @@ void StartCapturePicker(const std::shared_ptr<State>& state, bool portrait = fal
 
 // Saves and/or copies a finished picture, with the toast; records page_screenshot.
 void DeliverScreenshot(const std::shared_ptr<State>& state, std::string png, ScreenshotAction action, bool region, bool full);
+// The same for a QR code of |url| from Sol's popover: |modules| holds size * size dark flags by row, drawn
+// black on white with the quiet zone scanners need. Records qr_picture.
+void DeliverQrCode(const std::shared_ptr<State>& state, const std::vector<bool>& modules, int size, const std::string& url, ScreenshotAction action);
 // Chrome's clipped capture of a document region (CSS pixels from the document's top left) or of the whole
 // page. In the pinned Chromium a clip resizes the page's render widget until it answers, which shows on
 // screen (docs/page-transitions.md): use it only where nothing else can, ideally while the page is covered.

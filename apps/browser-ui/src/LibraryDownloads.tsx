@@ -88,7 +88,7 @@ export function LibraryDownloads({ snapshot }: { snapshot: Snapshot }) {
     document.addEventListener('visibilitychange', refresh);
     return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
   }, []);
-  // The person's answer to the offer below; Settings > Downloads changes it later.
+  // The person's answer to the offer below; the filter changes it later.
   async function chooseShots(value: 'show' | 'hide') {
     try { await nativeQuery({ method: 'screenshots.consent', value }); setSelected(list => list.filter(chip => chip !== 'screenshots')); await loadShots(); }
     catch (e) { setError(errorText(e)); }
@@ -141,7 +141,7 @@ export function LibraryDownloads({ snapshot }: { snapshot: Snapshot }) {
 
   return <section className="library-downloads" aria-label={t('settings.section.downloads')}>
     {/* Filter takes the search row's place and pushes the list down; Done brings the search back. */}
-    {filtering ? <FilterPanel selected={selected} when={when} toggle={toggle} setWhen={setWhen} screenshots={shotsShown}
+    {filtering ? <FilterPanel selected={selected} when={when} toggle={toggle} setWhen={setWhen} screenshots={shots?.consent} choose={value => void chooseShots(value)}
       reset={() => { setSelected([]); setWhen(undefined); }} close={() => setFiltering(false)} /> :
       <div className="library-filters library-toolbar">
         <label className="library-search"><Icon name="search" /><input type="search" aria-label={t('downloads.search')}
@@ -181,8 +181,8 @@ export function LibraryDownloads({ snapshot }: { snapshot: Snapshot }) {
 }
 
 /** "Filter downloads", in place of the search row: file-type chips (any of them) and one period. */
-function FilterPanel({ selected, when, toggle, setWhen, reset, close, screenshots }: { selected: Chip[]; when?: DownloadedWhen;
-  toggle: (chip: Chip) => void; setWhen: (when?: DownloadedWhen) => void; reset: () => void; close: () => void; screenshots: boolean }) {
+function FilterPanel({ selected, when, toggle, setWhen, reset, close, screenshots, choose }: { selected: Chip[]; when?: DownloadedWhen;
+  toggle: (chip: Chip) => void; setWhen: (when?: DownloadedWhen) => void; reset: () => void; close: () => void; screenshots?: 'ask' | 'show' | 'hide'; choose: (value: 'show' | 'hide') => void }) {
   const t = useMessages();
   const panel = useRef<HTMLDivElement>(null);
   // The panel takes focus (Escape closes it; Tab reaches the chips) without ringing a chip.
@@ -193,11 +193,13 @@ function FilterPanel({ selected, when, toggle, setWhen, reset, close, screenshot
       {(selected.length > 0 || when) && <button type="button" className="library-filter-reset" onClick={reset}>{t('library.filterReset')}</button>}
       <button type="button" className="library-action library-filter-done" onClick={close}>{t('library.filterDone')}</button></header>
     <h3>{t('library.filterKind')}</h3>
-    <div className="library-chips">{chips.filter(chip => screenshots || chip !== 'screenshots').map(chip => <button key={chip} type="button" className="library-chip" aria-pressed={selected.includes(chip)}
+    <div className="library-chips">{chips.filter(chip => screenshots === 'show' || chip !== 'screenshots').map(chip => <button key={chip} type="button" className="library-chip" aria-pressed={selected.includes(chip)}
       onClick={() => toggle(chip)}>{t(`library.kind.${chip}`)}</button>)}</div>
     <h3>{t('library.filterWhen')}</h3>
     <div className="library-chips">{periods.map(period => <button key={period} type="button" className="library-chip" aria-pressed={when === period}
       onClick={() => setWhen(when === period ? undefined : period)}>{t(`library.when.${period}`)}</button>)}</div>
+    {(screenshots === 'show' || screenshots === 'hide') && <label className="library-filter-shots"><span>{t('library.screenshotsShow')}</span>
+      <input type="checkbox" role="switch" checked={screenshots === 'show'} onChange={event => choose(event.target.checked ? 'show' : 'hide')} /></label>}
   </div>;
 }
 

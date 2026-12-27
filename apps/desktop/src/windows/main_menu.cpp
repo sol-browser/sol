@@ -104,7 +104,9 @@ void ShowCopyMenu(const std::shared_ptr<State>& state, const CefRect& anchor) {
   const auto label = [locale](InterfaceMessage id) { return InterfaceText(locale, id); };
   MenuPopup::Builder menu;
   menu.Add(label(InterfaceMessage::MenuCopyLink), "copy", run([](const std::shared_ptr<State>& s) { s->workspace->CopyActiveLink(); }));
-  menu.Add(label(InterfaceMessage::MenuSuperCopy), "link", run([](const std::shared_ptr<State>& s) { s->workspace->CopyCleanLink(); }), Chord(labels, "copyUrl"), true, false, "", "superCopy");
+  menu.Add(label(InterfaceMessage::MenuSuperCopy), "link", run([](const std::shared_ptr<State>& s) { s->workspace->CopyActiveLink(LinkFormat::Clean); }), Chord(labels, "copyUrl"), true, false, "", "superCopy");
+  menu.Add(label(InterfaceMessage::MenuCopyMarkdown), "hash", run([](const std::shared_ptr<State>& s) { s->workspace->CopyActiveLink(LinkFormat::Markdown); }), Chord(labels, "copyMarkdown"), true, false, "", "copyMarkdown");
+  menu.Add(label(InterfaceMessage::MenuCopyRichLink), "text", run([](const std::shared_ptr<State>& s) { s->workspace->CopyActiveLink(LinkFormat::Rich); }), Chord(labels, "copyRichLink"), true, false, "", "copyRichLink");
   state->menu_popup->Open(menu, below, "copy");
   state->Record("copy_menu_shown");
 }

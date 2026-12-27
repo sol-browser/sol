@@ -185,7 +185,7 @@ export function BoostEditor() {
         {item('boost.delete', () => { flush(); query({ method: 'boost.delete', ...target.current }).then(apply, fail); }, !saved, true)}
       </div>}
     </header>
-    {menu === 'name' && <div className="boost-menu-scrim" onClick={() => setMenu('')} />}
+    {menu === 'name' && <div className="boost-menu-scrim" role="presentation" onClick={() => setMenu('')} />}
 
     <div ref={pad} className="boost-pad" role="slider" tabIndex={0} aria-label={t('boost.tint')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={l.tint}
       aria-valuetext={`${l.tint ? `Page tint ${l.hue} degrees at ${l.tint}%` : 'No page tint'}, ${l.tint2 ? `accent ${l.hue2} degrees at ${l.tint2}%` : 'no accent'}`}

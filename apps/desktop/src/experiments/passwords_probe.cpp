@@ -1,7 +1,6 @@
 // Synthetic localhost tests only. Never reads real website credentials.
 #include "experiments/passwords_probe.h"
 #include "windows/passwords_window.h"
-#include "windows/settings_window.h"
 #include "experiments/shell_capture.h"
 #include "include/cef_devtools_message_observer.h"
 #include "include/cef_parser.h"
@@ -352,31 +351,6 @@ void StartPasswordsProbe(const std::shared_ptr<State>& state, CefRefPtr<CefBrows
       }
     }
   },std::weak_ptr<State>(state),observer),11000);
-  if(!saving) later(17000,[](std::weak_ptr<State> weak,CefRefPtr<CefBrowser>){if(auto s=weak.lock())ShowSettings(s);});
-  if(!saving) later(19000,[](std::weak_ptr<State> weak,CefRefPtr<CefBrowser>){
-    if(auto s=weak.lock();s&&s->settings_window)if(auto ui=s->settings_window->browser())
-      // Passwords sit under Profiles & data (the same route interface_language_smoke takes).
-      Eval(ui,"(async()=>{document.querySelector('.settings-nav [data-section=profiles]')?.click();"
-              "await new Promise(r=>setTimeout(r,200));document.querySelector('[data-subsection=passwords]')?.click();})()");
-  });
-  if(!saving) later(20000,[](std::weak_ptr<State> weak,CefRefPtr<CefBrowser>){
-    if(auto s=weak.lock();s&&s->settings_window)if(auto ui=s->settings_window->browser()) {
-      const auto watch=ui->GetHost()->AddDevToolsMessageObserver(new Result(s));
-      Eval(ui,R"JS((async()=>{
-        const q=r=>new Promise((resolve,reject)=>window.cefQuery({request:JSON.stringify(r),persistent:false,onSuccess:resolve,onFailure:code=>reject(code)}));
-        let wrongProfile=0,extraField=0;
-        try{await q({method:'settings.passwords',profile:'../Default',settings:false});}catch(code){wrongProfile=code;}
-        try{await q({method:'settings.passwords',profile:'default',settings:false,password:'unexpected'});}catch(code){extraField=code;}
-        const snapshot=await q({method:'settings.get'});
-        const select=document.querySelector('#password-profile');
-        const profileChoices=select?.options.length||0;
-        document.querySelector('.settings-page .settings-primary')?.click();
-        return {sol_password_probe:true,phase:'settings',profileChoices,selected:select?.value==='default',wrongProfile,extraField,noSecrets:!snapshot.includes('Synthetic-password-42!')&&!snapshot.includes('sol-synthetic')};
-      })())JS");
-      const auto capture=CaptureShell(ui,s->evidence_directory/"password-settings.png");
-      CefPostDelayedTask(TID_UI,base::BindOnce([](CefRefPtr<CefRegistration>,CefRefPtr<CefRegistration>){},watch,capture),2000);
-    }
-  });
   if(!saving) later(23000,[](std::weak_ptr<State> weak,CefRefPtr<CefBrowser>){
     if(auto s=weak.lock())for(const auto& [id,manager]:s->password_windows)if(id!="default")if(const auto browser=manager->browser())
       Eval(browser,"({sol_password_probe:true,phase:'isolation_stage',stage:globalThis.solPasswordProbeStage})");

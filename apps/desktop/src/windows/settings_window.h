@@ -16,6 +16,7 @@ class SettingsWindow : public std::enable_shared_from_this<SettingsWindow> {
   void BrowserClosed(int id);
   void Destroyed();
   void Close();
+  void RefreshTheme();  // The window's colors and its page follow the Space theme.
   CefRefPtr<CefWindow> window() const { return window_; }  // Native window probes only.
   CefRefPtr<CefBrowser> browser() const { return browser_; }  // Native probes only.
   // Opens Settings on one section ("import").

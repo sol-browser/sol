@@ -32,6 +32,10 @@ void ChangeReaderSettings(const std::shared_ptr<State>& state, const ReaderSetti
 void UpdateReaderBackground(CefRefPtr<CefBrowser> browser, const std::string& url);
 // The address the reader page shows in the address bar: its source page.
 std::optional<std::string> ReaderSourceUrl(CefRefPtr<CefBrowser> browser);
+// The address |browser|'s page has for the person: its main frame's, or for a reader page its
+// article's ("" when that article is gone). Whatever saves, copies or shows a tab's address uses
+// this: a reader address means nothing outside the tab that opened it.
+std::string PageAddress(CefRefPtr<CefBrowser> browser);
 // The reader page for a navigation of |browser| to |url|, only in the tab it was made for; null for
 // any other request (IO thread).
 CefRefPtr<CefResourceRequestHandler> ReaderResource(CefRefPtr<CefBrowser> browser, const std::string& url);

@@ -38,6 +38,7 @@ struct TreeNode {
   std::string space;
   std::string profile = "default";  // Owner of Favorites, which have no Space.
   bool x_badge_hidden = false;
+  bool keep_loaded = false;  // The tab menu's "Keep loaded": never unloaded or archived on its own.
   // Folders only (schema v17): a glyph from the UI's folder icon catalog, by
   // name (ValidFolderIcon); empty = a plain folder. Pages keep it empty.
   std::string icon;
@@ -112,7 +113,7 @@ std::vector<std::string> FolderNodeIds(const TreeSnapshot& tree, const std::stri
 
 enum class TreeAction { CreateFolder, CreateTab, Rename, AutomaticTitle, Move, Place, Pin, Expand, Activate, RemoveLeaf, RemoveFolder, SetUrl, Unload, Archive, Restore,
   CreateSpace, EditSpace, DeleteSpace, SwitchSpace, MoveSpace, MoveToSpace,
-  CreateSplit, RemoveSplit, RenameSplit, LayoutSplit, AddSplitPane, RemoveSplitPane, SwapSplit, AutoArchive, CreateProfile, RenameProfile, SetSpaceProfile, ExportSpace, SetXBadgeHidden, SetFolderIcon,
+  CreateSplit, RemoveSplit, RenameSplit, LayoutSplit, AddSplitPane, RemoveSplitPane, SwapSplit, AutoArchive, CreateProfile, RenameProfile, SetSpaceProfile, ExportSpace, SetXBadgeHidden, SetKeepLoaded, SetFolderIcon,
   AddWelcomeFavorites, DeleteProfile };  // DeleteProfile: |id| goes; its Spaces and Favorites move to |profile|.
 enum class SpaceDropMode { Before, After, Inside };
 struct SpacePlacement {
@@ -183,7 +184,8 @@ class TreeStore {
   // A selection already shown by the UI may survive an unrelated structural edit.
   TreeResult Apply(const TreeCommand& command, const TreeSnapshot* window = nullptr,
                    TreeApplyTiming* timing = nullptr, bool presented_selection = false);
-  TreeResult Import(const TreeSnapshot& incoming, const std::filesystem::path& backup);
+  // |first_run|: the imported Spaces come first and Sol opens on them; its starter Space goes last.
+  TreeResult Import(const TreeSnapshot& incoming, const std::filesystem::path& backup, bool first_run = false);
   // Replaces the tree with |next| (built by cloud sync from a snapshot at
   // |expected_revision|) in one transaction; 409 if the tree changed meanwhile.
   // Sidebar width is kept.

@@ -51,23 +51,9 @@ class Observer final : public CefDevToolsMessageObserver {
   std::weak_ptr<BoostSlot> slot_;
   IMPLEMENT_REFCOUNTING(Observer);
 };
-// Dark mode is Chromium's own Auto Dark Mode (the DevTools override, per page): text and backgrounds
-// are recoloured as they are painted, photos are classified and mostly kept. Sent only on a change;
-// "cleared" gives the page back its own setting.
-void Dark(const BoostStore& store, BoostSlot& slot, const std::string& url) {
-  if (!slot.page) return;
-  const int want = store.DarkFor(BoostKeyFromOrigin(url)) ? 1 : 0;
-  if (slot.dark == want || (slot.dark == -1 && !want)) { slot.dark = want; return; }
-  slot.dark = want;
-  auto params = CefDictionaryValue::Create();
-  if (want) params->SetBool("enabled", true);
-  slot.page->GetHost()->ExecuteDevToolsMethod(0, "Emulation.setAutoDarkModeOverride", params);
-}
-
 void Register(const std::shared_ptr<BoostStore>& store, const std::shared_ptr<BoostSlot>& owner) {
   auto& slot = *owner;
   if (!slot.page) return;
-  Dark(*store, slot, slot.page->GetMainFrame()->GetURL().ToString());
   if (!slot.identifier.empty()) {
     auto remove = CefDictionaryValue::Create(); remove->SetString("identifier", slot.identifier);
     slot.page->GetHost()->ExecuteDevToolsMethod(0, "Page.removeScriptToEvaluateOnNewDocument", remove);
@@ -251,12 +237,21 @@ void InstallBoosts(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> pa
 
 void RefreshBoosts(AppSession& session) {
   if (!session.boosts) return;
-  for (auto& [id, slot] : session.boost_slots) Register(session.boosts, slot);
+  for (auto& [id, slot] : session.boost_slots) {
+    Register(session.boosts, slot);
+#ifdef RED_CEF_PAGE_COLORS
+    if (slot->page) slot->page->GetHost()->UpdatePageColors();
+#endif
+  }
 }
 
-void UpdateBoostDarkMode(AppSession& session, CefRefPtr<CefBrowser> page, const std::string& url) {
-  const auto found = page && session.boosts ? session.boost_slots.find(page->GetIdentifier()) : session.boost_slots.end();
-  if (found != session.boost_slots.end()) Dark(*session.boosts, *found->second, url);
+bool BoostPageColors(const AppSession& session, const std::string& url, CefRefPtr<CefDictionaryValue> colors) {
+  if (!session.boosts) return false;
+  const auto wanted = session.boosts->ColorsFor(BoostKeyFromOrigin(url));
+  if (!wanted.Any()) return false;
+  colors->SetBool("dark", wanted.dark);
+  if (wanted.strength > 0) { colors->SetInt("accent", wanted.accent); colors->SetDouble("strength", wanted.strength); }
+  return true;
 }
 
 void ForgetBoostPage(AppSession& session, int browser_id) { session.boost_slots.erase(browser_id); }

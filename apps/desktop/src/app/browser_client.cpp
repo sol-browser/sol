@@ -250,6 +250,15 @@ void Client::OnDownloadUpdated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownl
 
 CefRefPtr<CefContextMenuHandler> Client::GetContextMenuHandler() { if (shell_) return new red::UiContextMenu(state_); return this; }
 
+namespace {
+// What Chrome's "Create QR code" item is about: the picture under the pointer, or the page.
+std::string QrAddress(CefRefPtr<CefBrowser> browser, CefRefPtr<CefContextMenuParams> params) {
+  auto url = (params->GetMediaType() == CM_MEDIATYPE_IMAGE ? params->GetSourceUrl() : params->GetPageUrl()).ToString();
+  if (red::IsReaderUrl(url)) url = red::PageAddress(browser);
+  return red::HasWebScheme(url) && url.size() <= 8192 ? url : "";
+}
+}  // namespace
+
 void Client::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>,
       CefRefPtr<CefContextMenuParams> params, CefRefPtr<CefMenuModel> model) {
     if (shell_ || foreign_ || !state_->workspace) return;
@@ -273,6 +282,9 @@ void Client::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
     // "Open link as <profile>": Chrome lists Red's other profiles, and the only
     // other one is the trusted UI (Shell) profile. Websites never load there.
     for (size_t i = model->GetCount(); i-- > 0;) if (red::OpensLinkInProfile(model->GetCommandIdAt(i))) model->RemoveAt(i);
+    // Chrome's QR code hangs from its own toolbar, which Sol has not: the item opens Sol's popover (OnContextMenuCommand).
+    if (const int qr = cef_id_for_command_id_name("IDC_CONTENT_CONTEXT_GENERATE_QR_CODE"); qr >= 0 && (popup_ || QrAddress(browser, params).empty()))
+      model->Remove(qr);
     // Chrome's incognito item opens the link in a Red private window (OnContextMenuCommand).
     if (const int private_link = cef_id_for_command_id_name("IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD"); private_link >= 0) {
       if (state_->private_window) model->Remove(private_link);  // Already private: "new window" opens one.
@@ -306,6 +318,12 @@ void Client::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
     }
     if (model->GetCount()) model->AddSeparator();
     model->AddItem(red::kInspectElementMenu, red::InterfaceText(locale, red::InterfaceMessage::MenuInspect));
+    if (state_->probe) {
+      auto labels = CefListValue::Create();
+      for (size_t i = 0; i < model->GetCount(); ++i) labels->SetString(i, std::to_string(model->GetCommandIdAt(i)) + "|" + model->GetLabelAt(i).ToString());
+      auto d = CefDictionaryValue::Create(); d->SetList("labels", labels);
+      state_->Record("page_context_menu_final", d);
+    }
   }
 
 bool Client::RunContextMenu(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefContextMenuParams>, CefRefPtr<CefMenuModel> model,
@@ -331,6 +349,14 @@ bool Client::OnContextMenuCommand(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFr
         if (!state || !state->panel_popup || !page->IsValid() || !frame->IsValid() || frame->GetURL() != url) return;
         state->panel_popup->ShowSelectionTranslation(page, selection);
       }, std::weak_ptr<State>(state_), browser, frame, frame->GetURL(), selection));
+      return true;
+    }
+    if (command == cef_id_for_command_id_name("IDC_CONTENT_CONTEXT_GENERATE_QR_CODE")) {
+      const auto url = QrAddress(browser, params);
+      if (shell_ || popup_ || foreign_ || internal_page_ || !state_->workspace || url.empty()) return true;
+      CefPostTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, std::string url) {
+        if (const auto state = weak.lock(); state && state->panel_popup) state->panel_popup->ShowQrCode(url);
+      }, std::weak_ptr<State>(state_), url));
       return true;
     }
     if ((command == red::kTranslatePageMenu || command == red::kShowOriginalMenu) && !shell_ && !foreign_ && !internal_page_) {
@@ -594,7 +620,6 @@ void Client::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
       if (const auto downloads = profile ? profile->downloads : state_->downloads) downloads->BrowserClosed(browser->GetIdentifier());
     }
     if (!shell_) red::ForgetPageTranslation(browser->GetIdentifier());
-    if (!shell_) red::ForgetReaderBrowser(browser->GetIdentifier());
     if (!shell_ && state_->panel_popup) state_->panel_popup->PageClosed(browser->GetIdentifier());
     if (MovablePage()) RemoveWindowSubclass(browser->GetHost()->GetWindowHandle(), PageWindowMessage, browser->GetIdentifier());
     PageClients().erase(browser->GetIdentifier());
@@ -615,7 +640,8 @@ void Client::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
     // it after our close callbacks (measured), see embedded_content.cpp.
     const bool page = !shell_ && !popup_ && !foreign_;
     if (page && state_->embedded) state_->embedded->OnClosed(browser->GetIdentifier());
-    if (page && state_->workspace) state_->workspace->OnClosed(browser->GetIdentifier(), browser->GetMainFrame()->GetURL());
+    if (page && state_->workspace) state_->workspace->OnClosed(browser->GetIdentifier(), red::PageAddress(browser));
+    if (!shell_) red::ForgetReaderBrowser(browser->GetIdentifier());  // After the tab took its address and articles.
     if (page && state_->tabs) state_->tabs->OnClosed(browser->GetIdentifier());
     state_->popup_browsers.erase(browser->GetIdentifier());
     if (state_->media_access.erase(browser->GetIdentifier()) && state_->workspace) state_->workspace->Refresh();
@@ -853,6 +879,12 @@ void Client::OnMediaSessionChanged(CefRefPtr<CefBrowser> browser, CefRefPtr<CefD
     if (shell_ || popup_ || foreign_ || internal_page_ || !state_->workspace) return;
     state_->workspace->OnMediaSession(browser, info);
   }
+
+#ifdef RED_CEF_PAGE_COLORS
+bool Client::GetPageColors(CefRefPtr<CefBrowser>, const CefString& url, CefRefPtr<CefDictionaryValue> colors) {
+    return !shell_ && !popup_ && !foreign_ && !internal_page_ && state_->session && red::BoostPageColors(*state_->session, url.ToString(), colors);
+  }
+#endif
 #endif
 
 void Client::OnMediaAccessChange(CefRefPtr<CefBrowser> browser, bool video, bool audio) {
@@ -892,8 +924,6 @@ void Client::OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> 
     if (!shell_ && !popup_ && !foreign_ && !internal_page_ && frame->IsMain()) red::UpdateReaderBackground(browser, url.ToString());
     // The site's own volume (site/site_volume.h); 100% on any other page.
     if (!shell_ && !popup_ && !foreign_ && !internal_page_ && frame->IsMain()) red::ApplySiteVolume(state_, browser, url.ToString());
-    // A Boost's dark mode follows the address at once (windows/boosts.cpp).
-    if (!shell_ && !popup_ && !internal_page_ && frame->IsMain() && state_->session) red::UpdateBoostDarkMode(*state_->session, browser, url.ToString());
     // The Boost editor closes when its page leaves the site (windows/boost_window.cpp).
     if (!shell_ && !popup_ && frame->IsMain() && state_->boost_window) state_->boost_window->PageNavigated(browser, url.ToString());
     if (!shell_ && !popup_ && frame->IsMain() && state_->workspace) {

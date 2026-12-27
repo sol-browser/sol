@@ -10,6 +10,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,7 +22,18 @@ struct MenuRow : MenuRowState {
   std::wstring label, shortcut;
   bool checked = false, submenu = false;
   std::vector<MenuRow> children;
+  // A slider row: |label| and the value above a track. |slide| hears every value; true when it is final.
+  std::optional<MenuSlider> slider;
+  int value = 0;
+  std::function<void(int, bool)> slide;
 };
+constexpr int kMenuRowHeight = 32, kMenuSeparatorHeight = 9, kMenuSliderHeight = 52;
+inline int MenuRowHeight(const MenuRow& row) {
+  return row.separator ? kMenuSeparatorHeight : row.slider ? kMenuSliderHeight : kMenuRowHeight;
+}
+// The track of a slider row in a menu |width| DIP wide.
+inline float MenuTrackLeft(bool icons) { return icons ? 43.f : 15.f; }
+inline float MenuTrackRight(float width) { return width - 15; }
 
 class MenuDrawing {
  public:

@@ -289,20 +289,20 @@ bool MenuDrawing::Paint(Scene& scene, SIZE size, int margin, float dpi, const Th
     for (size_t index = 0; index < rows.size(); ++index) {
       const auto& row = rows[index];
       const float top = static_cast<float>(tops[index] - scroll);
-      if (top + kRowHeight < kPadding || top > height - kPadding) continue;
+      if (top + static_cast<float>(MenuRowHeight(row)) < kPadding || top > height - kPadding) continue;
       if (row.separator) {
         brush->SetColor(D2D1::ColorF(0xffffff, .09f));
         context_->FillRectangle(D2D1::RectF(11, top + 4, width - 11, top + 4 + dip), brush);
         continue;
       }
       const int row_index = static_cast<int>(index);
-      const auto highlight = D2D1::RoundedRect(D2D1::RectF(5, top, width - 5, top + kRowHeight), 7, 7);
+      const auto highlight = D2D1::RoundedRect(D2D1::RectF(5, top, width - 5, top + static_cast<float>(MenuRowHeight(row))), 7, 7);
       if (row_index == selected || row_index == expanded) {
         brush->SetColor(D2D1::ColorF(0xffffff, .09f));
         context_->FillRoundedRectangle(highlight, brush);
         if (keyboard && row_index == selected) {
           brush->SetColor(D2D1::ColorF(0xffffff, .15f));
-          context_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(5.5f, top + .5f, width - 5.5f, top + 31.5f), 7, 7), brush);
+          context_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(5.5f, top + .5f, width - 5.5f, highlight.rect.bottom - .5f), 7, 7), brush);
         }
       }
       const float opacity = row.enabled ? 1.f : .38f;
@@ -318,6 +318,19 @@ bool MenuDrawing::Paint(Scene& scene, SIZE size, int margin, float dpi, const Th
               Color(row.checked ? accent : label_color, opacity * .92f));
         }
         left += 28;
+      }
+      if (row.slider) {
+        // Filled up to the thumb like the site controls' slider; a notch marks the usual level.
+        const float from = MenuTrackLeft(icons), to = MenuTrackRight(width), y = top + 38;
+        const float thumb = MenuSliderX(*row.slider, row.value, from, to);
+        const float middle = MenuSliderX(*row.slider, (row.slider->minimum + row.slider->maximum) / 2, from, to);
+        brush->SetColor(D2D1::ColorF(0xffffff, .16f));
+        context_->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(from, y - 2, to, y + 2), 2, 2), brush);
+        context_->FillRectangle(D2D1::RectF(middle - .5f, y - 5, middle + .5f, y + 5), brush);
+        brush->SetColor(Color(accent, opacity));
+        context_->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(from, y - 2, thumb, y + 2), 2, 2), brush);
+        brush->SetColor(Color(label_color, opacity));
+        context_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(thumb, y), kMenuSliderThumb, kMenuSliderThumb), brush);
       }
       if (row.submenu) {
         Icon("chevron", right - 12, top + 8.5f, 15, Color(label_color, opacity * .7f));

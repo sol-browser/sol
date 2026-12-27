@@ -99,7 +99,7 @@ export function SyncSettings({ ready }: { ready: boolean }) {
   if (status.configured) {
     const time = status.lastSync ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(status.lastSync) : '';
     return <>
-      <section className="settings-card settings-inline-card" data-sync="status">
+      <section className="settings-card settings-inline-card" data-sync="status" data-setting="sync">
         <span className="settings-card-icon"><Cloud size={22} strokeWidth={1.6} /></span>
         <div>
           <h2>{t('settings.sync.status', { provider: providerName(status.provider) })}{beta}</h2>
@@ -134,8 +134,8 @@ export function SyncSettings({ ready }: { ready: boolean }) {
   const mismatch = creating && confirm.length > 0 && confirm !== passphrase;
   const canSubmit = !!choice && passphrase.length >= minimumPassphrase && (!creating || confirm === passphrase) && !disabled;
   return <>
-    <section className="settings-card">
-      <span className="settings-category">{t('settings.sync.category')}</span><h2>{t('settings.sync.title')}{beta}</h2>
+    <section className="settings-card" data-setting="sync">
+      <h2>{t('settings.sync.title')}{beta}</h2>
       <p>{t('settings.sync.detail')}</p>
       <p className="settings-note">{t('settings.sync.encrypted')}</p>
     </section>

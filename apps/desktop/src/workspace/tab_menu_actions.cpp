@@ -2,12 +2,14 @@
 #include "app/session.h"
 #include "interface_strings.h"
 #include "web_url.h"
+#include "navigation/link_formats.h"
 #include "navigation/url_clean.h"
 #include "windows/clipboard.h"
 #include "windows/embedded_content.h"
 #include "workspace/tab_order.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
+#include "reader/reader_mode.h"
 #include <algorithm>
 #include <memory>
 
@@ -22,22 +24,37 @@ bool WebAddress(const std::string& url) {
 }
 }  // namespace
 
-int WorkspaceController::CopyTabLink(const std::string& id, std::string& error, bool clean) {
+int WorkspaceController::CopyTabLink(const std::string& id, std::string& error, LinkFormat format) {
   const auto node = std::find_if(tree_.nodes.begin(), tree_.nodes.end(), [&](const auto& n) { return n.id == id; });
   if (node == tree_.nodes.end() || node->folder || node->archived) { error = "Tab is unavailable"; return 404; }
   const auto browser = LiveBrowser(id);
-  const auto url = IsProtectedMedia(id) ? ProtectedMediaUrl(id) : browser ? browser->GetMainFrame()->GetURL().ToString() : node->url;
+  const auto url = IsProtectedMedia(id) ? ProtectedMediaUrl(id) : browser ? PageAddress(browser) : node->url;
   if (url.empty()) { error = "No page address to copy"; return 409; }
   const auto state = state_.lock();
   bool stripped = false;
+  const bool clean = format != LinkFormat::Address;
   const std::string text = clean ? StripTrackingParameters(ShownAddress(url), &stripped) : std::string(ShownAddress(url));
-  if (const int code = CopyLinkText(state && state->window ? state->window->GetWindowHandle() : nullptr, CefString(text).ToWString())) {
+  const HWND owner = state && state->window ? state->window->GetWindowHandle() : nullptr;
+  int code;
+  if (format == LinkFormat::Markdown || format == LinkFormat::Rich) {
+    // A name the person gave the tab, then the page's own title.
+    const auto page = page_titles_.find(id);
+    const std::string title = node->custom_title ? node->title : page != page_titles_.end() && page->second.url == url ?
+        page->second.text : !node->page_title.empty() ? node->page_title : node->title;
+    constexpr size_t limit = 65536;
+    code = text.size() > 4096 ? 400 : format == LinkFormat::Markdown ? CopyPlainText(owner, CefString(MarkdownLink(title, text)).ToWString(), limit) :
+        CopyHtmlText(owner, RichLink(title, text), CefString(text).ToWString(), limit);
+  } else {
+    code = CopyLinkText(owner, CefString(text).ToWString());
+  }
+  if (code) {
     const auto locale = state && state->session ? state->session->interface_locale : "en";
     error = InterfaceText(locale, code == 409 ? InterfaceMessage::WindowClipboardBusy : InterfaceMessage::WindowCopyFailed); return code;
   }
   if (state && state->embedded) {
     const auto locale = state->session ? state->session->interface_locale : "en";
-    const auto label = stripped ? InterfaceMessage::WindowCopyClean : InterfaceMessage::WindowCopied;
+    const auto label = format == LinkFormat::Markdown ? InterfaceMessage::WindowCopiedMarkdown :
+        format == LinkFormat::Rich ? InterfaceMessage::WindowCopiedRich : stripped ? InterfaceMessage::WindowCopyClean : InterfaceMessage::WindowCopied;
     state->embedded->Notify("copy", CefString(InterfaceText(locale, label)).ToWString());
   }
   if (state) { auto details = CefDictionaryValue::Create(); details->SetBool("clean", clean); details->SetBool("stripped", stripped); state->Record("tab_link_copied", details); }
@@ -51,7 +68,7 @@ int WorkspaceController::SetPinnedPage(const std::string& id, std::string url, c
   if (url.empty()) {  // "Replace Pinned URL with Current".
     const auto browser = LiveBrowser(id);
     if (!browser) { error = "Open the page first"; return 409; }
-    url = IsProtectedMedia(id) ? ProtectedMediaUrl(id) : browser->GetMainFrame()->GetURL().ToString();
+    url = IsProtectedMedia(id) ? ProtectedMediaUrl(id) : PageAddress(browser);
   }
   if (!WebAddress(url)) { error = "Invalid address"; return 400; }
   TreeCommand command{TreeAction::SetUrl}; command.id = id; command.url = url; command.section = "home";
@@ -67,6 +84,16 @@ void WorkspaceController::SetXBadgeHidden(const std::string& id, bool hidden, Re
   TreeCommand command{TreeAction::SetXBadgeHidden};
   command.id = id;
   command.value = hidden;
+  Dispatch(std::move(command), std::move(done), true);
+}
+
+void WorkspaceController::SetKeepLoaded(const std::string& id, bool keep, Reply done) {
+  if (!ready_ || stopped_ || shutting_down_ || !worker_ || closing_.contains(id)) {
+    done(409, "Tab is unavailable", nullptr); return;
+  }
+  TreeCommand command{TreeAction::SetKeepLoaded};
+  command.id = id;
+  command.value = keep;
   Dispatch(std::move(command), std::move(done), true);
 }
 

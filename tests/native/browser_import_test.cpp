@@ -2,6 +2,7 @@
 // tests/fixtures/import/make_fixtures.mjs (no real profile data).
 #include "history/favicon_key.h"
 #include "import/formats/arc_sidebar.h"
+#include "import/formats/chromium_extensions.h"
 #include "import/formats/chromium_profile.h"
 #include "import/formats/favicons.h"
 #include "import/formats/firefox_logins.h"
@@ -13,6 +14,7 @@
 #include <wincrypt.h>
 #include <dpapi.h>
 #include <cstdio>
+#include <fstream>
 
 namespace {
 int failures = 0;
@@ -244,6 +246,31 @@ int wmain(int argc, wchar_t** argv) {
     Check(!ParseArcSidebar("{", "bad").workspace.error.empty() &&
           !ParseArcSidebar(R"({"sidebar":{"containers":[{"global":{}},{"spaces":[]}]}})", "empty").workspace.error.empty(),
           "Arc malformed and empty sidebar rejected");
+  }
+  {  // Extensions of a Chromium profile, as Chromium records them.
+    const auto root = std::filesystem::temp_directory_path() / ("sol-extensions-test-" + std::to_string(GetCurrentProcessId()));
+    const auto write = [&](const std::filesystem::path& path, const std::string& text) {
+      std::filesystem::create_directories((root / path).parent_path()); std::ofstream(root / path, std::ios::binary) << text;
+    };
+    const auto id = [](char c) { return std::string(32, c); };
+    const auto entry = [&](char c, const std::string& more) {
+      return "\"" + id(c) + R"(":{"from_webstore":true,"location":1,"path":")" + id(c) + R"(\\1.0_0")" + more + "}";
+    };
+    write("Secure Preferences", R"({"extensions":{"settings":{)" +
+        entry('a', R"(,"state":1,"manifest":{"name":"Zeta notes"})") + "," + entry('b', R"(,"disable_reasons":[])") + "," +
+        entry('c', R"(,"disable_reasons":[1],"manifest":{"name":"Off by the person"})") + "," +
+        entry('d', R"(,"manifest":{"name":"A theme","theme":{}})") + "," +
+        entry('e', R"(,"was_installed_by_default":true,"manifest":{"name":"Built in"})") + "," +
+        "\"" + id('f') + R"(":{"from_webstore":false,"location":4,"path":"C:\\dev","manifest":{"name":"Unpacked"}},)" +
+        "\"" + id('g') + R"(":{"from_webstore":true,"location":1,"path":"..\\..\\outside"},)" +
+        R"("cjpalhdlnbpafiamejdnhcphjbkeiagm":{"from_webstore":true,"location":1,"manifest":{"name":"uBlock Origin"}}}}})");
+    write("Extensions/" + id('b') + "/1.0_0/manifest.json", R"({"name":"__MSG_appName__","default_locale":"en"})");
+    write("Extensions/" + id('b') + "/1.0_0/_locales/en/messages.json", R"({"appname":{"message":"Alpha\n passwords"}})");
+    const auto found = ReadChromiumExtensions(root);
+    Check(found == std::vector<ChromiumExtension>{{id('b'), "Alpha  passwords"}, {id('a'), "Zeta notes"}},
+          "enabled store extensions by name; themes, disabled, built-in, unpacked and uBlock Origin left out");
+    Check(ReadChromiumExtensions(root / "missing").empty() && !ValidExtensionId(id('q')) && !ValidExtensionId("abc"), "no profile, no extensions");
+    std::error_code ignored; std::filesystem::remove_all(root, ignored);
   }
   {  // Tree for the workspace import.
     TreeInput in; in.source = "c:\\profile|tabs,bookmarks"; in.label = "Chrome";

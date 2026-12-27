@@ -226,6 +226,12 @@ std::optional<std::string> ReaderSourceUrl(CefRefPtr<CefBrowser> browser) {
   return article ? std::optional(article->source) : std::nullopt;
 }
 
+std::string PageAddress(CefRefPtr<CefBrowser> browser) {
+  const auto frame = browser ? browser->GetMainFrame() : nullptr;
+  auto url = frame ? frame->GetURL().ToString() : std::string();
+  return IsReaderUrl(url) ? ReaderSourceUrl(browser).value_or("") : url;
+}
+
 CefRefPtr<CefResourceRequestHandler> ReaderResource(CefRefPtr<CefBrowser> browser, const std::string& url) {
   if (!browser || !IsReaderUrl(url)) return nullptr;
   const auto article = Readers().Get(url, browser->GetIdentifier());

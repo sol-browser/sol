@@ -90,8 +90,8 @@ std::string BoostCss(const Boost& boost) {
   const auto& l = boost.look;
   std::string css;
   const bool color = boost.color;
-  // Dark mode is not CSS: it is Chromium's own Auto Dark Mode for the page (BoostStore::DarkFor,
-  // windows/boosts.cpp), which recolours text and backgrounds as they are painted and leaves photos alone.
+  // Dark mode and the tint are not CSS: the engine recolours text, backgrounds and borders as it paints
+  // them and leaves photos and video alone (BoostStore::ColorsFor, windows/boosts.cpp).
   if (color && (l.brightness || l.contrast || l.saturation)) {
     css += "html{filter:";
     if (l.brightness) css += " brightness(" + std::to_string(100 + l.brightness) + "%)";
@@ -99,11 +99,6 @@ std::string BoostCss(const Boost& boost) {
     if (l.saturation) css += " saturate(" + std::to_string(100 + l.saturation) + "%)";
     css += " !important}\n";
   }
-  // Tint: a top layer in the "color" blend mode gives everything the chosen hue (a filter would
-  // also recolour the accents below). Kept under 60% so the page's own colour shows through.
-  if (color && l.tint)
-    css += "html::after{content:\"\";position:fixed;inset:0;z-index:2147483646;pointer-events:none;background:hsl(" + std::to_string(l.hue) +
-           " 75% 50%);mix-blend-mode:color;opacity:" + std::to_string(l.tint * 55 / 100) + "% !important}\n";
   if (color && l.tint2) {
     const auto accent = [&](int light, const char* alpha = "") {
       return "hsl(" + std::to_string(l.hue2) + " " + std::to_string(45 + l.tint2 / 2) + "% " + std::to_string(light) + "%" + alpha + ")";
@@ -475,14 +470,27 @@ const BoostEntry* BoostStore::Find(const std::string& key, const std::string& id
   return site ? site->Find(id) : nullptr;
 }
 
-bool BoostStore::DarkFor(const std::string& host) const {
-  if (host.empty()) return false;
+BoostColors BoostStore::ColorsFor(const std::string& host) const {
+  BoostColors colors;
+  size_t closest = 0;
+  if (host.empty()) return colors;
   for (const auto& [key, site] : sites_) {
     if (host != key && !(host.size() > key.size() && host.ends_with("." + key))) continue;
     const auto* active = site.Active();
-    if (active && active->boost.color && active->boost.look.dark) return true;
+    if (!active || !active->boost.color) continue;
+    const auto& look = active->boost.look;
+    if (look.dark) colors.dark = true;
+    if (!look.tint || key.size() <= closest) continue;
+    closest = key.size();
+    // hsl(hue 75% 50%), the pad's colour: channels between 12.5% and 87.5%.
+    const auto channel = [&](double turn) {
+      const double k = std::fmod(turn + look.hue / 30.0, 12.0);
+      return static_cast<int>(std::lround(255 * (0.5 - 0.375 * std::max(-1.0, std::min({k - 3.0, 9.0 - k, 1.0})))));
+    };
+    colors.accent = channel(0) << 16 | channel(8) << 8 | channel(4);
+    colors.strength = look.tint * 0.0075;  // Zen's default strength at the pad's edge; at 1 text sinks into the page.
   }
-  return false;
+  return colors;
 }
 
 size_t BoostStore::Count() const {
@@ -584,7 +592,7 @@ const put=t=>{const s=new CSSStyleSheet();s.replaceSync(t);d.adoptedStyleSheets=
 const o=g[k]||{};g[k]=o;
 // A renewal with the same CSS leaves the live sheet alone: swapping it would restyle the whole page.
 if(!(o.css===css&&o.sheet&&d.adoptedStyleSheets.includes(o.sheet))){take(o.sheet);o.sheet=css?put(css):null;o.css=css}
-// Dark mode is Chromium's Auto Dark Mode, which only darkens light pages. A page that is dark already
+// The engine's dark mode only darkens light pages. A page that is dark already
 // is turned light here instead (Zen's invert), judged by its own colours: the page's background, else
 // the one behind its centre, else its colour scheme.
 if(o.inv!==inv){take(o.invSheet);o.invSheet=null;o.on=false;o.inv=inv}
@@ -594,7 +602,7 @@ const dark=()=>{for(const e of [d.body,d.documentElement]){if(!e)continue;const 
 for(let e=d.body&&d.elementFromPoint(innerWidth/2,innerHeight/2);e;e=e.parentElement){const l=lum(getComputedStyle(e).backgroundColor);if(l>=0)return l<.2}
 const s=d.documentElement?getComputedStyle(d.documentElement).colorScheme||'':'';
 return /dark/.test(s)&&(!/light/.test(s)||matchMedia('(prefers-color-scheme: dark)').matches)};
-o.check=()=>{const on=!!o.inv&&dark();if(on===!!o.on)return;o.on=on;take(o.invSheet);o.invSheet=on?put(o.inv):null};
+o.check=()=>{if(o.engine)return;const on=!!o.inv&&dark();if(on!==!!o.on){o.on=on;take(o.invSheet);o.invSheet=on?put(o.inv):null}};
 o.check();
 // The page's own styles arrive while it loads: judged again then.
 if(inv&&!o.watch){o.watch=1;const again=()=>g[k].check();d.addEventListener('DOMContentLoaded',again);addEventListener('load',again);setTimeout(again,1500)}})())JS";

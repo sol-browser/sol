@@ -3,7 +3,6 @@
 #include "windows/ui_context_menu.h"
 #include "app/session.h"
 #include "windows/settings_window.h"
-#include "site/site_volume.h"
 #include "app/content_blocker_settings.h"
 #include "translation/page_translator.h"
 #include "navigation/command_navigation.h"
@@ -17,8 +16,7 @@
 #include "windows/branding.h"
 #include "windows/window_close.h"
 #include "windows/window_corners.h"
-#include "windows/extensions_window.h"
-#include "windows/passwords_window.h"
+#include "app/theme.h"
 #include "windows/command_bar.h"
 #include "downloads/download_manager.h"
 #include "navigation/shortcut_settings.h"
@@ -38,9 +36,24 @@
 #include "include/views/cef_fill_layout.h"
 namespace red {
 namespace {
-// The Settings document starts at the shared graphite surface before its stylesheet loads.
-constexpr auto kSettingsSurface = CefColorSetARGB(255, 36, 37, 43);
-constexpr auto kSettingsCaption = RGB(46, 48, 55);
+// The window before its page paints, and its caption: the page's --pop-surface and --set-nav
+// (settings.css), so the caption continues the navigation column.
+struct SettingsColors { cef_color_t surface; COLORREF caption, caption_text; BOOL dark; };
+SettingsColors SettingsColorsFor(const State& state) {
+  const bool dark = state.theme_dark;
+  const double tint = std::min(ThemeChromaScale(state.theme.intensity), 1.5), hue = state.theme.hue;
+  const auto surface = dark ? OklchToSrgb(.262, .011 * tint, hue) : OklchToSrgb(.972, .008 * tint, hue);
+  const auto caption = dark ? OklchToSrgb(.226, .011 * tint, hue) : OklchToSrgb(.942, .013 * tint, hue);
+  const auto ink = dark ? OklchToSrgb(.95, .006 * tint, hue) : OklchToSrgb(.26, .02 * tint, hue);
+  return {CefColorSetARGB(255, surface.r, surface.g, surface.b), RGB(caption.r, caption.g, caption.b), RGB(ink.r, ink.g, ink.b), dark};
+}
+void ApplySettingsColors(CefRefPtr<CefWindow> window, const SettingsColors& colors) {
+  window->SetBackgroundColor(colors.surface);
+  const HWND handle = window->GetWindowHandle();
+  DwmSetWindowAttribute(handle, DWMWA_USE_IMMERSIVE_DARK_MODE, &colors.dark, sizeof(colors.dark));
+  DwmSetWindowAttribute(handle, DWMWA_CAPTION_COLOR, &colors.caption, sizeof(colors.caption));
+  DwmSetWindowAttribute(handle, DWMWA_TEXT_COLOR, &colors.caption_text, sizeof(colors.caption_text));
+}
 class FolderPicked final : public CefRunFileDialogCallback {
  public:
   explicit FolderPicked(std::function<void(const std::vector<CefString>&)> done) : done_(std::move(done)) {}
@@ -100,17 +113,14 @@ class SettingsView final : public CefBrowserViewDelegate {
 class SettingsDelegate final : public UtilityWindowDelegate {
  public:
   SettingsDelegate(const std::shared_ptr<State>& state, std::weak_ptr<SettingsWindow> owner, CefRefPtr<CefBrowserView> view)
-      : UtilityWindowDelegate(state, CefSize(940, 700)), owner_(owner), view_(view),
+      : UtilityWindowDelegate(state, CefSize(940, 700)), owner_(owner), view_(view), colors_(SettingsColorsFor(*state)),
         title_(InterfaceText(state->session ? state->session->interface_locale : "en", InterfaceMessage::NativeSettingsTitle)) {}
   cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
   CefSize GetMinimumSize(CefRefPtr<CefView>) override { return CefSize(720, 520); }
   void OnWindowCreated(CefRefPtr<CefWindow> window) override {
     UtilityWindowDelegate::OnWindowCreated(window);
-    window->SetTitle(title_); window->SetBackgroundColor(kSettingsSurface);
+    window->SetTitle(title_); ApplySettingsColors(window, colors_);
     const auto icon = RedWindowIcon(); window->SetWindowIcon(icon); window->SetWindowAppIcon(icon);
-    const BOOL dark = TRUE;
-    DwmSetWindowAttribute(window->GetWindowHandle(), DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-    DwmSetWindowAttribute(window->GetWindowHandle(), DWMWA_CAPTION_COLOR, &kSettingsCaption, sizeof(kSettingsCaption));
     window->SetToFillLayout(); window->AddChildView(view_);
     if (auto owner = owner_.lock()) owner->Created(window);
   }
@@ -121,6 +131,7 @@ class SettingsDelegate final : public UtilityWindowDelegate {
   void OnWindowDestroyed(CefRefPtr<CefWindow>) override { view_ = nullptr; if (auto owner = owner_.lock()) owner->Destroyed(); }
  private:
   std::weak_ptr<SettingsWindow> owner_; CefRefPtr<CefBrowserView> view_;
+  const SettingsColors colors_;
   const CefString title_;
   IMPLEMENT_REFCOUNTING(SettingsDelegate);
 };
@@ -148,7 +159,7 @@ void SettingsWindow::Show() {
   if (window_) { Present(); return; }
   if (creating_) return;
   creating_ = true;
-  CefBrowserSettings settings; settings.background_color = kSettingsSurface;
+  CefBrowserSettings settings; settings.background_color = SettingsColorsFor(*state).surface;
   auto extra = CefDictionaryValue::Create(); extra->SetBool("trusted_ui", true);
   auto view = CefBrowserView::CreateBrowserView(new SettingsClient(weak_from_this()), std::string(kSettingsUrl),
       settings, extra, state->ui_context, new SettingsView());
@@ -225,6 +236,12 @@ void SettingsWindow::BrowserClosed(int id) {
     if (!state->window && state->browsers.empty()) QuitIfLastWindow(state);
   }
 }
+void SettingsWindow::RefreshTheme() {
+  const auto state = state_.lock();
+  if (!state || !window_) return;
+  ApplySettingsColors(window_, SettingsColorsFor(*state));
+  if (ready_ && browser_) browser_->GetMainFrame()->ExecuteJavaScript("window.dispatchEvent(new Event('red-settings-theme'))", std::string(kSettingsUrl), 0);
+}
 void SettingsWindow::Close() { if (window_) window_->Close(); }
 void SettingsWindow::SavePreferences(Preferences next, CefRefPtr<CefMessageRouterBrowserSide::Callback> callback) {
   const auto state = state_.lock();
@@ -295,7 +312,6 @@ std::string SettingsWindow::Response(bool refresh_default) const {
   const auto preferences = state->session ? state->session->preferences : nullptr;
   const auto current = preferences ? preferences->Get() : Preferences{};
   response->SetDictionary("preferences",BrowserPreferences::ToDictionary(current));
-  response->SetInt("linkRoutingRevision", preferences ? preferences->link_routing_revision() : 0);
   response->SetList("translationLanguages", PageTranslationLanguages());
   response->SetList("translationSourceLanguages", PageTranslationSourceLanguages());
   response->SetString("preferencesError",preferences ? preferences->error() : "Settings are not ready");
@@ -389,16 +405,11 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
   const auto data = value->GetDictionary(); const auto method = data->GetString("method").ToString();
   const auto setting_key = method == "settings.set" && data->GetType("key") == VTYPE_STRING ?
       data->GetString("key").ToString() : std::string{};
-  if (raw.length() > 8192 && setting_key != "siteSearches" && setting_key != "linkRouting") {
+  if (raw.length() > 8192 && setting_key != "siteSearches") {
     callback->Failure(400, "Settings request is too large"); return true;
   }
   if (HandleUiFocus(state, browser, method, data->GetSize(), persistent, callback)) return true;
   if (!state->workspace || state->workspace->WindowClosing()) { callback->Failure(409, "Browser is closing"); return true; }
-  if (method == "settings.passwords" && data->GetSize() == 3 && data->GetType("profile") == VTYPE_STRING && data->GetType("settings") == VTYPE_BOOL) {
-    if (!ShowPasswords(state, data->GetString("profile"), data->GetBool("settings"))) callback->Failure(409, "Choose an available browsing profile in a regular window");
-    else callback->Success(Response());
-    return true;
-  }
   if (method.starts_with("settings.sync.")) { HandleSync(state, method, data, callback); return true; }
   // Settings → Protected content (docs/codecs.md#protected-content-install).
   if (method.starts_with("settings.protectedMedia.")) {
@@ -418,19 +429,6 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
     return true;
   }
   if (method == "settings.get" && data->GetSize() == 1) { callback->Success(Response(true)); return true; }
-  if (setting_key == "linkRouting") {
-    const auto preferences = state->session ? state->session->preferences : nullptr;
-    if (!preferences || data->GetSize() != 4 || data->GetType("expectedRevision") != VTYPE_INT) {
-      callback->Failure(400, "Invalid link routing request"); return true;
-    }
-    preferences->SaveLinkRouting(data->GetDictionary("value"), data->GetInt("expectedRevision"),
-        [weak = weak_from_this(), callback](int code, const std::string& error) {
-          if (code) callback->Failure(code, error);
-          else if (const auto owner = weak.lock()) callback->Success(owner->Response());
-          else callback->Failure(410, "Settings closed");
-        });
-    return true;
-  }
   if (method == "settings.setIntegration") {
     const auto id = data->GetString("provider").ToString();
     if (data->GetSize() != 3 || data->GetType("provider") != VTYPE_STRING || !FindIntegrationSetting(id) || data->GetType("enabled") != VTYPE_BOOL) {
@@ -442,14 +440,6 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
       else if (!error.empty()) callback->Failure(409, error);
       else callback->Success(owner->Response());
     });
-    return true;
-  }
-  if (method == "settings.resetSiteVolume" && data->GetSize() == 2 && data->GetType("origin") == VTYPE_STRING && state->session && state->session->preferences) {
-    // Back to 100% for the site (site/site_volume.h), at once on its pages in this window.
-    const auto origin = data->GetString("origin").ToString();
-    auto next = state->session->preferences->Get();
-    if (!next.volume_sites.erase(origin)) callback->Success(Response());
-    else { ApplyVolumeToOrigin(state, origin, kSiteVolumeDefault); SavePreferences(std::move(next), callback); }
     return true;
   }
   if (method == "settings.allowTranslationSite" && data->GetSize() == 2 && data->GetType("origin") == VTYPE_STRING && state->session && state->session->preferences) {
@@ -512,9 +502,6 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
       next.auto_archive_hours=data->GetInt("value"); valid=true;
     } else if (key == "clock" && data->GetType("value") == VTYPE_STRING && ValidClock(data->GetString("value"))) {
       next.clock = data->GetString("value"); valid = true;
-    } else if (key == "libraryScreenshots" && data->GetType("value") == VTYPE_STRING &&
-               ValidLibraryScreenshots(data->GetString("value"))) {
-      next.library_screenshots = data->GetString("value"); valid = true;
     } else if (key == "backdrop" && data->GetType("value") == VTYPE_STRING && ValidBackdrop(data->GetString("value"))) {
       next.backdrop = data->GetString("value"); valid = true;
     } else if ((key == "acrylicTint" || key == "micaTint") && data->GetType("value") == VTYPE_INT && ValidBackdropTint(data->GetInt("value"))) {
@@ -598,10 +585,6 @@ bool SettingsWindow::Query(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> fr
     state->workspace->OpenLink(ReleaseNotesUrl(RED_APP_VERSION), true);
     if (state->window) state->window->Activate();
     callback->Success(Response()); return true;
-  }
-  if (method == "settings.extensions" && data->GetSize() == 1) {
-    if (!state->extensions_window) state->extensions_window = std::make_shared<ExtensionsWindow>(state);
-    state->extensions_window->Show(); callback->Success(Response()); return true;
   }
   // Settings > Ad blocker, carried out by the built-in uBlock Origin (app/content_blocker_settings.h).
   if (method.starts_with("blocker.")) {

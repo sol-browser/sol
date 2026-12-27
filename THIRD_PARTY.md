@@ -6,6 +6,7 @@ It builds on and ships the following, each under its own license:
 | Component | Use | License |
 |---|---|---|
 | [Chromium Embedded Framework](https://bitbucket.org/chromiumembedded/cef) (Sol's fork, pinned in `cmake/cef.lock.json`) | browser engine | BSD-3-Clause; Sol ships `licenses/CEF-LICENSE.txt` |
+| [Zen Browser](https://github.com/zen-browser/desktop) (`nsZenBoostsColorFilter.cpp`) | the tint of a Boost, ported into the engine (`dark_mode_tint_filter.cc` in Sol's CEF fork, patch `red_23_page_colors`) | MPL-2.0; the source is in the [public fork](https://github.com/sol-browser/cef) |
 | [Chromium](https://www.chromium.org/) (inside CEF) | browser engine | BSD-3-Clause and the licenses listed in `licenses/Chromium-CREDITS.html` |
 | [React](https://react.dev/), [Vite](https://vite.dev/), [lucide-react](https://lucide.dev/) and the other npm packages in `apps/browser-ui/package.json` | browser interface | MIT / ISC (see each package) |
 | [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (filled path data from `@fluentui/svg-icons`, generated into `apps/browser-ui/src/folder-icon-paths.ts`) | folder glyphs | MIT; Sol ships `ui/licenses/fluentui-system-icons.txt` |

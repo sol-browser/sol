@@ -23,6 +23,7 @@
 #include "windows/ui_context_menu.h"
 #include "windows/window_close.h"
 #include "workspace/controller.h"
+#include "reader/reader_mode.h"
 
 namespace red {
 namespace {
@@ -624,7 +625,7 @@ void CaptureWindow::FinishToEasel(CefRefPtr<CefDictionaryValue> data, CefRefPtr<
   const bool view_picture = from_view && !s.view_png.empty();
   if (!view_picture && !inside(s.pic_x, s.pic_y, s.pic_width, s.pic_height)) { callback->Failure(400, "Outside the picture"); return; }
   EaselRegion place;
-  place.url = page_->GetMainFrame()->GetURL().ToString(); place.profile = profile->id;
+  place.url = PageAddress(page_); place.profile = profile->id;
   place.view_width = s.view_width; place.view_height = s.view_height; place.scroll_x = std::max(0.0, s.view_x); place.scroll_y = std::max(0.0, s.view_y);
   // The view without its scroll bar is what was measured; the page is laid out in the window with it.
   if (state->embedded && state->window) {

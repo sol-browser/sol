@@ -393,7 +393,7 @@ bool Client::OnQuery(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
       const auto preferences = state_->session ? state_->session->preferences : nullptr;
       if (!preferences || !preferences->error().empty()) { callback->Failure(409, "Settings are unavailable"); return true; }
       // The folder is read only once the person said yes (Library asks first,
-      // Settings > Downloads changes it): "ask" and "hide" list nothing.
+      // its filter changes it): "ask" and "hide" list nothing.
       if (method == "screenshots.consent") {
         const auto value = dict->GetSize() == 2 && dict->GetType("value") == VTYPE_STRING ? dict->GetString("value").ToString() : "";
         if (value != "show" && value != "hide") { callback->Failure(400, "Invalid screenshots choice"); return true; }

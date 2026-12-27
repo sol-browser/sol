@@ -41,7 +41,7 @@ int main() {
   check(put("big.com", {true, std::string(red::kMaxBoostCss + 1, 'a')}) == 413, "size limit");
   red::Boost look; look.look.tint = 40; look.look.hue = 200; look.look.brightness = -10; look.look.font = 10; look.look.size = 10; look.look.caps = 1;
   const auto css = red::BoostCss(look);
-  check(css.find("brightness(90%)") != std::string::npos && css.find("background:hsl(200 75% 50%);mix-blend-mode:color;opacity:22%") != std::string::npos, "brightness filter and tint layer");
+  check(css.find("brightness(90%)") != std::string::npos && css.find("mix-blend-mode") == std::string::npos, "brightness filter; the tint is the engine's, not CSS");
   { red::Boost accent; accent.look.hue2 = 320; accent.look.tint2 = 60; const auto a = red::BoostCss(accent);
     check(a.find("a,a *{color:hsl(320 75% 62%)") != std::string::npos && a.find("accent-color") != std::string::npos && a.find("html::after") == std::string::npos, "accent shade alone"); }
   check(css.find("Georgia") != std::string::npos && css.find("zoom:110%") != std::string::npos && css.find("uppercase") != std::string::npos, "font, size and case");
@@ -60,15 +60,22 @@ int main() {
   check(put("zap.com", zapped) == 0 && find("zap.com"), "zap-only Boost is kept");
   zapped.zaps = {"a{"}; check(put("zap.com", zapped) == 400, "bad zap rejected");
   red::Boost dark; dark.look.dark = 1;
-  check(red::BoostCss(dark).find("invert") == std::string::npos, "dark mode is Chromium's Auto Dark Mode, not a CSS invert");
+  check(red::BoostCss(dark).find("invert") == std::string::npos, "dark mode is the engine's, not a CSS invert");
   { red::BoostStore darks; std::string failure;
     red::Boost night; night.look.dark = 1;
     darks.Put("example.com", red::BoostEntry{"000000000000000a", "", night}, true, failure);
-    check(darks.DarkFor("example.com") && darks.DarkFor("mail.example.com"), "dark on the site and its subdomains");
-    check(!darks.DarkFor("notexample.com") && !darks.DarkFor("") && !darks.DarkFor("com"), "not on other sites");
-    darks.SetActive("example.com", ""); check(!darks.DarkFor("example.com"), "an inactive Boost is not dark");
+    check(darks.ColorsFor("example.com").dark && darks.ColorsFor("mail.example.com").dark, "dark on the site and its subdomains");
+    check(darks.ColorsFor("example.com").strength == 0, "dark mode alone has no tint");
+    check(!darks.ColorsFor("notexample.com").Any() && !darks.ColorsFor("").Any() && !darks.ColorsFor("com").Any(), "not on other sites");
+    darks.SetActive("example.com", ""); check(!darks.ColorsFor("example.com").Any(), "an inactive Boost is not dark");
     night.color = false; darks.Put("example.com", red::BoostEntry{"000000000000000a", "", night}, true, failure);
-    check(!darks.DarkFor("example.com"), "the colour switch turns dark mode off too"); }
+    check(!darks.ColorsFor("example.com").Any(), "the colour switch turns dark mode off too");
+    red::Boost red_tint; red_tint.look.tint = 40; red::Boost green_tint; green_tint.look.tint = 100; green_tint.look.hue = 120;
+    darks.Put("tint.com", red::BoostEntry{"000000000000000b", "", red_tint}, true, failure);
+    darks.Put("sub.tint.com", red::BoostEntry{"000000000000000c", "", green_tint}, true, failure);
+    const auto wide = darks.ColorsFor("tint.com"), close = darks.ColorsFor("a.sub.tint.com");
+    check(!wide.dark && wide.accent == 0xDF2020 && std::abs(wide.strength - .3) < 1e-9, "the pad's colour and strength");
+    check(close.accent == 0x20DF20 && std::abs(close.strength - .75) < 1e-9, "the closest site's tint wins"); }
   { red::Boost night; night.look.dark = 1; night.look.brightness = 10;
     const auto invert = red::BoostInvertCss(night);
     check(invert.find("html{filter:invert(1) hue-rotate(180deg) brightness(110%) !important}") != std::string::npos &&

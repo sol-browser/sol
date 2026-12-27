@@ -7,6 +7,7 @@
 #include "include/wrapper/cef_closure_task.h"
 #include "windows/extension_popup.h"
 #include "windows/main_menu.h"
+#include "windows/panel_popup.h"
 #include "workspace/controller.h"
 namespace red {
 namespace {
@@ -81,6 +82,101 @@ void SizeSteps(const std::shared_ptr<State>& state) {
     s->Record("pin_probe_result", s->pin_result); s->pin_done = true;
   });
 }
+void ShellClick(const std::shared_ptr<State>& state, const std::string& selector) {
+  const auto shell = state->browsers.find(state->shell_id);
+  if (shell != state->browsers.end())
+    shell->second->GetMainFrame()->ExecuteJavaScript("document.querySelector('" + selector + "')?.click()", "sol://ui/index.html", 0);
+}
+void RequestPageWhenOpen(const std::shared_ptr<State>& state, int tries) {
+  if (state->extension_popup && state->extension_popup->is_open()) {
+    // What Chrome does to the page as it takes focus (browser_client.cpp, PageWindowMessage).
+    if (state->content) SetWindowPos(state->content->GetHost()->GetWindowHandle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+  } else if (tries > 0) {
+    CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, int tries) {
+      if (const auto s = weak.lock()) RequestPageWhenOpen(s, tries);
+    }, std::weak_ptr<State>(state), tries - 1), 10);
+  }
+}
+// --probe-pin=panel: the popup opened while the site popover is open. "bar": the pinned button gets its
+// click with the popover still active; "press": the window takes activation first, as on a mouse press;
+// "row": the extension's row in the popover itself. Each popup must still be open 1.5 s later.
+void PanelSteps(const std::shared_ptr<State>& state) {
+  constexpr int kRound = 3700;
+  // "mouse-N": activation, a real button-down in the shell at once, the release N ms later.
+  static constexpr const char* kRounds[] = {"bar", "press", "mouse-0", "mouse-90", "stolen", "row"};
+  static constexpr int kHold[] = {-1, -1, 0, 90, 90, -1};
+  constexpr int kCount = static_cast<int>(std::size(kRounds));
+  static CefPoint button;  // The pinned button's centre in the shell, learned from the first popup's anchor.
+  for (int round = 0; round < kCount; ++round) {
+    const int at = round * kRound;
+    const auto later = [&](int ms, auto run) {
+      CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, int round, decltype(run) run) {
+        if (const auto s = weak.lock()) run(s, round);
+      }, std::weak_ptr<State>(state), round, run), at + ms);
+    };
+    later(0, [](const std::shared_ptr<State>& s, int) { if (s->window) s->window->Activate(); });
+    later(200, [](const std::shared_ptr<State>& s, int) { ShellClick(s, "[data-action=site]"); });
+    later(1500, [](const std::shared_ptr<State>& s, int round) {
+      auto data = CefDictionaryValue::Create(); data->SetString("round", kRounds[round]);
+      data->SetBool("panel", s->panel_popup && s->panel_popup->is_open()); s->Record("pin_panel_opened", data);
+      if (round >= 1 && round < kCount - 1 && s->window) s->window->Activate();
+      if (round == kCount - 1 && s->panel_popup) s->panel_popup->ProbeClickSelector(".site-extension:not(:disabled)");
+      if (kHold[round] < 0) return;
+      const auto shell = s->browsers.find(s->shell_id); if (shell == s->browsers.end()) return;
+      CefMouseEvent mouse; mouse.x = button.x; mouse.y = button.y; mouse.modifiers = EVENTFLAG_LEFT_MOUSE_BUTTON;
+      shell->second->GetHost()->SendMouseMoveEvent(mouse, false);
+      shell->second->GetHost()->SendMouseClickEvent(mouse, MBT_LEFT, false, 1);
+      CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefBrowser> browser, CefMouseEvent mouse) {
+        mouse.modifiers = 0; browser->GetHost()->SendMouseClickEvent(mouse, MBT_LEFT, true, 1);
+      }, shell->second, mouse), kHold[round]);
+    });
+    later(1600, [](const std::shared_ptr<State>& s, int round) { if (round < 2) ClickPinned(s); });
+    // "stolen": the page's own activation request reaches the workspace just after the popup opened; the
+    // popup stays. "late": the window itself is activated, as by a switch back to it; the popup closes.
+    if (round == kCount - 2) {
+      later(1700, [](const std::shared_ptr<State>& s, int) { RequestPageWhenOpen(s, 60); });
+      later(3050, [](const std::shared_ptr<State>& s, int) {
+        auto data = CefDictionaryValue::Create(); data->SetString("round", "stolen");
+        data->SetBool("popup", s->extension_popup && s->extension_popup->is_open()); s->Record("pin_panel_result", data);
+        if (s->window) s->window->Activate();
+      });
+      later(3300, [](const std::shared_ptr<State>& s, int) {
+        auto data = CefDictionaryValue::Create(); data->SetString("round", "late");
+        data->SetBool("popup", !(s->extension_popup && s->extension_popup->is_open())); s->Record("pin_panel_result", data);
+      });
+      continue;
+    }
+    later(3300, [](const std::shared_ptr<State>& s, int round) {
+      auto data = CefDictionaryValue::Create(); data->SetString("round", kRounds[round]);
+      data->SetBool("popup", s->extension_popup && s->extension_popup->is_open());
+      data->SetBool("panel", s->panel_popup && s->panel_popup->is_open()); s->Record("pin_panel_result", data);
+      if (s->extension_popup && s->window && round == 0) {
+        const auto client = s->window->GetClientAreaBoundsInScreen(); const auto anchor = s->extension_popup->ProbeAnchor();
+        button = CefPoint(anchor.x - client.x - 14, anchor.y - client.y - 20);
+      }
+      if (s->extension_popup) s->extension_popup->Close();
+      if (round < kCount - 1) return;
+      PinExtension(s, s->pin_id, false); s->Record("pin_probe_result", s->pin_result); s->pin_done = true;
+    });
+  }
+}
+// --probe-pin=pointer: opens the site popover and the popup once to tell the test where their buttons
+// are (screen pixels); the test then uses the real pointer (scripts/pin_pointer_experiment.py).
+void PointerTargets(const std::shared_ptr<State>& state) {
+  if (state->window) state->window->Activate();
+  ShellClick(state, "[data-action=site]");
+  After(state, 1200, [](const std::shared_ptr<State>& s) { ClickPinned(s); });
+  After(state, 2200, [](const std::shared_ptr<State>& s) {
+    if (!s->window || !s->panel_popup || !s->extension_popup) return;
+    const HWND root = s->window->GetWindowHandle(); const double scale = GetDpiForWindow(root) / 96.0;
+    POINT origin{}; ClientToScreen(root, &origin);
+    const auto client = s->window->GetClientAreaBoundsInScreen(); const auto site = s->panel_popup->ProbeAnchor(); const auto popup = s->extension_popup->ProbeAnchor();
+    auto data = CefDictionaryValue::Create();
+    data->SetInt("site_x", static_cast<int>(origin.x + (site.x + site.width / 2) * scale)); data->SetInt("site_y", static_cast<int>(origin.y + (site.y + site.height / 2) * scale));
+    data->SetInt("pin_x", static_cast<int>(origin.x + (popup.x - client.x - 14) * scale)); data->SetInt("pin_y", static_cast<int>(origin.y + (popup.y - client.y - 20) * scale));
+    s->extension_popup->Close(); s->Record("pin_pointer_targets", data);
+  });
+}
 }  // namespace
 void OnPinProbeLoad(const std::shared_ptr<State>& state, const std::string& url) {
   if (!state->pin_probe || state->pin_started || !url.starts_with("http")) return;
@@ -107,6 +203,8 @@ void OnPinProbeLoad(const std::shared_ptr<State>& state, const std::string& url)
         After(state, 250, [](const std::shared_ptr<State>& s) { if (s->extension_popup && !s->extension_popup->keep_open()) s->extension_popup->ToggleKeepOpen(); });
         return;
       }
+      if (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-pin") == "panel") { PanelSteps(state); return; }
+      if (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-pin") == "pointer") { PointerTargets(state); return; }
       const auto shell = state->browsers.find(state->shell_id);
       if (shell != state->browsers.end())
         shell->second->GetMainFrame()->ExecuteJavaScript("document.querySelector('.toolbar-extensions .extension-button')?.click()", "sol://ui/index.html", 0);

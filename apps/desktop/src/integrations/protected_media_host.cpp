@@ -260,7 +260,7 @@ bool IsPlayerShortcut(const std::string& action, bool system_engine) {
     case Shortcut::Address: case Shortcut::NewTab: case Shortcut::CloseTab:
     case Shortcut::RecentTab: case Shortcut::RecentTabBack: case Shortcut::NextTab: case Shortcut::PreviousTab:
     case Shortcut::Reload: case Shortcut::ReloadBypass: case Shortcut::Back: case Shortcut::Forward:
-    case Shortcut::Sidebar: case Shortcut::Pin: case Shortcut::CopyUrl: case Shortcut::ReopenClosed:
+    case Shortcut::Sidebar: case Shortcut::Pin: case Shortcut::CopyUrl: case Shortcut::CopyMarkdown: case Shortcut::CopyRichLink: case Shortcut::ReopenClosed:
     case Shortcut::NewWindow: case Shortcut::NewPrivateWindow: case Shortcut::Settings:
     case Shortcut::History: case Shortcut::HistoryPage: case Shortcut::Downloads:
     case Shortcut::Space1: case Shortcut::Space2: case Shortcut::Space3: case Shortcut::Space4: case Shortcut::Space5:

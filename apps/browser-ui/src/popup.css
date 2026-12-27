@@ -42,6 +42,16 @@ body:has(.panel-root) { background: linear-gradient(145deg, var(--pop-top), var(
 .selection-translation .selection-translation-text { max-height: 175px; overflow: auto; padding: 8px 10px; border-radius: 8px;
   background: var(--pop-well); box-shadow: var(--pop-well-shadow); color: var(--pop-ink);
   white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.qr-popover header .popover-text-button { display: grid; place-items: center; width: 26px; padding: 0; }
+.qr-popover header .icon { width: 14px; height: 14px; }
+.qr-code { display: block; width: calc(100% - 12px); margin: 0 6px; border-radius: 10px; background: #fff; }
+.qr-address { display: -webkit-box; margin: 10px 8px 0; overflow: hidden; color: var(--pop-ink); font-size: 12.5px; line-height: 1.4;
+  text-align: center; overflow-wrap: anywhere; user-select: text; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.qr-note { margin: 6px 8px 0; color: var(--pop-muted); font-size: 12px; line-height: 1.4; text-align: center; }
+.qr-popover > .qr-note:last-child { margin-bottom: 10px; }
+.qr-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; padding: 0 6px 6px; }
+.qr-actions .popover-action-button { margin: 0; }
+.qr-actions .icon { width: 15px; height: 15px; }
 .pin-editor { padding: 12px; }
 .pin-editor h2 { margin: 0 0 16px; font-size: 16px; font-weight: 600; }
 .pin-editor form { display: grid; gap: 12px; }

@@ -16,7 +16,8 @@ set_property(TARGET workspace_store PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded
 # Other browsers' profile formats (CEF-free so the parsers are unit-tested).
 add_library(import_formats STATIC src/import/formats/json_lite.cpp src/import/formats/import_crypto.cpp
   src/import/formats/password_csv.cpp src/import/formats/chromium_profile.cpp src/import/formats/firefox_logins.cpp
-  src/import/formats/import_tree.cpp src/import/formats/favicons.cpp src/import/formats/arc_sidebar.cpp)
+  src/import/formats/import_tree.cpp src/import/formats/favicons.cpp src/import/formats/arc_sidebar.cpp
+  src/import/formats/chromium_extensions.cpp)
 target_link_libraries(import_formats PUBLIC workspace_store crypt32)
 target_compile_options(import_formats PRIVATE /W4 /WX /utf-8)
 set_property(TARGET import_formats PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -341,6 +342,10 @@ add_executable(url_clean_test "${CMAKE_SOURCE_DIR}/tests/native/url_clean_test.c
 target_include_directories(url_clean_test PRIVATE src)
 target_compile_options(url_clean_test PRIVATE /W4 /WX /EHsc)
 add_test(NAME url_clean COMMAND url_clean_test)
+add_executable(link_formats_test "${CMAKE_SOURCE_DIR}/tests/native/link_formats_test.cpp")
+target_include_directories(link_formats_test PRIVATE src)
+target_compile_options(link_formats_test PRIVATE /W4 /WX /EHsc)
+add_test(NAME link_formats COMMAND link_formats_test)
 
 add_executable(default_browser_rules_test "${CMAKE_SOURCE_DIR}/tests/native/default_browser_rules_test.cpp")
 target_include_directories(default_browser_rules_test PRIVATE src)
@@ -496,7 +501,7 @@ target_link_libraries(download_icons_test PRIVATE ole32 shell32 windowscodecs co
 add_test(NAME download_icons COMMAND download_icons_test)
 add_executable(sidebar_menu_test "${CMAKE_SOURCE_DIR}/tests/native/sidebar_menu_test.cpp")
 target_include_directories(sidebar_menu_test PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_compile_options(sidebar_menu_test PRIVATE /W4 /WX /utf-8)
+target_compile_options(sidebar_menu_test PRIVATE /W4 /WX /EHsc /utf-8)
 add_test(NAME sidebar_menu COMMAND sidebar_menu_test)
 add_executable(extension_manifest_test "${CMAKE_SOURCE_DIR}/tests/native/extension_manifest_test.cpp")
 target_include_directories(extension_manifest_test PRIVATE src)

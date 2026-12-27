@@ -4,7 +4,7 @@ import { maxLinkPatternBytes, maxLinkRoutes, parseLinkRoutingSnapshot, validLink
   type LinkRoutingSnapshot, type SpaceInfo } from '../../../packages/browser-contracts/src';
 import { Icon } from './Icon';
 import { useMessages } from './i18n';
-import { linkRoutePlaceholders, trimSpaces } from './LinkRoutingSettings';
+import { linkRoutePlaceholders, trimSpaces } from './link-routes';
 import { LibrarySelect, type LibraryChoice } from './LibrarySelect';
 import { spaceDisplayName } from './sidebar-model';
 import { focusOnMount } from './focus-on-mount';

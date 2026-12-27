@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMessages } from './i18n';
 import { Ellipsis, Pencil } from 'lucide-react';
-import { defaultSiteSearches, validSiteSearches, type SiteSearch, type SiteSearchActivation, type SettingsCommand } from '../../../packages/browser-contracts/src';
+import { defaultSiteSearches, validSiteSearches, type SiteSearch, type SettingsCommand } from '../../../packages/browser-contracts/src';
 import { Icon } from './Icon';
+import { SettingGroup } from './SettingControls';
+import { Setting } from './SettingsRows';
 
 const blank: SiteSearch = { name: '', keyword: '', url: '' };
-export function SiteSearchSettings({ sites = defaultSiteSearches, activation = 'spaceOrTab', disabled, save, onError, nativeError = '' }: {
-  sites?: readonly SiteSearch[]; activation?: SiteSearchActivation; disabled: boolean; save: (command: SettingsCommand) => Promise<void>;
+export function SiteSearchSettings({ sites = defaultSiteSearches, disabled, save, onError, nativeError = '' }: {
+  sites?: readonly SiteSearch[]; disabled: boolean; save: (command: SettingsCommand) => Promise<void>;
   onError: (message: string) => void; nativeError?: string;
 }) {
   const t = useMessages();
@@ -47,7 +49,7 @@ export function SiteSearchSettings({ sites = defaultSiteSearches, activation = '
   }
   function table(inactive: boolean) {
     const rows = sites.filter(site => (site.enabled === false) === inactive);
-    return <section className="settings-card site-search-group" aria-labelledby={inactive ? 'inactive-searches' : 'active-searches'}>
+    return <section className="settings-card site-search-group" data-setting={inactive ? undefined : 'siteSearches'} aria-labelledby={inactive ? 'inactive-searches' : 'active-searches'}>
       <div className="site-search-group-heading"><div><h2 id={inactive ? 'inactive-searches' : 'active-searches'}>{inactive ? t('settings.site.inactive') : t('settings.site.title')}</h2>
         <p>{inactive ? t('settings.site.inactiveDetail') : t('settings.site.activeDetail')}</p></div>
         {!inactive && <button type="button" className="settings-secondary" disabled={disabled || sites.length >= 24} onClick={() => edit()}>{t('settings.site.add')}</button>}
@@ -69,13 +71,7 @@ export function SiteSearchSettings({ sites = defaultSiteSearches, activation = '
     </section>;
   }
   return <div className="site-search-settings">
-    <section className="settings-card"><fieldset className="site-search-activation" disabled={disabled}>
-      <legend>{t('settings.site.key')}</legend><p>{t('settings.site.keyDetail')}</p>
-      <label><input type="radio" name="site-search-activation" value="spaceOrTab" checked={activation === 'spaceOrTab'}
-        onChange={() => void save({ method: 'settings.set', key: 'siteSearchActivation', value: 'spaceOrTab' })} />{t('settings.site.spaceOrTab')}</label>
-      <label><input type="radio" name="site-search-activation" value="tab" checked={activation === 'tab'}
-        onChange={() => void save({ method: 'settings.set', key: 'siteSearchActivation', value: 'tab' })} />Tab</label>
-    </fieldset></section>
+    <SettingGroup><Setting id="siteSearchActivation" /></SettingGroup>
     {table(false)}{table(true)}
     {notice && <p className="settings-note" role="status">{notice}</p>}
     <dialog ref={dialog} className="site-search-dialog" aria-labelledby="site-search-dialog-title" onCancel={event => {

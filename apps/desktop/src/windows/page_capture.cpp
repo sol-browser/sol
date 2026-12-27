@@ -11,6 +11,7 @@
 #include <fstream>
 #include "include/base/cef_callback.h"
 #include "include/cef_devtools_message_observer.h"
+#include "include/cef_image.h"
 #include "include/cef_parser.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "app/browsing_profiles.h"
@@ -21,6 +22,7 @@
 #include "windows/capture_window.h"
 #include "windows/embedded_content.h"
 #include "workspace/controller.h"
+#include "reader/reader_mode.h"
 
 namespace red {
 namespace {
@@ -191,7 +193,14 @@ class Capture final : public CefDevToolsMessageObserver {
 };
 }  // namespace
 
-void DeliverScreenshot(const std::shared_ptr<State>& state, std::string png, ScreenshotAction action, bool region, bool full) {
+namespace {
+// How a finished picture is named and reported.
+struct Delivery {
+  std::wstring name;
+  InterfaceMessage copied, saved, error, dialog;
+  std::function<void(const std::shared_ptr<State>&, bool ok, bool saved, bool copied)> record;
+};
+void Deliver(const std::shared_ptr<State>& state, std::string png, ScreenshotAction action, const Delivery& delivery) {
   if (!state) return;
   const bool copied = action != ScreenshotAction::Save && CopyPng(state->window ? state->window->GetWindowHandle() : nullptr, png);
   // A saved picture is listed with the downloads, from the profile of the page it shows (as its downloads are).
@@ -200,30 +209,30 @@ void DeliverScreenshot(const std::shared_ptr<State>& state, std::string png, Scr
     const auto profile = page ? ProfileForBrowser(state, page) : nullptr;
     return profile && profile->downloads ? profile->downloads : state->downloads;
   };
-  const std::string url = page && page->GetMainFrame() ? page->GetMainFrame()->GetURL().ToString() : "";
-  const auto finish = [](const std::shared_ptr<State>& state, bool saved, bool copied, bool region, bool full) {
+  const std::string url = PageAddress(page);
+  const auto finish = [delivery](const std::shared_ptr<State>& state, bool saved, bool copied) {
     const bool ok = saved || copied;
     if (ok && state->embedded)
       state->embedded->Notify("copy", CefString(CaptureText(*state, copied ? (saved ? InterfaceMessage::WindowCaptureSavedCopied :
-          InterfaceMessage::WindowCaptureCopied) : InterfaceMessage::WindowCaptureSaved)).ToWString());
-    else if (!ok && state->workspace) state->workspace->Notify(CaptureText(*state, InterfaceMessage::WindowCaptureError));
-    Record(state, ok, region, full, saved, copied);
+          delivery.copied) : delivery.saved)).ToWString());
+    else if (!ok && state->workspace) state->workspace->Notify(CaptureText(*state, delivery.error));
+    delivery.record(state, ok, saved, copied);
   };
-  if (action == ScreenshotAction::Copy) { finish(state, false, copied, region, full); return; }
+  if (action == ScreenshotAction::Copy) { finish(state, false, copied); return; }
   const auto target = ScreenshotTarget(state);
   std::error_code error;
   if (!target.directory.empty() && !std::filesystem::is_directory(target.directory, error)) std::filesystem::create_directories(target.directory, error);
-  const auto name = FileName();
+  const auto& name = delivery.name;
   const auto host = state->content ? state->content->GetHost() : nullptr;
   if (target.ask && host) {
     // As with a download: Windows' "Save as", in the download folder, with the name filled in.
     auto picture = std::make_shared<std::string>(std::move(png));
-    host->RunFileDialog(FILE_DIALOG_SAVE, CaptureText(*state, InterfaceMessage::WindowCaptureDialog), (target.directory / name).wstring(), {".png"},
-        new SaveChosen([finish, downloads, url, weak = std::weak_ptr<State>(state), picture, copied, region, full](const std::vector<CefString>& paths) {
+    host->RunFileDialog(FILE_DIALOG_SAVE, CaptureText(*state, delivery.dialog), (target.directory / name).wstring(), {".png"},
+        new SaveChosen([finish, downloads, url, weak = std::weak_ptr<State>(state), picture, copied](const std::vector<CefString>& paths) {
           const auto state = weak.lock();
           if (!state) return;
           if (paths.size() != 1) {  // Cancelled: the copy (if any) stands, no file.
-            if (copied) finish(state, false, true, region, full);
+            if (copied) finish(state, false, true);
             else { auto details = CefDictionaryValue::Create(); details->SetBool("cancelled", true); state->Record("page_screenshot", details); }
             return;
           }
@@ -231,7 +240,7 @@ void DeliverScreenshot(const std::shared_ptr<State>& state, std::string png, Scr
           if (path.extension() != L".png") path += L".png";
           const bool saved = path.is_absolute() && WriteFile(path, *picture);
           if (const auto list = saved ? downloads(state) : nullptr) list->AddFinishedFile(path, url);
-          finish(state, saved, copied, region, full);
+          finish(state, saved, copied);
         }));
     return;
   }
@@ -239,7 +248,43 @@ void DeliverScreenshot(const std::shared_ptr<State>& state, std::string png, Scr
   const auto path = UniqueDownloadPath(target.directory, name, [](const std::filesystem::path& p) { std::error_code e; return std::filesystem::exists(p, e); });
   const bool saved = !target.directory.empty() && WriteFile(path, png);
   if (const auto list = saved ? downloads(state) : nullptr) list->AddFinishedFile(path, url);
-  finish(state, saved, copied, region, full);
+  finish(state, saved, copied);
+}
+}  // namespace
+
+void DeliverScreenshot(const std::shared_ptr<State>& state, std::string png, ScreenshotAction action, bool region, bool full) {
+  Deliver(state, std::move(png), action, {FileName(), InterfaceMessage::WindowCaptureCopied, InterfaceMessage::WindowCaptureSaved,
+      InterfaceMessage::WindowCaptureError, InterfaceMessage::WindowCaptureDialog,
+      [region, full](const std::shared_ptr<State>& state, bool ok, bool saved, bool copied) { Record(state, ok, region, full, saved, copied); }});
+}
+
+void DeliverQrCode(const std::shared_ptr<State>& state, const std::vector<bool>& modules, int size, const std::string& url, ScreenshotAction action) {
+  if (!state || size <= 0 || modules.size() != static_cast<size_t>(size) * size) return;
+  constexpr int kQuiet = 4, kMinSide = 1024;
+  const int count = size + 2 * kQuiet, scale = (kMinSide + count - 1) / count, side = count * scale;
+  std::vector<unsigned char> pixels(static_cast<size_t>(side) * side * 4, 255);
+  for (int y = 0; y < size * scale; ++y) for (int x = 0; x < size * scale; ++x) {
+    if (!modules[static_cast<size_t>(y / scale) * size + x / scale]) continue;
+    auto* pixel = pixels.data() + (static_cast<size_t>(y + kQuiet * scale) * side + x + kQuiet * scale) * 4;
+    pixel[0] = pixel[1] = pixel[2] = 0;
+  }
+  const auto image = CefImage::CreateImage();
+  int width = 0, height = 0;
+  const auto binary = image->AddBitmap(1.f, side, side, CEF_COLOR_TYPE_BGRA_8888, CEF_ALPHA_TYPE_OPAQUE, pixels.data(), pixels.size())
+      ? image->GetAsPNG(1.f, false, width, height) : nullptr;
+  std::string png(binary ? binary->GetSize() : 0, 0);
+  if (binary) binary->GetData(png.data(), png.size(), 0);
+  CefURLParts parts;
+  const auto host = CefParseURL(url, parts) ? CefString(&parts.host).ToWString() : std::wstring();
+  const Delivery delivery{SanitizeDownloadName(L"QR code " + host + L".png"), InterfaceMessage::WindowQrCopied, InterfaceMessage::WindowQrSaved,
+      InterfaceMessage::WindowQrError, InterfaceMessage::WindowQrDialog,
+      [side](const std::shared_ptr<State>& state, bool ok, bool saved, bool copied) {
+        auto details = CefDictionaryValue::Create();
+        details->SetBool("ok", ok); details->SetBool("saved", saved); details->SetBool("copied", copied); details->SetInt("side", side);
+        state->Record("qr_picture", details);
+      }};
+  if (png.empty()) { if (state->workspace) state->workspace->Notify(CaptureText(*state, delivery.error)); return; }
+  Deliver(state, std::move(png), action, delivery);
 }
 
 void CaptureDocument(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page, bool full, double x, double y, double width,

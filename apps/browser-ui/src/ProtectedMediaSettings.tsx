@@ -118,8 +118,7 @@ export function ProtectedMediaSettings({ ready }: { ready: boolean }) {
   </div>;
 
   return <>
-    <section className="settings-card protected-media" aria-labelledby="protected-media-heading">
-      <div className="settings-card-label"><span className="settings-category">{t('settings.protected.category')}</span></div>
+    <section className="settings-card protected-media" data-setting="protectedMedia" aria-labelledby="protected-media-heading">
       <div className="protected-heading">
         <span className="settings-card-icon"><MonitorPlay size={22} strokeWidth={1.6} /></span>
         <h2 id="protected-media-heading">{t('settings.protected.title')}</h2>

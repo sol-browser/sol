@@ -50,7 +50,11 @@ class MenuAccessible final : public RuntimeClass<RuntimeClassFlags<ClassicCom>, 
     const auto* row = Row(Current(menu), child);
     return Text(result, row ? std::wstring_view(row->label) : std::wstring_view());
   }
-  STDMETHODIMP get_accValue(VARIANT, BSTR* result) override { return Text(result, {}); }
+  STDMETHODIMP get_accValue(VARIANT child, BSTR* result) override {
+    const auto menu = menu_.lock();
+    const auto* row = Row(Current(menu), child);
+    return Text(result, row && row->slider ? std::wstring_view(row->shortcut) : std::wstring_view());
+  }
   STDMETHODIMP get_accDescription(VARIANT, BSTR* result) override { return Text(result, {}); }
   STDMETHODIMP get_accHelp(VARIANT, BSTR* result) override { return Text(result, {}); }
   STDMETHODIMP get_accHelpTopic(BSTR* file, VARIANT, LONG* topic) override {
@@ -62,7 +66,7 @@ class MenuAccessible final : public RuntimeClass<RuntimeClassFlags<ClassicCom>, 
   STDMETHODIMP get_accKeyboardShortcut(VARIANT child, BSTR* result) override {
     const auto menu = menu_.lock();
     const auto* row = Row(Current(menu), child);
-    return Text(result, row ? std::wstring_view(row->shortcut) : std::wstring_view());
+    return Text(result, row && !row->slider ? std::wstring_view(row->shortcut) : std::wstring_view());
   }
   STDMETHODIMP get_accRole(VARIANT child, VARIANT* result) override {
     const auto menu = menu_.lock();
@@ -71,7 +75,7 @@ class MenuAccessible final : public RuntimeClass<RuntimeClassFlags<ClassicCom>, 
     if (!result) return E_POINTER;
     VariantInit(result);
     if (!level || (!row && !Self(child))) return E_INVALIDARG;
-    SetId(result, row ? row->separator ? ROLE_SYSTEM_SEPARATOR : ROLE_SYSTEM_MENUITEM : ROLE_SYSTEM_MENUPOPUP);
+    SetId(result, row ? row->separator ? ROLE_SYSTEM_SEPARATOR : row->slider ? ROLE_SYSTEM_SLIDER : ROLE_SYSTEM_MENUITEM : ROLE_SYSTEM_MENUPOPUP);
     return S_OK;
   }
   STDMETHODIMP get_accState(VARIANT child, VARIANT* result) override {
@@ -93,7 +97,7 @@ class MenuAccessible final : public RuntimeClass<RuntimeClassFlags<ClassicCom>, 
         if (GetFocus() == level->window) flags |= STATE_SYSTEM_FOCUSED;
       }
       const auto top = level->tops[child.lVal - 1] - level->scroll;
-      if (top + 32 <= 5 || top >= level->bounds.height - 5) flags |= STATE_SYSTEM_OFFSCREEN;
+      if (top + MenuRowHeight(*row) <= 5 || top >= level->bounds.height - 5) flags |= STATE_SYSTEM_OFFSCREEN;
     } else if (GetFocus() == level->window) {
       flags = STATE_SYSTEM_FOCUSABLE | STATE_SYSTEM_FOCUSED;
     }

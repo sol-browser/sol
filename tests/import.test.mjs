@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSources, parseProfile, parsePreview, parseReport, previewLines, reportLines, defaultTypes, DATA_TYPES } from '../apps/browser-ui/src/import-model.ts';
+import { welcomeSteps } from '../apps/browser-ui/src/welcome-model.ts';
+import { noteText, parseSources, parseProfile, parsePreview, parseReport, previewLines, reportLines, defaultTypes, DATA_TYPES } from '../apps/browser-ui/src/import-model.ts';
 
 test('sources keep known browsers and numeric profile ids only', () => {
   const sources = parseSources(JSON.stringify({ sources: [
@@ -44,4 +45,18 @@ test('each browser offers its own data types', () => {
   assert.ok(!DATA_TYPES.chrome.some(t => t.type === 'cookies'));
   assert.equal(DATA_TYPES.arc.find(t => t.type === 'tabs')?.label, 'Spaces and sidebar tabs');
   assert.deepEqual(defaultTypes('edge'), { tabs: true, bookmarks: true, history: true, cookies: false, passwords: true });
+});
+
+test('known notes and extensions are worded and checked by the UI', () => {
+  const p = parsePreview(JSON.stringify({ label: 'Arc', notes: ['plain', { id: 'arcSkipped', count: 3 }, { id: 'nope' }],
+    extensions: [{ id: 'a'.repeat(32), name: 'Notes' }, { id: 'z'.repeat(32), name: 'bad id' }, { id: 'b'.repeat(32), name: '' }] }));
+  assert.deepEqual(p.notes, ['plain', { id: 'arcSkipped', count: 3 }]);
+  assert.deepEqual(p.extensions, [{ id: 'a'.repeat(32), name: 'Notes' }]);
+  assert.equal(noteText(p.notes[1], (id, values) => `${id}:${values.count}`), 'import.note.arcSkipped:3');
+  assert.deepEqual(parsePreview('{"label":"Zen"}').extensions, []);
+});
+
+test('the setup leaves out what an import already brought', () => {
+  assert.deepEqual(welcomeSteps({ theme: false, favorites: false }), ['import', 'theme', 'search', 'blocker', 'favorites', 'default']);
+  assert.deepEqual(welcomeSteps({ theme: true, favorites: true }), ['import', 'search', 'blocker', 'default']);
 });

@@ -75,6 +75,16 @@ std::string ClipboardText() {
   CloseClipboard();
   return text;
 }
+// The formatted part of a copied link, header included.
+std::string ClipboardHtml() {
+  std::string html;
+  if (!OpenClipboard(nullptr)) return html;
+  if (const HANDLE handle = GetClipboardData(RegisterClipboardFormatW(L"HTML Format"))) {
+    if (const auto* text = static_cast<const char*>(GlobalLock(handle))) { html.assign(text, strnlen(text, GlobalSize(handle))); GlobalUnlock(handle); }
+  }
+  CloseClipboard();
+  return html;
+}
 // Input on the page as a person gives it (CDP input is trusted, like the real thing).
 // While the capture window is open it lies over the page and gets the input, as it would from a person.
 CefRefPtr<CefBrowser> InputTarget(const std::shared_ptr<State>& s) {
@@ -408,6 +418,9 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
           await preview('routes');
           await q({method:'library.saveRoutes',expectedRevision:saved.revision,routing:saved.routing}).then(
             ()=>{throw Error('Stale save accepted');},error=>{if(!error.message.startsWith('409'))throw error;});
+          for(const bad of [{...stored.routing,fallback:'../default'},{...stored.routing,rules:[{match:'regex',pattern:'(',destination:'recent'}]}])
+            await q({method:'library.saveRoutes',expectedRevision:stored.revision,routing:bad}).then(
+              ()=>{throw Error('Invalid routing accepted');},error=>{if(!error.message.startsWith('400'))throw error;});
           // Library's + closes it and turns the docked sidebar into the Create Space form.
           get('[data-library-section=spaces]').click();
           (await wait(()=>get('.library-new-space:enabled'))).click();
@@ -480,7 +493,7 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
         const first = select.options[0].getBoundingClientRect();
         console.info('RED_SETTINGS_PICKER:' + JSON.stringify({
           open: select.matches(':open'), custom: getComputedStyle(select).appearance === 'base-select',
-          graphite: picker.backgroundImage.includes('rgb(46, 48, 55)'),
+          themed: picker.backgroundImage.startsWith('linear-gradient(') && picker.color === getComputedStyle(select).color,
           visible: first.top >= 0 && first.bottom <= innerHeight && first.height > 0,
           width: innerWidth, options: select.options.length, value: select.value
         }));
@@ -543,8 +556,8 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
         document.querySelector('[data-section="keyboard"]').click();
         const pause = () => new Promise(resolve => setTimeout(resolve, 30));
         await pause();
-        const row = document.querySelector('.settings-shortcut-row');
-        row.querySelector('.settings-shortcut-key').click();
+        const keys = () => document.querySelector('[data-setting=littleSolBinding] .settings-shortcut-key');
+        keys().click();
         await pause();
         const editor = document.querySelector('.settings-shortcut-editor');
         const key = editor.querySelectorAll('select')[1];
@@ -552,9 +565,9 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
         key.dispatchEvent(new Event('change', { bubbles: true }));
         await pause();
         editor.requestSubmit();
-        for (let i = 0; i < 45 && !document.querySelector('.settings-shortcut-key')?.textContent.includes('F21'); i++) await pause();
+        for (let i = 0; i < 45 && !keys()?.textContent.includes('F21'); i++) await pause();
         const configured = (await query({ method: 'settings.get' })).preferences.littleSolBinding?.key;
-        const label = document.querySelector('.settings-shortcut-key')?.textContent;
+        const label = keys()?.textContent;
         console.info('RED_LITTLE_SOL_HOTKEY:' + JSON.stringify({ conflict, afterConflict, configured, label }));
       })())JS", frame->GetURL(), 0);
     });
@@ -619,36 +632,36 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
           request: JSON.stringify(request), persistent: false,
           onSuccess: raw => resolve(JSON.parse(raw)), onFailure: reject
         }));
-        const hasOverflow = () => [...document.querySelectorAll('.settings-nav, .settings-content, .settings-card, .settings-nav button, .settings-subnav, .settings-subnav button, .settings-card-actions button, .settings-inline-card button')]
+        const hasOverflow = () => [...document.querySelectorAll('.settings-tree, .settings-content, .settings-card, .setting-row, .settings-item, .settings-card-actions button, .settings-inline-card button')]
           .some(element => element.scrollWidth > element.clientWidth + 1);
         const sidebar = [...document.querySelectorAll('.settings-nav [data-section]')].map(row => row.dataset.section);
-        const browserGroup = document.querySelector('.settings-nav [aria-current="page"]')?.dataset.section === 'general' &&
-          [...document.querySelectorAll('[data-subsection]')].map(row => row.dataset.subsection).join(',') === 'general,startup,downloads,links';
-        const little = document.querySelector('#little-sol-heading')?.closest('section');
-        const rows = [...little.querySelectorAll('.settings-option-row')];
+        const browserGroup = !!document.querySelector('.settings-nav [data-section=general][data-within]') &&
+          [...document.querySelectorAll('[data-branch=general] [data-subsection]')].map(row => row.dataset.subsection).join(',') === 'general,startup,downloads,links';
+        const little = document.querySelector('[data-setting=littleSolHotkey]')?.closest('section');
+        const rows = [...little.querySelectorAll('.setting-row')];
         // The shortcut (with help text) and the notification-area click (none); links
         // left Little Sol for link routing in 0.10.0.
         const littleRows = rows.length === 2 && rows.every((row, i) => !!row.querySelector('[role="switch"]') &&
-          (i === 1 ? !row.querySelector('p') : !!row.querySelector('p'))) && !hasOverflow();
-        await go('#little-sol-heading + button');
-        const shortcutLink = !!document.querySelector('.settings-shortcut-row');
+          !!row.querySelector('.setting-detail') === (i === 0)) && !hasOverflow();
+        await go('[data-branch=general] [data-subsection=general]');
+        const clock = !!document.querySelector('#clock-format');
+        await go('.settings-nav [data-section=keyboard]');
+        const shortcutLink = !!document.querySelector('[data-setting=littleSolBinding]');
         await go('.settings-nav [data-section=profiles]');
-        await go('[data-subsection=passwords]');
-        const passwords = !!document.querySelector('#password-profile') &&
-          document.querySelector('.settings-nav [aria-current="page"]')?.dataset.section === 'profiles';
         await go('[data-subsection=import]');
-        const imports = !!document.querySelector('#import-profile');
+        const imports = !!document.querySelector('#import-profile') &&
+          document.querySelector('.settings-nav [aria-current="page"]')?.dataset.subsection === 'import';
         await go('.settings-nav [data-section=integrations]');
         const integrations = !!document.querySelector('#notes-provider') && !!document.querySelector('#integration-services');
         await go('.settings-nav [data-section=appearance]');
-        const appearance = !!document.querySelector('#clock-format') && !!document.querySelector('#window-backdrop');
+        const appearance = clock && !!document.querySelector('#window-backdrop');
         await go('.settings-nav [data-section=releases]');
         const about = !!document.querySelector('[data-action=release-notes]');
         await go('.settings-nav [data-section=languages]');
         const select = document.querySelector('#interface-language');
         const languages = !!select && !!document.querySelector('#translation-target');
         console.info('RED_SETTINGS_GROUPS:' + JSON.stringify({ sidebar, browserGroup, littleRows, shortcutLink,
-          passwords, imports, integrations, appearance, about, languages }));
+          imports, integrations, appearance, about, languages }));
         let invalid = 0;
         const before = select?.value;
         if (save && select && !select.disabled) {
@@ -656,23 +669,24 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
           catch (code) { invalid = code; }
           select.value = 'uk';
           select.dispatchEvent(new Event('change', { bubbles: true }));
-          for (let i = 0; i < 50 && (select.disabled || select.value !== 'uk'); i++)
+          // The page shows a change before it is saved: wait for the saved value.
+          for (let i = 0; i < 50 && (await query({ method: 'settings.get' })).preferences.interfaceLanguage !== 'uk'; i++)
             await new Promise(resolve => setTimeout(resolve, 20));
         }
         const data = await query({ method: 'settings.get' });
         const overflow = hasOverflow();
-        const heading = document.querySelector('#interface-language-heading')?.textContent;
-        for (const element of document.querySelectorAll('.settings-nav button span, .settings-card h2, .settings-card p, .settings-card-actions button, .settings-inline-card button'))
+        const heading = document.querySelector('[data-setting=interfaceLanguage] .setting-name')?.textContent;
+        for (const element of document.querySelectorAll('.settings-item span, .setting-name span, .setting-detail'))
           for (const child of [...element.childNodes])
             if (child.nodeType === Node.TEXT_NODE && child.textContent.trim()) child.textContent += ' ' + child.textContent;
         const expandedOverflow = hasOverflow();
         document.querySelector('[data-section="search"]').click();
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const search = document.querySelector('.settings-page h2')?.textContent;
+        const search = document.querySelector('.settings-page h1')?.textContent;
         const searchOverflow = hasOverflow();
         document.querySelector('[data-section="keyboard"]').click();
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const shortcuts = !!document.querySelector('.settings-shortcut-row');
+        const shortcuts = document.querySelectorAll('.settings-shortcut-key').length > 1;
         console.info('RED_LANGUAGE:' + JSON.stringify({
           lang: document.documentElement.lang, before, value: data.preferences.interfaceLanguage,
           heading, width: innerWidth, overflow, expandedOverflow, invalid, search, searchOverflow, shortcuts
@@ -787,61 +801,10 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
       s->Record("settings_probe", data);
       const auto browser = s->settings_window ? s->settings_window->browser() : nullptr;
       if (!browser) return;
-      if (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-menu") == "link-routing") {
-        browser->GetMainFrame()->ExecuteJavaScript(R"JS((async () => {
-          const pause = () => new Promise(resolve => setTimeout(resolve, 30));
-          const wait = async fn => { for (let i = 0; i < 100; ++i) { if (fn()) return; await pause(); } throw Error('Editor timed out'); };
-          const query = request => new Promise((resolve, reject) => cefQuery({request: JSON.stringify(request),
-            onSuccess: raw => resolve(JSON.parse(raw)), onFailure: reject}));
-          try {
-            document.querySelector('[data-subsection="links"]').click();
-            const add = () => document.querySelector('.settings-add-link-route:enabled');
-            const rows = () => [...document.querySelectorAll('.settings-link-route')];
-            const save = () => document.querySelector('#link-routing-heading').parentElement.querySelector('button[type=submit]');
-            const enter = async (input, value) => {
-              Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
-              input.dispatchEvent(new Event('input', {bubbles: true})); await pause();
-            };
-            await wait(add);
-            for (const [index, pattern] of ['example.test/', 'example.test/team/'].entries()) {
-              add().click(); await wait(() => rows().length === index + 1);
-              const input = rows()[index].querySelector('input');
-              if (document.activeElement !== input || !save().disabled) throw Error('New rule field state');
-              if (index === 1) {
-                const mode = rows()[index].querySelector('select');
-                mode.value = 'regex'; mode.dispatchEvent(new Event('change', {bubbles: true})); await pause();
-              }
-              await enter(input, pattern);
-            }
-            rows()[1].querySelector('.settings-link-route-actions button').click();
-            await wait(() => rows()[0].querySelector('input').value === 'example.test/team/');
-            save().click(); await wait(() => save().disabled && add());
-            document.querySelector('[data-subsection="general"]').click(); await pause();
-            document.querySelector('[data-subsection="links"]').click(); await wait(add);
-            const stored = await query({method: 'settings.get'});
-            const {linkRouting} = stored.preferences;
-            if (linkRouting.fallback !== 'littleSol' || linkRouting.rules[0].match !== 'regex' ||
-                linkRouting.rules.map(rule => rule.pattern).join(',') !== 'example.test/team/,example.test/' ||
-                rows()[0].querySelector('input').value !== 'example.test/team/' || !save().disabled) throw Error('Saved rule order');
-            let rejected = 0;
-            try { await query({method: 'settings.set', key: 'linkRouting', expectedRevision: stored.linkRoutingRevision,
-                value: {...linkRouting, fallback: '../default'}}); }
-            catch (code) { rejected = code; }
-            if (rejected !== 400) throw Error('Native settings accepted an invalid destination');
-            rejected = 0;
-            try { await query({method: 'settings.set', key: 'linkRouting', expectedRevision: stored.linkRoutingRevision, value: {...linkRouting,
-                rules: [{match: 'regex', pattern: '(', destination: 'recent'}]}}); }
-            catch (code) { rejected = code; }
-            if (rejected !== 400) throw Error('Native settings accepted invalid regex syntax');
-            console.info('LINK_ROUTING_SETTINGS pass');
-          } catch (error) { console.info('LINK_ROUTING_SETTINGS fail ' + error); }
-        })())JS", "", 0);
-      } else {
-        browser->GetMainFrame()->ExecuteJavaScript(
-            "(() => { const t = performance.now(); window.cefQuery({ request: JSON.stringify({ method: 'settings.get' }), persistent: false,"
+      browser->GetMainFrame()->ExecuteJavaScript(
+          "(() => { const t = performance.now(); window.cefQuery({ request: JSON.stringify({ method: 'settings.get' }), persistent: false,"
             " onSuccess: r => console.log('SETTINGS_GET ' + Math.round(performance.now() - t) + 'ms ' + r),"
             " onFailure: (c, m) => console.log('SETTINGS_FAIL ' + Math.round(performance.now() - t) + 'ms ' + c + ' ' + m) }); })()", "", 0);
-      }
     });
     Later(state, 16000, [](const std::shared_ptr<State>& s) {
       auto done = CefDictionaryValue::Create(); done->SetBool("closed", true);
@@ -968,6 +931,18 @@ void OnMenuProbeLoad(const std::shared_ptr<State>& state, const std::string& url
       Later(state, 1500, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeChoose(0, "superCopy"); });
       Later(state, 3000, [](const std::shared_ptr<State>& s) {
         auto data = CefDictionaryValue::Create(); data->SetString("clipboard", ClipboardText()); s->Record("copy_menu_probe", data);
+        ShowCopyMenu(s, kMainMenuAnchor);
+      });
+      Later(state, 4500, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeChoose(0, "copyMarkdown"); });
+      Later(state, 6000, [](const std::shared_ptr<State>& s) {
+        auto data = CefDictionaryValue::Create(); data->SetString("clipboard", ClipboardText()); data->SetString("html", ClipboardHtml());
+        s->Record("copy_markdown_probe", data);
+        ShowCopyMenu(s, kMainMenuAnchor);
+      });
+      Later(state, 7500, [](const std::shared_ptr<State>& s) { s->menu_popup->ProbeChoose(0, "copyRichLink"); });
+      Later(state, 9000, [](const std::shared_ptr<State>& s) {
+        auto data = CefDictionaryValue::Create(); data->SetString("clipboard", ClipboardText()); data->SetString("html", ClipboardHtml());
+        s->Record("copy_rich_probe", data);
         auto done = CefDictionaryValue::Create(); done->SetBool("closed", !s->menu_popup->is_open());
         s->Record("menu_probe_result", done); s->menu_done = true;
       });

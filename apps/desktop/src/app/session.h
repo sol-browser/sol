@@ -39,7 +39,6 @@ struct BoostSlot {
   int capture = 0;
   std::function<void(std::string)> captured;
   std::string scatter;  // BoostScatterScript to run once with the next registration.
-  int dark = -1;        // Auto Dark Mode override sent to the page: -1 none yet, 0 cleared, 1 on.
 };
 struct WorkspaceData {
   std::filesystem::path path;

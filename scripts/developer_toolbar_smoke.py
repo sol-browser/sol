@@ -23,12 +23,50 @@ class Page(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def leave_check(directory, rows):
+    rounds, current = [], None
+    for row in rows:
+        event, details = row['event'], row.get('details', {})
+        if event == 'developer_leave_start':
+            current = dict(details, finished=[], timeouts=0, activation_requests=0)
+        elif current is None:
+            continue
+        elif event == 'page_transition_finished' and details.get('browser_id', -1) != -1:
+            current['finished'].append(details.get('total_ms'))
+        elif event == 'page_transition_painted':
+            current.setdefault('painted_first', not current['finished'])
+        elif event == 'page_transition_timeout':
+            current['timeouts'] += 1
+        elif event == 'page_activation_requested':
+            current['activation_requests'] += 1
+        elif event == 'developer_leave_end':
+            rounds.append({**current, **details})
+            current = None
+    checks = {
+        'shell': json.loads((directory / 'summary.json').read_text())['passed'],
+        'rounds': len(rounds) == 7 and all(r['from_local'] for r in rounds),
+        'left': all(r['left'] and r['placed'] for r in rounds[:6]),
+        # Once the switch has settled, a page may still select itself (Back to tab in PiP).
+        'later_request_returns': rounds[-1:] != [] and not rounds[-1]['left'] and rounds[-1]['activation_requests'] == 1,
+        # The page left stays on screen until the next one has painted.
+        'painted_before_shown': all(r.get('painted_first') or r['timeouts'] for r in rounds),
+        # Keyboard focus can only be judged while the test window is in front.
+        'keyboard': all(r['keyboard'] for r in rounds[:6] if r['foreground']),
+    }
+    result = dict(checks=checks, foreground_rounds=sum(r['foreground'] for r in rounds), rounds=rounds)
+    (directory / 'developer-leave.json').write_text(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2))
+    if not all(checks.values()):
+        raise RuntimeError(f'Leaving a developer tab failed: {directory}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--clicks', action='store_true', help='Use the foreground test window and sample colors during real clicks')
     modes.add_argument('--address-focus', action='store_true', help='Check the developer address style and real page click in isolation')
     modes.add_argument('--dock-clicks', action='store_true', help='Check repeated native clicks beside docked DevTools')
+    modes.add_argument('--leave', action='store_true', help='Check that leaving a local tab is never undone or cut short')
     args = parser.parse_args()
     with ThreadingHTTPServer(('127.0.0.1', 0), Page) as server, TemporaryDirectory() as folder:
         Thread(target=server.serve_forever, daemon=True).start()
@@ -39,6 +77,8 @@ def main():
             mode = '--probe-developer-mode=address-focus'
         if args.dock_clicks:
             mode = '--probe-developer-mode=dock-clicks'
+        if args.leave:
+            mode = '--probe-developer-mode=leave'
         directory, rows = run(origin + '/source', ['--probe-link-headers=devtools', mode,
                                                   f'--probe-downloads-dir={folder}'], allow_failure=True, timeout=60)
         server.shutdown()
@@ -49,6 +89,9 @@ def main():
         insets = sorted(round(r['details']['inset']) for r in rows if r['event'] == 'developer_split')
         focus = [r['details'] for r in rows if r['event'] == 'split_focus_step']
         events = [r['event'] for r in rows]
+        if args.leave:
+            leave_check(directory, rows)
+            return
         if args.dock_clicks:
             during = events[events.index('dock_clicks_start'):events.index('dock_clicks_end')]
             checks = {

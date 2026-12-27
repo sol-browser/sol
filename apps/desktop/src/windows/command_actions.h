@@ -50,6 +50,8 @@ inline constexpr CommandActionDefinition kCommandActions[] = {
     {"developerSite", "code", Shortcut::DevTools, InterfaceMessage::CommandActionDeveloperSite, {"developer mode", "dev mode", "режим разработчика"}},
     {"print", "print", Shortcut::Print, InterfaceMessage::CommandActionPrint, {"print", "печать"}},
     {"copyUrl", "clipboard", Shortcut::CopyUrl, InterfaceMessage::CommandActionCopyUrl, {"super copy", "clean link", "copy clean url", "скопировать ссылку"}},
+    {"copyMarkdown", "hash", Shortcut::CopyMarkdown, InterfaceMessage::CommandActionCopyMarkdown, {"copy markdown link", "md link", "скопировать как markdown"}},
+    {"copyRichLink", "link", Shortcut::CopyRichLink, InterfaceMessage::CommandActionCopyRichLink, {"copy title link", "formatted link", "скопировать ссылку с названием"}},
     {"capture", "crop", Shortcut::Capture, InterfaceMessage::CommandActionCapture, {"screenshot area", "select area", "snip", "выделить область"}},
     {"screenshot", "shot", Shortcut::Screenshot, InterfaceMessage::CommandActionScreenshot, {"capture", "screenshot", "скриншот"}},
     {"fullPageScreenshot", "shotFull", Shortcut::FullPageScreenshot, InterfaceMessage::CommandActionFullPageScreenshot, {"capture full page", "full page screenshot", "скриншот страницы"}},
@@ -67,7 +69,7 @@ inline std::optional<Shortcut> CommandShortcut(std::string_view name) {
 inline bool CommandNeedsPage(Shortcut action) {
   return action == Shortcut::Reload || action == Shortcut::ReloadBypass || action == Shortcut::Pin ||
       action == Shortcut::Back || action == Shortcut::Forward || action == Shortcut::DevTools || action == Shortcut::Print ||
-      action == Shortcut::CopyUrl || action == Shortcut::Screenshot || action == Shortcut::FullPageScreenshot || action == Shortcut::Capture;
+      action == Shortcut::CopyUrl || action == Shortcut::CopyMarkdown || action == Shortcut::CopyRichLink || action == Shortcut::Screenshot || action == Shortcut::FullPageScreenshot || action == Shortcut::Capture;
 }
 inline bool CommandAvailable(Shortcut action, bool page, bool standalone, bool back, bool forward) {
   return (!CommandNeedsPage(action) || page) &&

@@ -12,7 +12,7 @@ function open(): Promise<IDBDatabase> {
     const request = indexedDB.open(DATABASE, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE);
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(request.error ?? new Error('Texture cache did not open'));
   });
 }
 
@@ -21,7 +21,7 @@ function transaction<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) 
     const tx = db.transaction(STORE, mode);
     const request = work(tx.objectStore(STORE));
     tx.oncomplete = () => { db.close(); resolve(request ? request.result : undefined); };
-    tx.onabort = tx.onerror = () => { db.close(); reject(tx.error); };
+    tx.onabort = tx.onerror = () => { db.close(); reject(tx.error ?? new Error('Texture cache transaction failed')); };
   }));
 }
 

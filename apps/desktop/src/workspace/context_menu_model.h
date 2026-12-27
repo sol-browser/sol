@@ -16,6 +16,7 @@ struct MenuNode {
   bool muted = false;
   std::string space;  // Top-level Pinned/Today entries only.
   bool x_badge_hidden = false;
+  bool keep_loaded = false;
 };
 struct MenuSpace { std::string id, name; };
 struct MenuProfile { std::string id, name; };
@@ -25,7 +26,28 @@ struct SidebarMenuItem {
   std::vector<SidebarMenuItem> children;
   bool checked = false;  // Shown with a check mark (the current space).
   bool move_group = false;
+  int volume = -1;       // A volume slider (percent) for the site in |target|, instead of a plain row.
 };
+// A page heard right now: its site as the volume is saved, and that volume.
+struct MenuSound { std::string origin; int volume = 100; };
+// The tab menu's volume sliders (user request 2026-12-23): under Mute, only for pages playing sound.
+// A split's panes on different sites get one each, named by the site.
+inline void AddVolumeItems(std::vector<SidebarMenuItem>& items, const std::vector<MenuSound>& sounds, std::string_view locale = "en") {
+  std::vector<SidebarMenuItem> sliders;
+  for (const auto& sound : sounds) {
+    if (sound.origin.empty() || std::any_of(sliders.begin(), sliders.end(), [&](const auto& item) { return item.target == sound.origin; })) continue;
+    sliders.push_back({InterfaceText(locale, InterfaceMessage::SidebarVolume), "volume", sound.origin, true, {}, false, false, sound.volume});
+  }
+  if (sliders.size() > 1) for (auto& item : sliders) {
+    auto host = item.target.substr(item.target.find("//") + 2);
+    host.pop_back();
+    item.label = host.starts_with("www.") ? host.substr(4) : host;
+  }
+  auto at = std::find_if(items.begin(), items.end(), [](const auto& item) { return item.action == "mute" || item.action == "unmute"; });
+  if (at == items.end()) at = items.begin();  // A split has no Mute: after Open.
+  if (at != items.end()) ++at;
+  items.insert(at, sliders.begin(), sliders.end());
+}
 inline std::vector<SidebarMenuItem> SpaceMenuItems(const std::vector<MenuSpace>& spaces, const std::vector<MenuProfile>& profiles,
                                                   const std::string& active, const std::string& profile,
                                                   std::string_view locale = "en") {
@@ -101,6 +123,8 @@ inline std::vector<SidebarMenuItem> SidebarMenuItems(const std::vector<MenuNode>
     separator();
     // Saved tabs keep their row: "close" frees the page's memory (it loads again on click).
     if (saved) items.push_back({label(InterfaceMessage::SidebarUnload), "close", "", n.live, {}});
+    // Checked: never unloaded or archived on its own (it still can be by hand).
+    items.push_back({label(InterfaceMessage::SidebarKeepLoaded), n.keep_loaded ? "allowUnload" : "keepLoaded", "", true, {}, n.keep_loaded});
     if (n.pinned) add(label(InterfaceMessage::SidebarUnpin), "today");
     else if (n.favorite) add(label(InterfaceMessage::SidebarRemoveFavorite), "today");
     else {

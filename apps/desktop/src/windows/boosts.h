@@ -26,9 +26,9 @@ void InstallBoosts(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> pa
 // Pushes the current Boosts into every installed page, applying edits without a reload.
 void RefreshBoosts(AppSession& session);
 void ForgetBoostPage(AppSession& session, int browser_id);
-// At a main-frame commit: the new address's dark mode (BoostStore::DarkFor) before the page paints,
-// rather than at the end of its load.
-void UpdateBoostDarkMode(AppSession& session, CefRefPtr<CefBrowser> page, const std::string& url);
+// CefDisplayHandler::GetPageColors for a website page at |url|: its Boost's dark mode and tint. The engine
+// asks as a new document replaces the old one, which keeps its own colours until then.
+bool BoostPageColors(const AppSession& session, const std::string& url, CefRefPtr<CefDictionaryValue> colors);
 // Element picker on one page ("zap", "focus" or "css"), its bar showing |text| (add, remove, done,
 // unpick: BoostPickerBar) and the picks set with SetBoostPickItems. |picked| receives each
 // pick ({mode, selector, label} or {cancel: true}) on the UI thread until StopBoostPick or the next

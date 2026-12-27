@@ -19,6 +19,8 @@ class Handler(BaseHTTPRequestHandler):
             body = (DIST / 'index.html').read_text().replace('<head>', f'<head><script src="{bridge}"></script>').encode()
             if path == '/panel.html':
                 body = body.replace(b'<html', b'<html data-ui="panel" style="background:#24252b;color-scheme:dark"', 1)
+            if path == '/settings.html':
+                body = body.replace(b'<html', b'<html data-ui="settings"', 1)
             if path == '/settings.html' and urlsplit(self.path).query == 'check=notes':
                 body = body.replace(b'</body>', b'<script src="/notes-settings-ui-check.js"></script></body>')
             mime = 'text/html; charset=utf-8'

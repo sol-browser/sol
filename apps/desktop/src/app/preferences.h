@@ -81,7 +81,6 @@ class BrowserPreferences : public std::enable_shared_from_this<BrowserPreference
   const Preferences& Get() const { return value_; }
   const std::string& error() const { return error_; }
   bool busy() const { return busy_; }
-  int link_routing_revision() const { return link_routing_revision_; }
   CefRefPtr<CefDictionaryValue> LinkRoutingSnapshot() const;
   void SaveLinkRouting(CefRefPtr<CefDictionaryValue> value, int expected_revision,
                        std::function<void(int, const std::string&)> done);

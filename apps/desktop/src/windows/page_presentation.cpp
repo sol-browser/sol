@@ -267,6 +267,7 @@ void EmbeddedContent::FinishPresentation(unsigned long long generation, bool foc
   cold_presentation_ = false;
   if (!keep_gradient) cold_cover_ = false;
   const auto input = presentation_input_; presentation_input_ = nullptr;
+  if (presenting_id_ != -1) left_ms_ = GetTickCount64();
   presenting_id_ = -1;
   // Never steal focus from a popup, DevTools, permission dialog or another app.
   const auto active = ::GetFocus();

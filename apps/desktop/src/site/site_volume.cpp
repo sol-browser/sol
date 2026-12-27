@@ -44,4 +44,16 @@ void ApplyVolumeToOrigin(const std::shared_ptr<State>& state, const std::string&
   for (const auto& [id, browser] : state->browsers)
     if (browser && SiteVolumeOrigin(browser->GetMainFrame()->GetURL().ToString()) == origin) SetVolume(browser, percent);
 }
+void SaveSiteVolume(const std::shared_ptr<State>& state, const std::string& origin, int percent,
+                    std::function<void(int, const std::string&)> done) {
+  const auto preferences = state->session ? state->session->preferences : nullptr;
+  if (!SiteVolumeAvailable() || origin.empty() || !preferences) { done(409, "Site volume is unavailable"); return; }
+  percent = std::clamp(percent, kSiteVolumeMin, kSiteVolumeMax);
+  ApplyVolumeToOrigin(state, origin, percent);
+  auto next = preferences->Get();
+  if (percent == kSiteVolumeDefault) next.volume_sites.erase(origin);
+  else if (next.volume_sites.size() >= kSiteVolumeSitesMax && !next.volume_sites.contains(origin)) { done(409, "Too many sites with their own volume"); return; }
+  else next.volume_sites[origin] = percent;
+  preferences->Save(std::move(next), [done = std::move(done)](const std::string& failure) { done(failure.empty() ? 0 : 500, failure); });
+}
 }  // namespace red

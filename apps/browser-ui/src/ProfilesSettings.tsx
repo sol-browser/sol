@@ -66,8 +66,7 @@ export function ProfilesSettings({ profiles, spaces, activeProfile, createReques
     finally {setBusy(false);}
   };
   return <div className="profiles-settings">
-    <div className="profiles-intro"><div><span className="settings-category">{t('settings.profile.category')}</span>
-      <h2>{t('settings.profile.title')}</h2><p>{t('settings.profile.description')}</p></div>
+    <div className="profiles-intro" data-setting="profiles"><p>{t('settings.profile.description')}</p>
       <button type="button" className="settings-primary" disabled={!profiles.length || profiles.length>=24}
         onClick={()=>open({name:'',spaces:new Set()})}><Plus size={15}/>{t('settings.profile.create')}</button></div>
     <div className="profile-cards">{profiles.map((profile,index)=>{

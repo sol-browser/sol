@@ -37,7 +37,7 @@ window.startTone = () => {
 # After a navigation Sol gives the tab its site's saved volume (site/site_volume.h); this
 # site has none, so the engine's 2.0 (set directly by the probe) goes back to 1.0.
 EXPECTED = {'full': 1.0, 'half': 0.5, 'silent': 0.0, 'double': 2.0, 'muted': 0.0, 'unmuted': 2.0,
-            'after_navigation': 1.0, 'reset': 1.0}
+            'after_navigation': 1.0, 'reset': 1.0, 'menu_half': 0.5, 'menu_full': 1.0}
 
 
 def main():
@@ -94,7 +94,15 @@ def main():
         ok = ok and good
     # The tab's audible state is measured before the volume: a tab at 0 keeps its icon.
     ok = ok and audible.get('silent') is True and audible.get('full') is True
-    print(json.dumps({'passed': ok, 'full_peak': full}))
+    # The tab menu's slider: under Mute while the page plays, the menu stays open, the value is
+    # saved for the site, and a silent page has no slider.
+    menu = {r['details']['step']: r['details'] for r in rows if r['event'] == 'tab_volume_menu'}
+    print(json.dumps(menu))
+    shown, half, full_again, silent = (menu.get(name, {}) for name in ('opened', 'after_half', 'after_full', 'silent_page'))
+    ok = ok and shown.get('moved') and shown['volume_row'] == shown['mute_row'] + 1 and half.get('open') and half['saved'] == 50 \
+        and half['moved'] and full_again.get('open') and full_again['saved'] == 100 \
+        and silent.get('open') and silent['mute_row'] >= 0 and silent['volume_row'] == -1
+    print(json.dumps({'passed': bool(ok), 'full_peak': full}))
     if not ok:
         raise SystemExit('Tab volume smoke failed')
 

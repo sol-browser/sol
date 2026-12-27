@@ -66,9 +66,9 @@ void Drive(std::weak_ptr<State> weak, std::string url, int attempts) {
       console.info('RED_SITE_SEARCH_DIALOG');await pause(160);
       await field('name','Owned search');root.querySelector('form').requestSubmit();
       await until(()=>entry('owned.test')?.querySelector('strong').textContent==='Owned search'&&!root.querySelector('dialog[open]'));
-      root.querySelector('input[value="tab"]').click();await until(()=>!root.querySelector('input[value="tab"]').matches(':disabled'));await pause(40);
-      if((await call({method:'settings.get'})).preferences.siteSearchActivation!=='tab')throw Error('Tab setting not saved');
-      root.querySelector('input[value="spaceOrTab"]').click();await until(()=>!root.querySelector('input[value="spaceOrTab"]').matches(':disabled'));await pause(40);
+      // The page shows the choice before it is saved.
+      const activation=async value=>{root.querySelector(`input[value="${value}"]`).click();for(let i=0;i<100;i++){if((await call({method:'settings.get'})).preferences.siteSearchActivation===value)return;await pause(30);}throw Error(value+' setting not saved');};
+      await activation('tab');await activation('spaceOrTab');
       const saved=await call({method:'settings.get'});
       if(saved.preferences.siteSearches.length!==base.length+1||!saved.preferences.siteSearches.some(s=>s.keyword==='owned.test'&&s.name==='Owned search'&&s.enabled!==false)||saved.preferences.siteSearchActivation!=='spaceOrTab')throw Error('Settings did not retain search');
       root.scrollIntoView({block:'start'});await pause(80);

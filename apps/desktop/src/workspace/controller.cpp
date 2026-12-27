@@ -57,6 +57,7 @@
 #include "windows/command_bar.h"
 #include "trust_policy.h"
 #include "downloads/download_manager.h"
+#include "windows/settings_window.h"
 #include "windows/panel_popup.h"
 #include "integrations/integration_previews.h"
 #include "integrations/providers.h"
@@ -630,6 +631,7 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
     row->SetBool("pinned", node.pinned); row->SetBool("expanded", node.expanded);
     row->SetBool("favorite", node.favorite); row->SetBool("archived", node.archived); row->SetDouble("archivedAt", static_cast<double>(node.archived_at));
     if (node.x_badge_hidden) row->SetBool("xBadgeHidden", true);
+    if (node.keep_loaded) row->SetBool("keepLoaded", true);
     if (node.folder && !node.icon.empty()) row->SetString("folderIcon", node.icon);
     if (node.folder && node.icon == kLiveGitHubIcon && node.pinned && !node.favorite) row->SetDictionary("liveFolder", DescribeLiveFolder(node));
     // A page loaded by a sidebar hover looks unloaded until it is opened (PreloadSaved).
@@ -638,9 +640,10 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
     const auto protected_tab = IsProtectedMedia(node.id) && live != sessions_.end()
         ? session_->protected_media->Get(live->second->GetIdentifier()) : nullptr;
     const auto current = IsProtectedMedia(node.id) ? node.url : failed ? last_urls_.at(live->second->GetIdentifier()) :
-        live != sessions_.end() ? live->second->GetMainFrame()->GetURL().ToString() : node.url;
+        live != sessions_.end() ? PageAddress(live->second) : node.url;
+    const bool reader = live != sessions_.end() && !failed && IsReaderUrl(live->second->GetMainFrame()->GetURL().ToString());
     row->SetBool("crashed", failed);
-    if (live != sessions_.end() && !failed && !IsProtectedMedia(node.id) && DevelopmentPage(current))
+    if (live != sessions_.end() && !failed && !reader && !IsProtectedMedia(node.id) && DevelopmentPage(current))
       row->SetBool("developerPage", true);
     bool camera = false, microphone = false;  // Live camera/microphone use.
     if (live != sessions_.end() && state)
@@ -679,7 +682,7 @@ CefRefPtr<CefDictionaryValue> WorkspaceController::Snapshot() const {
       std::optional<std::string> icon;
       if (live != sessions_.end() && !failed) {
         icon = favicons->PageUrl(live->second->GetIdentifier());
-        if (!icon && (protected_tab || current.empty() || current == "about:blank" || IsReaderUrl(current))) icon = favicons->Url(FaviconKeyForCefUrl(node.url));
+        if (!icon && (protected_tab || current.empty() || current == "about:blank" || reader)) icon = favicons->Url(FaviconKeyForCefUrl(node.url));
       } else {
         icon = favicons->EntryUrl(node.id, node.url);
         if (!icon) icon = favicons->Url(FaviconKeyForCefUrl(node.url));
@@ -833,19 +836,34 @@ void WorkspaceController::ApplyStartup() {
     OpenLink(preferences.homepage,true);
   }
 }
-void WorkspaceController::ImportZen(const TreeSnapshot& incoming, Reply done) {
+void WorkspaceController::ImportZen(const TreeSnapshot& incoming, Reply done, bool first_run) {
   auto state = state_.lock();
   if (state && state->standalone_window) { done(403, "Import requires a workspace window", nullptr); return; }
   if (!ready_ || stopped_ || shutting_down_ || !state || !worker_) { done(409, "Workspace is not ready", nullptr); return; }
   const auto stamp = std::to_string(GetTickCount64());
   const auto backup = state->profile / "BrowserData" / "import-backups" / stamp / "workspace.sqlite3";
   ++pending_commands_;
-  worker_->GetTaskRunner()->PostTask(CefCreateClosureTask(base::BindOnce([](std::shared_ptr<WorkspaceController> self, TreeSnapshot incoming, std::filesystem::path backup, Reply done) {
-    auto result = self->data_->store->Import(incoming, backup);
+  worker_->GetTaskRunner()->PostTask(CefCreateClosureTask(base::BindOnce([](std::shared_ptr<WorkspaceController> self, TreeSnapshot incoming, std::filesystem::path backup, Reply done, bool first_run) {
+    auto result = self->data_->store->Import(incoming, backup, first_run);
     CefPostTask(TID_UI, base::BindOnce([](std::shared_ptr<WorkspaceController> self, TreeResult result, Reply done) {
       --self->pending_commands_; self->Complete(std::move(result), std::move(done));
     }, self, std::move(result), std::move(done)));
-  }, shared_from_this(), incoming, backup, std::move(done))));
+  }, shared_from_this(), incoming, backup, std::move(done), first_run)));
+}
+void WorkspaceController::AddWaitingTabs(std::vector<std::pair<std::string, std::string>> titles_and_urls, Reply done) {
+  if (titles_and_urls.empty()) { done(0, "", Snapshot()); return; }
+  if (!ready_ || stopped_ || shutting_down_ || !worker_) { done(409, "Workspace is not ready", nullptr); return; }
+  // A new Today tab goes on top, so the last one is added first.
+  TreeCommand command{TreeAction::CreateTab};
+  command.title = std::move(titles_and_urls.back().first);
+  command.url = std::move(titles_and_urls.back().second);
+  titles_and_urls.pop_back();
+  Dispatch(std::move(command), [weak = weak_from_this(), rest = std::move(titles_and_urls), done](
+      int code, const std::string& error, CefRefPtr<CefDictionaryValue> snapshot) mutable {
+    const auto self = weak.lock();
+    if (code || !self || rest.empty()) { done(code, error, snapshot); return; }
+    self->AddWaitingTabs(std::move(rest), std::move(done));
+  }, true);
 }
 void WorkspaceController::ApplySyncedTree(TreeSnapshot next, std::int64_t revision, std::function<void(bool)> done) {
   auto state = state_.lock();
@@ -1047,6 +1065,13 @@ void WorkspaceController::OnPageActivationRequested(int browser_id) {
     return;
   }
 
+  // The page on screen has nothing to raise while a popup of its window has the keyboard. The request is
+  // posted: a click in the top bar focuses the page, and an extension popup opened by that click was up
+  // before the request ran, lost activation to the window and closed (user report 2026-12-27).
+  if (id == tree_.active_id && PopupOwnerIsForeground(state->window)) {
+    if (state->probe) state->Record("page_activation_kept_popup");
+    return;
+  }
   if (state->window->IsMinimized()) state->window->Restore();
   if (GetForegroundWindow() != state->window->GetWindowHandle()) state->window->Activate();
   if (id == tree_.active_id) return;
@@ -1110,7 +1135,7 @@ std::optional<TreeNode> WorkspaceController::DetachedSeed(const std::string& id)
   auto seed = *found;
   if (IsProtectedMedia(id)) seed.url = ProtectedMediaUrl(id);
   else if (auto browser = LiveBrowser(id)) {
-    const auto url = browser->GetMainFrame()->GetURL().ToString();
+    const auto url = PageAddress(browser);
     if (PageUrlAllowed(url)) seed.url = url;
   }
   return seed;
@@ -1364,7 +1389,7 @@ void WorkspaceController::FinishTabDrag(const std::string& id, bool dropped) {
         // Same data: the entry is already in the target window; its live page
         // moves there as it is (Pinned/Favorites stay listed here, unloaded).
         if (browser && session_->transfer_page && session_->transfer_page(state, target, id, id, false)) return;
-        target->workspace->OpenMovedTab(id, browser ? browser->GetMainFrame()->GetURL().ToString() : node->url);
+        target->workspace->OpenMovedTab(id, browser ? PageAddress(browser) : node->url);
         if (!node->pinned && !node->favorite) UnloadForMove(id);
       } else if (const auto seed = DetachedSeed(id)) {
         std::function<void()> ready;
@@ -1532,9 +1557,9 @@ void WorkspaceController::EnsurePage(const std::string& id) {
     // A page unloaded for memory comes back with its history, unless something
     // else asked for another address or its saved address changed since. Sol's
     // own pages load anew: only their address gives them the trusted UI profile.
-    if (auto saved = discarded_.extract(node.id); saved && saved.mapped().first == url && url == node.url && !state->adopt_page &&
+    if (auto saved = discarded_.extract(node.id); saved && saved.mapped().url == url && url == node.url && !state->adopt_page &&
         !IsInternalPageUrl(url) && !RoutesProtectedMedia(url)) {
-      if (state->embedded->Create("", node.id)) { restoring_[node.id] = saved.mapped().second; return; }
+      if (state->embedded->Create("", node.id)) { restoring_[node.id] = std::move(saved.mapped()); return; }
       creating_.erase(node.id); error_ = "Cannot create page"; return;
     }
 #endif
@@ -1690,7 +1715,11 @@ void WorkspaceController::OnCreated(CefRefPtr<CefBrowser> browser, const std::st
   }
 #if RED_CEF_NAVIGATION_STATE
   if (auto saved = restoring_.extract(node_id)) {
-    const bool restored = browser->GetHost()->RestoreNavigationState(saved.mapped());
+    auto& page = saved.mapped();
+    Readers().Return(std::move(page.articles), browser->GetIdentifier());
+    // A reader page whose article is gone would be a dead address: its article's page loads instead.
+    const bool restored = (page.reader.empty() || Readers().Allowed(page.reader, browser->GetIdentifier())) &&
+        browser->GetHost()->RestoreNavigationState(page.state);
     if (const auto state = state_.lock(); state && state->probe) {
       auto data = CefDictionaryValue::Create(); data->SetString("id", node_id); data->SetBool("restored", restored);
       state->Record("tab_history_restored", data);
@@ -1792,6 +1821,7 @@ void WorkspaceController::OnClosed(int browser_id, const std::string& cef_url) {
   if (const auto automatic=unload_callbacks.find(id); automatic!=unload_callbacks.end()) {
     auto done=std::move(automatic->second); unload_callbacks.erase(automatic);
     if (shutting_down_ || !PageUrlAllowed(last_url)) { page_titles_.erase(id); done(false); return; }
+    if (const auto kept = discarded_.find(id); kept != discarded_.end()) kept->second.articles = Readers().Take(browser_id);
     // Pinned/Favorites keep their saved address (unloaded only while on it).
     if (const auto node=std::find_if(tree_.nodes.begin(),tree_.nodes.end(),[&](const auto& n) { return n.id==id; });
         node!=tree_.nodes.end() && (node->pinned || node->favorite)) {
@@ -1932,9 +1962,9 @@ void WorkspaceController::OnTitleChanged(CefRefPtr<CefBrowser> browser) {
   const auto binding = browser_nodes_.find(browser->GetIdentifier());
   if (binding == browser_nodes_.end()) return;
   const auto entry = browser->GetHost()->GetVisibleNavigationEntry();
-  if (!entry || !entry->IsValid()) return;
-  const auto url = entry->GetURL().ToString();
-  if (url != browser->GetMainFrame()->GetURL().ToString() || !PageUrlAllowed(url)) return;
+  if (!entry || !entry->IsValid() || entry->GetURL() != browser->GetMainFrame()->GetURL()) return;
+  const auto url = PageAddress(browser);
+  if (!PageUrlAllowed(url)) return;
   const auto raw = entry->GetTitle().ToString();
   // Page titles are untrusted text: no control characters, bounded length.
   size_t end = std::min<size_t>(raw.size(), 240);
@@ -2286,7 +2316,7 @@ std::vector<PageCorners::SwitcherCard> WorkspaceController::SwitcherCards() {
     const auto node = std::find_if(tree_.nodes.begin(), tree_.nodes.end(), [&](const auto& n) { return n.id == id; });
     if (node != tree_.nodes.end()) {
       const auto live = sessions_.find(id);
-      const auto url = live != sessions_.end() ? live->second->GetMainFrame()->GetURL().ToString() : node->url;
+      const auto url = live != sessions_.end() ? PageAddress(live->second) : node->url;
       std::string title;
       const auto page_title = page_titles_.find(id);
       if (node->custom_title) title = node->title;
@@ -2364,15 +2394,10 @@ bool WorkspaceController::CloseCycleSelection() {
   state->embedded->ShowTabSwitcher(SwitcherCards(), static_cast<int>(recent_cycle_.index));
   return true;
 }
-void WorkspaceController::CopyActiveLink() {
+void WorkspaceController::CopyActiveLink(LinkFormat format) {
   if (!ready_ || shutting_down_ || tree_.active_id.empty()) return;
   std::string error;
-  if (const int code = CopyTabLink(tree_.active_id, error, false); code && !error.empty()) Notify(error);
-}
-void WorkspaceController::CopyCleanLink() {
-  if (!ready_ || shutting_down_ || tree_.active_id.empty()) return;
-  std::string error;
-  if (const int code = CopyTabLink(tree_.active_id, error, true); code && !error.empty()) Notify(error);
+  if (const int code = CopyTabLink(tree_.active_id, error, format); code && !error.empty()) Notify(error);
 }
 void WorkspaceController::SwitchSpaceAt(int index) {
   if (!ready_ || shutting_down_ || !closing_.empty() || closing_commits_ || index < 0) return;
@@ -2486,7 +2511,7 @@ int WorkspaceController::Duplicate(const std::string& id, std::string& error) {
   const auto live = sessions_.find(id);
   std::string url = node->url;
   if (live != sessions_.end() && !crashed_.contains(live->second->GetIdentifier())) {
-    const auto current = live->second->GetMainFrame()->GetURL().ToString();
+    const auto current = PageAddress(live->second);
     if (PageUrlAllowed(current)) url = current;
   }
   if (IsInternalPageUrl(url)) { OpenInternalPage(url, node->title); return 0; }  // One tab per internal page.
@@ -2922,6 +2947,7 @@ void WorkspaceController::ApplyTheme(const std::shared_ptr<State>& state) {
   state->theme_window_dark=state->theme_dark;state->theme_window_backdrop=state->backdrop;
   if(state->embedded)state->embedded->RefreshTheme();
   if (state->menu_popup) state->menu_popup->RefreshTheme();
+  if (state->settings_window) state->settings_window->RefreshTheme();
 }
 cef_color_t WorkspaceController::WindowBackground(const std::shared_ptr<State>& state) {
   // With a system backdrop the window stays transparent and the UI paints a translucent tint.
@@ -3001,7 +3027,7 @@ void WorkspaceController::TogglePin() {
   TreeCommand command{TreeAction::Pin}; command.id = node->id; command.value = !node->pinned;
   const auto live = sessions_.find(node->id);
   if (live != sessions_.end()) {
-    const auto url = live->second->GetMainFrame()->GetURL().ToString();
+    const auto url = PageAddress(live->second);
     if (PageUrlAllowed(url)) command.url = url;
   }
   Dispatch(command, {}, true);
@@ -3270,7 +3296,7 @@ void WorkspaceController::Handle(CefRefPtr<CefDictionaryValue> request, Reply do
     if (!ResolveSpacePlacement(tree_, command)) { done(400, "Invalid destination for this entry", nullptr); return; }
     const auto source = std::find_if(tree_.nodes.begin(), tree_.nodes.end(), [&](const auto& node) { return node.id == command.id; });
     if (source->pinned != command.placement->pinned) if (auto live = LiveBrowser(command.id)) {
-      auto url = live->GetMainFrame()->GetURL().ToString();
+      auto url = PageAddress(live);
       if (PageUrlAllowed(url)) command.url = std::move(url);
     }
   }
@@ -3305,7 +3331,7 @@ void WorkspaceController::Handle(CefRefPtr<CefDictionaryValue> request, Reply do
   if (command.action == TreeAction::Pin || command.action == TreeAction::Place || command.action == TreeAction::Move) {
     const auto live = sessions_.find(command.id);
     if (live != sessions_.end()) {
-      auto url = live->second->GetMainFrame()->GetURL().ToString();
+      auto url = PageAddress(live->second);
       if (PageUrlAllowed(url)) command.url = std::move(url);
     }
   }

@@ -2,7 +2,9 @@
 #include "import/cookie_writer.h"
 #include "import/password_sink.h"
 #include "import/zen_reader.h"
+#include "extensions/extension_catalog.h"
 #include "import/formats/arc_sidebar.h"
+#include "import/formats/chromium_extensions.h"
 #include "import/formats/chromium_profile.h"
 #include "import/formats/favicons.h"
 #include "history/favicon_cache.h"
@@ -130,6 +132,14 @@ std::string Normalized(const std::filesystem::path& p) {
 }
 int64_t NowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
+// What the preview says besides its counts. Those with an id are worded by the UI, in its language.
+struct Note {
+  Note(const char* text) : text(text) {}
+  Note(std::string text) : text(std::move(text)) {}
+  static Note Known(std::string id, int count = 0) { Note note(""); note.id = std::move(id); note.count = count; return note; }
+  std::string id, text;
+  int count = 0;
+};
 struct ImportData {
   std::string label;
   std::string source_key;  // e.g. "chrome"; "file" for user-picked exports.
@@ -142,7 +152,9 @@ struct ImportData {
   std::vector<importer::Login> logins; importer::PasswordCounts passwords;
   importer::Favicons favicons;  // Host -> PNG for the imported tabs and bookmarks.
   ProfileFavicons arc_favicons;
-  std::vector<std::string> notes;
+  std::vector<Note> notes;
+  std::vector<importer::ChromiumExtension> extensions;  // Listed only: they are installed from the store.
+  bool first_run = false;  // The welcome: Sol opens on what was imported.
   bool needs_primary = false, wrong_primary = false;
   std::string error;
   ~ImportData() { importer::WipeAll(logins); }
@@ -184,8 +196,22 @@ void ReadArcSidebar(ImportData& out, const std::filesystem::path& path, bool ins
   out.arc_profile_directories = std::move(arc.profile_directories);
   out.arc_favicon_items = std::move(arc.favicon_item_ids);
   UseTree(out, std::move(arc.workspace), true);
-  if (arc.skipped) out.notes.push_back(std::to_string(arc.skipped) + " Arc sidebar entries were unavailable, duplicated, or unsupported.");
-  if (arc.archive_incomplete || archive_unreadable) out.notes.push_back("Some of Arc's archived tabs could not be imported.");
+  if (arc.skipped) out.notes.push_back(Note::Known("arcSkipped", arc.skipped));
+  if (arc.archive_incomplete || archive_unreadable) out.notes.push_back(Note::Known("arcArchive"));
+}
+
+// On a first run the chosen Arc profile becomes Sol's main one: its history and passwords go there,
+// and its Spaces have to see them. Other Arc profiles stay separate.
+void UseMainProfile(ImportData& out, const std::string& directory) {
+  const auto chosen = std::find_if(out.arc_profile_directories.begin(), out.arc_profile_directories.end(),
+      [&](const auto& entry) { return entry.second == directory; });
+  if (chosen == out.arc_profile_directories.end() || chosen->first == "default") return;
+  const auto old = chosen->first;
+  for (auto& space : out.tree.spaces) if (space.profile == old) space.profile = "default";
+  for (auto& node : out.tree.nodes) if (node.profile == old) node.profile = "default";
+  std::erase_if(out.tree.profiles, [&](const auto& profile) { return profile.id == old; });
+  out.arc_profile_directories.erase(chosen);
+  out.arc_profile_directories.emplace("default", directory);
 }
 
 void AddArcBookmarks(ImportData& out, const importer::TreeInput& input, const std::string& directory) {
@@ -273,6 +299,8 @@ void ReadArcFavicons(ImportData& out, const std::filesystem::path& arc, const st
   }
   for (auto& [profile, requested] : keys_by_profile) {
     if (profile == "default") {
+      if (const auto own = out.arc_favicons.find(profile); own != out.arc_favicons.end())
+        std::erase_if(requested, [&](const auto& key) { return own->second.contains(key); });
       out.favicons = importer::ReadChromiumFavicons(selected / "Favicons", requested);
       continue;
     }
@@ -294,8 +322,8 @@ void ReadArcFavicons(ImportData& out, const std::filesystem::path& arc, const st
 std::string TypeKey(const Types& t) { return std::string(t.tabs ? "t" : "") + (t.bookmarks ? "b" : ""); }
 
 // Runs on the reader thread. Source files are untrusted and opened read-only.
-std::shared_ptr<ImportData> ReadSource(const Candidate& c, Types types, std::string primary) {
-  auto out = std::make_shared<ImportData>(); out->label = Label(c.source); out->source_key = Key(c.source);
+std::shared_ptr<ImportData> ReadSource(const Candidate& c, Types types, std::string primary, bool first_run = false) {
+  auto out = std::make_shared<ImportData>(); out->first_run = first_run; out->label = Label(c.source); out->source_key = Key(c.source);
   if (c.source == Source::Zen) {
     if (types.tabs || types.history || types.cookies) {
       auto zen = ReadZenProfile(c.path);
@@ -329,7 +357,8 @@ std::shared_ptr<ImportData> ReadSource(const Candidate& c, Types types, std::str
     if (!sidebar.empty()) {
       ReadArcSidebar(*out, sidebar, true);
       if (!out->error.empty()) return out;
-    } else out->notes.push_back("Arc's sidebar file was not found. Trying Chromium's open tabs. To restore Spaces, choose an Arc sidebar file.");
+      if (first_run) UseMainProfile(*out, Utf8(profile.filename().wstring()));
+    } else out->notes.push_back(Note::Known("arcNoSidebar"));
   }
   if (types.tabs && !out->spaces) {
     auto session = importer::ReadChromiumSession(profile);
@@ -348,6 +377,7 @@ std::shared_ptr<ImportData> ReadSource(const Candidate& c, Types types, std::str
   if (!out->error.empty()) return out;
   if (!sidebar.empty()) ReadArcFavicons(*out, sidebar.parent_path(), profile);
   else out->favicons = importer::ReadChromiumFavicons(profile / "Favicons", TreeIconKeys(out->tree));
+  out->extensions = importer::ReadChromiumExtensions(profile);
   if (types.history) {
     auto history = importer::ReadChromiumHistory(profile / "History", NowMs() - kHistoryWindowMs, 50000);
     if (!history.error.empty()) out->notes.push_back("History: " + history.error);
@@ -364,9 +394,7 @@ std::shared_ptr<ImportData> ReadSource(const Candidate& c, Types types, std::str
         if (!logins.error.empty()) { out->notes.push_back("Passwords: " + logins.error); continue; }
         AddLogins(*out, std::move(logins.logins), logins.counts);
       }
-      if (out->passwords.app_bound)
-        out->notes.push_back(std::to_string(out->passwords.app_bound) + " passwords use " + out->label + "'s app-bound encryption, which only " + out->label +
-                             " itself can unlock. " + ExportHint(c.source));
+      // Passwords only that browser can unlock: the UI explains it from passwords.appBound.
     }
     importer::Wipe(key);
   }
@@ -392,16 +420,20 @@ std::filesystem::path PickPath(HWND owner, bool folder, const wchar_t* title, co
 }
 std::string Json(CefRefPtr<CefDictionaryValue> d) { auto v = CefValue::Create(); v->SetDictionary(d); return CefWriteJSON(v, JSON_WRITER_DEFAULT); }
 void KeepExistingArcDestinations(ImportData& data, CefRefPtr<CefDictionaryValue> snapshot) {
-  std::set<std::pair<std::string, std::string>> existing;
+  std::map<std::string, std::string> existing;  // Space -> the profile it has now.
   const auto spaces = snapshot->GetList("spaces");
   for (size_t i = 0; spaces && i < spaces->GetSize(); ++i) {
     const auto space = spaces->GetDictionary(i);
     existing.emplace(space->GetString("id").ToString(), space->GetString("profileId").ToString());
   }
-  std::set<std::string> confirmed;
-  for (const auto& space : data.tree.spaces)
-    if (existing.contains({space.id, space.profile})) confirmed.insert(space.profile);
-  std::erase_if(data.arc_favicons, [&](const auto& icons) { return !confirmed.contains(icons.first); });
+  // A first run put one Arc profile's Spaces into Sol's main profile: their icons go there too.
+  ProfileFavicons kept;
+  for (const auto& space : data.tree.spaces) {
+    const auto now = existing.find(space.id);
+    const auto icons = data.arc_favicons.find(space.profile);
+    if (now != existing.end() && icons != data.arc_favicons.end()) kept[now->second].insert(icons->second.begin(), icons->second.end());
+  }
+  data.arc_favicons = std::move(kept);
 }
 
 void SaveArcFavicons(const std::shared_ptr<State>& state, ProfileFavicons favicons, std::function<void(int, bool)> done) {
@@ -437,8 +469,20 @@ CefRefPtr<CefDictionaryValue> Preview(const ImportData& d) {
   p->SetInt("found", d.passwords.found); p->SetInt("ready", static_cast<int>(d.logins.size())); p->SetInt("appBound", d.passwords.app_bound);
   p->SetInt("unreadable", d.passwords.unreadable); p->SetInt("skipped", d.passwords.skipped);
   r->SetDictionary("passwords", p);
-  auto notes = CefListValue::Create(); for (size_t i = 0; i < d.notes.size() && i < 12; ++i) notes->SetString(i, d.notes[i]);
+  auto notes = CefListValue::Create();
+  for (size_t i = 0; i < d.notes.size() && i < 12; ++i) {
+    if (d.notes[i].id.empty()) { notes->SetString(i, d.notes[i].text); continue; }
+    auto note = CefDictionaryValue::Create(); note->SetString("id", d.notes[i].id); note->SetInt("count", d.notes[i].count);
+    notes->SetDictionary(i, note);
+  }
   r->SetList("notes", notes);
+  auto extensions = CefListValue::Create();
+  for (size_t i = 0; i < d.extensions.size(); ++i) {
+    auto extension = CefDictionaryValue::Create();
+    extension->SetString("id", d.extensions[i].id); extension->SetString("name", d.extensions[i].name);
+    extensions->SetDictionary(i, extension);
+  }
+  r->SetList("extensions", extensions);
   r->SetBool("needsPrimaryPassword", d.needs_primary); r->SetBool("wrongPrimaryPassword", d.wrong_primary);
   return r;
 }
@@ -450,6 +494,7 @@ class BrowserImport : public std::enable_shared_from_this<BrowserImport> {
   std::vector<Candidate> candidates;
   std::shared_ptr<ImportData> pending;
   CefRefPtr<CefThread> worker;
+  std::map<std::string, std::string> extensions;  // Id -> name, from the last profile read.
   bool busy = false;
   int generation = 0;  // Invalidates reads that finish after a cancel.
 
@@ -537,7 +582,7 @@ class BrowserImport : public std::enable_shared_from_this<BrowserImport> {
           for (const auto& window : owner->session->Windows()) if (window->workspace) window->workspace->Refresh();
         history();
       });
-    });
+    }, data->first_run && data->tabs > 0);
   }
 };
 
@@ -607,15 +652,18 @@ bool HandleImportQuery(const std::shared_ptr<State>& state, HWND owner, std::sha
     types.cookies = candidate.source == Source::Zen && flag("cookies");
     if (!types.tabs && !types.bookmarks && !types.history && !types.cookies && !types.passwords) { callback->Failure(400, "Choose what to import"); return true; }
     std::string primary = data->GetType("primaryPassword") == VTYPE_STRING ? data->GetString("primaryPassword").ToString() : "";
+    const bool first_run = data->GetType("firstRun") == VTYPE_BOOL && data->GetBool("firstRun");
     if (primary.size() > 1024) { importer::Wipe(primary); callback->Failure(400, "Invalid Primary Password"); return true; }
     CancelBrowserImport(session);
     state->Record("browser_import_read", [&] { auto d = CefDictionaryValue::Create(); d->SetString("source", Key(candidate.source)); return d; }());
-    session->Read([candidate, types, primary]() mutable { auto data = ReadSource(candidate, types, std::move(primary)); importer::Wipe(primary); return data; },
+    session->Read([candidate, types, primary, first_run]() mutable { auto data = ReadSource(candidate, types, std::move(primary), first_run); importer::Wipe(primary); return data; },
         [weak = std::weak_ptr<BrowserImport>(session), callback](std::shared_ptr<ImportData> data) {
       auto self = weak.lock();
       if (!self || !data) { callback->Failure(410, "Import cancelled"); return; }
       if (!data->error.empty()) { callback->Failure(422, data->error); return; }
       const auto preview = Preview(*data);
+      self->extensions.clear();
+      for (const auto& extension : data->extensions) self->extensions.emplace(extension.id, extension.name);
       if (!data->needs_primary && (data->spaces || !data->history.empty() || !data->cookies.empty() || !data->logins.empty())) self->pending = data;
       callback->Success(Json(preview));
     });
@@ -661,6 +709,23 @@ bool HandleImportQuery(const std::shared_ptr<State>& state, HWND owner, std::sha
     }, std::weak_ptr<BrowserImport>(session), owner, *source, kind, callback));
     return true;
   }
+  if (method == "import.openExtensions" && data->GetSize() == 2 && data->GetType("ids") == VTYPE_LIST) {
+    // Their store pages wait as Today tabs; adding each one stays the person's own click there.
+    const auto ids = data->GetList("ids");
+    std::vector<std::pair<std::string, std::string>> tabs;
+    std::set<std::string> seen;
+    for (size_t i = 0; i < ids->GetSize(); ++i) {
+      const auto id = ids->GetType(i) == VTYPE_STRING ? ids->GetString(i).ToString() : std::string();
+      const auto extension = session->extensions.find(id);
+      if (extension == session->extensions.end() || !seen.insert(id).second) { callback->Failure(400, "Unknown extension"); return true; }
+      tabs.emplace_back(extension->second, std::string(kChromeWebStoreUrl) + "detail/" + id);
+    }
+    if (tabs.empty() || !state->workspace) { callback->Failure(400, "Choose an extension"); return true; }
+    state->workspace->AddWaitingTabs(std::move(tabs), [callback](int code, const std::string& error, CefRefPtr<CefDictionaryValue>) {
+      if (code) callback->Failure(code, error); else callback->Success("{}");
+    });
+    return true;
+  }
   if (method == "import.commit" && data->GetSize() == 1) {
     if (!session->pending) { callback->Failure(409, "Nothing to import. Read a profile first."); return true; }
     session->Commit(state, [callback, weak_state = std::weak_ptr<State>(state)](CefRefPtr<CefDictionaryValue> report) {
@@ -676,6 +741,26 @@ bool HandleImportQuery(const std::shared_ptr<State>& state, HWND owner, std::sha
   }
   callback->Failure(400, "Unsupported import request"); return true;
 }
+
+namespace {
+class ProbeCallback : public CefMessageRouterBrowserSide::Callback {
+ public:
+  explicit ProbeCallback(std::function<void(int)> done) : done_(std::move(done)) {}
+  void Success(const CefString&) override { done_(0); }
+  void Success(const void*, size_t) override { done_(0); }
+  void Failure(int code, const CefString&) override { done_(code); }
+ private:
+  std::function<void(int)> done_;
+  IMPLEMENT_REFCOUNTING(ProbeCallback);
+};
+// Asks for every listed extension, as the welcome's card does.
+void OpenExtensionsForProbe(const std::shared_ptr<State>& state, std::shared_ptr<BrowserImport> session, std::function<void(int)> done) {
+  auto request = CefDictionaryValue::Create(); auto ids = CefListValue::Create();
+  for (const auto& [id, name] : session->extensions) ids->SetString(ids->GetSize(), id);
+  request->SetString("method", "import.openExtensions"); request->SetList("ids", ids);
+  HandleImportQuery(state, nullptr, session, "import.openExtensions", request, new ProbeCallback(std::move(done)));
+}
+}  // namespace
 
 void RunImportProbe(const std::shared_ptr<State>& state) {
   // <source>|<path>|<types>, e.g. chrome|C:\fixture\Default|tabs,bookmarks,history,passwords
@@ -696,16 +781,18 @@ void RunImportProbe(const std::shared_ptr<State>& state) {
     auto out = std::make_shared<ImportData>(); out->label = "Arc";
     ReadArcSidebar(*out, path, false); return out;
   };
-  else if (const auto source = ParseSource(kind)) read = [c = Candidate{*source, path, "probe"}, types] { return ReadSource(c, types, ""); };
+  else if (const auto source = ParseSource(kind)) read = [c = Candidate{*source, path, "probe"}, types, first_run = list.find("first") != std::string::npos] { return ReadSource(c, types, "", first_run); };
   else { fail("bad source"); return; }
   std::weak_ptr<State> weak = state;
-  session->Read(read, [session, weak](std::shared_ptr<ImportData> data) {
+  const bool open_extensions = list.find("store") != std::string::npos;
+  session->Read(read, [session, weak, open_extensions](std::shared_ptr<ImportData> data) {
     auto s = weak.lock(); if (!s) return;
     auto d = CefDictionaryValue::Create();
     if (!data || !data->error.empty()) { d->SetString("error", data ? data->error : "cancelled"); s->Record("browser_import_probe", d); s->import_done = true; return; }
     d->SetDictionary("preview", Preview(*data));
     session->pending = data;
-    session->Commit(s, [session, weak, d](CefRefPtr<CefDictionaryValue> report) {
+    for (const auto& extension : data->extensions) session->extensions.emplace(extension.id, extension.name);
+    session->Commit(s, [session, weak, d, open_extensions](CefRefPtr<CefDictionaryValue> report) {
       auto s = weak.lock(); if (!s) return;
       if (report->GetString("label") == "Arc" && s->workspace && s->session && s->session->profiles) {
         const auto snapshot = s->workspace->Snapshot();
@@ -719,7 +806,10 @@ void RunImportProbe(const std::shared_ptr<State>& state) {
         }
         d->SetInt("coldIcons", cold_icons);
       }
-      d->SetDictionary("report", report); s->Record("browser_import_probe", d); s->import_done = true;
+      d->SetDictionary("report", report);
+      const auto finish = [weak, d] { if (auto s = weak.lock()) { s->Record("browser_import_probe", d); s->import_done = true; } };
+      if (!open_extensions) { finish(); return; }
+      OpenExtensionsForProbe(s, session, [d, finish](int code) { d->SetInt("storeCode", code); finish(); });
     });
   });
 }

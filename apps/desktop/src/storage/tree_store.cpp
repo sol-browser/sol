@@ -537,6 +537,14 @@ TreeResult TreeStore::Open(const std::filesystem::path& path, std::string starte
   // v17: a folder's glyph (TreeNode::icon). Older builds reject schema 17.
   if (schema < 17 && !Exec("BEGIN IMMEDIATE; ALTER TABLE nodes ADD COLUMN icon TEXT NOT NULL DEFAULT '' CHECK(length(icon)<=32);"
       "PRAGMA user_version=17; COMMIT;")) { Exec("ROLLBACK"); return Error(500,"Folder icon migration failed"); }
+  // A tab kept loaded (TreeNode::keep_loaded). Still schema 17: older builds name their columns
+  // and leave this one alone, so going back to 0.18.0 keeps working.
+  Statement kept(db_, "SELECT 1 FROM pragma_table_info('nodes') WHERE name='keep_loaded'");
+  const int kept_row = kept.value ? sqlite3_step(kept.value) : SQLITE_ERROR;
+  kept.Finish();
+  if (kept_row != SQLITE_ROW && (kept_row != SQLITE_DONE ||
+      !Exec("ALTER TABLE nodes ADD COLUMN keep_loaded INTEGER NOT NULL DEFAULT 0 CHECK(keep_loaded IN(0,1))")))
+    return Error(500, "Kept tab column unavailable");
   if (!Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")) return Error(500, "Cannot configure workspace journal");
   Statement check(db_, "PRAGMA quick_check(1)");
   if (!check.value || sqlite3_step(check.value) != SQLITE_ROW || Text(check.value, 0) != "ok")
@@ -583,7 +591,7 @@ TreeResult TreeStore::Load(TreeApplyTiming* timing) {
     space.profile = Text(spaces.value,10);
     result.snapshot.spaces.push_back(std::move(space));
   }
-  Statement nodes(db_, "SELECT id,coalesce(parent_id,''),kind,title,url,position,pinned,expanded,favorite,archived,page_title,custom_title,archived_at,space_id,last_active_at,profile_id,x_badge_hidden,closed_at,icon FROM nodes ORDER BY coalesce(parent_id,''),position");
+  Statement nodes(db_, "SELECT id,coalesce(parent_id,''),kind,title,url,position,pinned,expanded,favorite,archived,page_title,custom_title,archived_at,space_id,last_active_at,profile_id,x_badge_hidden,closed_at,icon,keep_loaded FROM nodes ORDER BY coalesce(parent_id,''),position");
   if (!nodes.value) return Error(500, "Workspace nodes unavailable");
   int code;
   while ((code = sqlite3_step(nodes.value)) == SQLITE_ROW) {
@@ -600,6 +608,7 @@ TreeResult TreeStore::Load(TreeApplyTiming* timing) {
     node.x_badge_hidden = sqlite3_column_int(nodes.value, 16) != 0;
     node.closed_at = sqlite3_column_int64(nodes.value, 17);
     node.icon = Text(nodes.value, 18);
+    node.keep_loaded = sqlite3_column_int(nodes.value, 19) != 0;
     result.snapshot.nodes.push_back(std::move(node));
   }
   if (code != SQLITE_DONE) return Error(500,"Invalid workspace tree");
@@ -967,6 +976,11 @@ TreeResult TreeStore::Apply(const TreeCommand& command, const TreeSnapshot* wind
         if (window && ((node->favorite && node->profile != BrowsingProfileId(tree)) ||
             (!node->favorite && node_space != tree.active_space))) return rollback(404, "Pin is outside this sidebar");
         node->x_badge_hidden = command.value; break;
+      case TreeAction::SetKeepLoaded:
+        if (node->folder || node->archived) return rollback(400, "Only open tabs can be kept loaded");
+        if (window && ((node->favorite && node->profile != BrowsingProfileId(tree)) ||
+            (!node->favorite && node_space != tree.active_space))) return rollback(404, "Tab is outside this sidebar");
+        node->keep_loaded = command.value; break;
       case TreeAction::SetFolderIcon:
         if (!node->folder || node->archived) return rollback(400, "Only folders have icons");
         if (!ValidFolderIcon(command.icon)) return rollback(400, "Invalid folder icon");
@@ -1206,8 +1220,8 @@ TreeResult TreeStore::Save(TreeResult result, const TreeSnapshot& before, TreeAp
       }
     }
   }
-  Statement write(db_, "INSERT INTO nodes(id,parent_id,kind,title,url,position,pinned,expanded,favorite,archived,page_title,custom_title,archived_at,space_id,last_active_at,profile_id,x_badge_hidden,closed_at,icon) VALUES(?,NULLIF(?,''),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
-      "ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,title=excluded.title,url=excluded.url,position=excluded.position,pinned=excluded.pinned,expanded=excluded.expanded,favorite=excluded.favorite,archived=excluded.archived,page_title=excluded.page_title,custom_title=excluded.custom_title,archived_at=excluded.archived_at,space_id=excluded.space_id,last_active_at=excluded.last_active_at,profile_id=excluded.profile_id,x_badge_hidden=excluded.x_badge_hidden,closed_at=excluded.closed_at,icon=excluded.icon");
+  Statement write(db_, "INSERT INTO nodes(id,parent_id,kind,title,url,position,pinned,expanded,favorite,archived,page_title,custom_title,archived_at,space_id,last_active_at,profile_id,x_badge_hidden,closed_at,icon,keep_loaded) VALUES(?,NULLIF(?,''),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+      "ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,title=excluded.title,url=excluded.url,position=excluded.position,pinned=excluded.pinned,expanded=excluded.expanded,favorite=excluded.favorite,archived=excluded.archived,page_title=excluded.page_title,custom_title=excluded.custom_title,archived_at=excluded.archived_at,space_id=excluded.space_id,last_active_at=excluded.last_active_at,profile_id=excluded.profile_id,x_badge_hidden=excluded.x_badge_hidden,closed_at=excluded.closed_at,icon=excluded.icon,keep_loaded=excluded.keep_loaded");
   Statement erase(db_, "DELETE FROM nodes WHERE id=?");
   if (!write.value || !erase.value) return rollback(500, "Cannot prepare workspace update");
   // Selection and other metadata edits usually retain the node order. Use
@@ -1241,6 +1255,7 @@ TreeResult TreeStore::Save(TreeResult result, const TreeSnapshot& before, TreeAp
     sqlite3_bind_int(write.value, 17, n.x_badge_hidden);
     sqlite3_bind_int64(write.value, 18, n.closed_at);
     write.Text(19, n.icon);
+    sqlite3_bind_int(write.value, 20, n.keep_loaded);
     if (sqlite3_step(write.value) != SQLITE_DONE) return rollback(500, "Workspace write failed");
     sqlite3_reset(write.value);
   }
@@ -1285,7 +1300,7 @@ TreeResult TreeStore::Save(TreeResult result, const TreeSnapshot& before, TreeAp
   if (advance_revision) ++tree.revision;
   return result;
 }
-TreeResult TreeStore::Import(const TreeSnapshot& incoming, const std::filesystem::path& backup) {
+TreeResult TreeStore::Import(const TreeSnapshot& incoming, const std::filesystem::path& backup, bool first_run) {
   if (!db_ || !Valid(incoming)) return Error(400, "Invalid imported tree; nothing imported");
   auto preview = Read(); if (!preview) return preview;
   for (const auto& s : incoming.spaces) if (FindSpace(preview.snapshot, s.id)) return Error(409, "These tabs and bookmarks were already imported. Nothing added twice.");
@@ -1333,6 +1348,13 @@ TreeResult TreeStore::Import(const TreeSnapshot& incoming, const std::filesystem
   }
   tree.splits.insert(tree.splits.end(), incoming.splits.begin(), incoming.splits.end());
   tree.archived_splits.insert(tree.archived_splits.end(), incoming.archived_splits.begin(), incoming.archived_splits.end());
+  if (first_run && !incoming.spaces.empty()) {
+    const auto imported = static_cast<std::ptrdiff_t>(tree.spaces.size() - incoming.spaces.size());
+    std::rotate(tree.spaces.begin(), tree.spaces.begin() + imported, tree.spaces.end());
+    for (size_t i = 0; i < tree.spaces.size(); ++i) tree.spaces[i].position = static_cast<int>(i);
+    tree.active_space = tree.spaces.front().id;
+    tree.active_id.clear();  // Nothing loads until it is selected, as on any start.
+  }
   if (!Valid(tree)) return rollback(400, "Imported hierarchy is invalid; nothing imported");
   return Save(std::move(result), before);
 }

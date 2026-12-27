@@ -3,7 +3,7 @@
     "defaultMessage": "Налаштування"
   },
   "settings.section.general": {
-    "defaultMessage": "За замовчуванням"
+    "defaultMessage": "Загальні"
   },
   "settings.category.browser": {
     "defaultMessage": "Браузер"
@@ -15,7 +15,7 @@
     "defaultMessage": "Профілі й дані"
   },
   "settings.category.integrations": {
-    "defaultMessage": "Інтеграції й розширення"
+    "defaultMessage": "Інтеграції"
   },
   "settings.category.about": {
     "defaultMessage": "Про Sol"
@@ -32,23 +32,14 @@
   "settings.section.search": {
     "defaultMessage": "Пошук"
   },
-  "settings.section.siteSearch": {
-    "defaultMessage": "Керування пошуковими системами й пошуком на сайтах"
-  },
   "settings.section.downloads": {
     "defaultMessage": "Завантаження"
   },
   "settings.section.startup": {
     "defaultMessage": "Під час запуску"
   },
-  "settings.section.links": {
-    "defaultMessage": "Посилання"
-  },
   "settings.section.tabs": {
     "defaultMessage": "Вкладки"
-  },
-  "settings.section.integrations": {
-    "defaultMessage": "Інтеграції"
   },
   "space.create.title": { "defaultMessage": "Створити простір" },
   "space.create.detail": { "defaultMessage": "Простір має власні вкладки, закріплене й тему." },
@@ -144,7 +135,10 @@
     "defaultMessage": "Показувати тут ваші знімки екрана Windows?"
   },
   "library.screenshotsOfferDetail": {
-    "defaultMessage": "Sol може показувати зображення з вашої теки «Знімки екрана» (Win+Print Screen, «Ножиці») поруч із файлами. Це можна змінити в налаштуваннях."
+    "defaultMessage": "Sol може показувати зображення з вашої теки «Знімки екрана» (Win+Print Screen, «Ножиці») поруч із файлами. Це можна змінити у фільтрі."
+  },
+  "library.screenshotsShow": {
+    "defaultMessage": "Показувати тут знімки екрана Windows"
   },
   "library.screenshotsOfferYes": {
     "defaultMessage": "Показувати"
@@ -259,20 +253,11 @@
   "settings.section.profiles": {
     "defaultMessage": "Профілі"
   },
-  "settings.section.passwords": {
-    "defaultMessage": "Паролі"
-  },
   "settings.section.keyboard": {
     "defaultMessage": "Клавіатурні скорочення"
   },
   "settings.section.import": {
     "defaultMessage": "Імпорт"
-  },
-  "settings.section.releases": {
-    "defaultMessage": "Що нового"
-  },
-  "settings.general.description": {
-    "defaultMessage": "Основні налаштування браузера Sol."
   },
   "settings.language.title": {
     "defaultMessage": "Мова інтерфейсу"
@@ -282,12 +267,6 @@
   },
   "settings.language.restart": {
     "defaultMessage": "Вийдіть із Sol і відкрийте його знову, щоб застосувати вибрану мову."
-  },
-  "settings.default.category": {
-    "defaultMessage": "БРАУЗЕР"
-  },
-  "settings.default.badge": {
-    "defaultMessage": "Типовий"
   },
   "settings.default.active": {
     "defaultMessage": "Sol — ваш типовий браузер"
@@ -322,17 +301,11 @@
   "settings.default.opened": {
     "defaultMessage": "Виберіть «Зробити типовим» у Windows і поверніться сюди. Стан оновиться автоматично."
   },
-  "settings.notes.category": {
-    "defaultMessage": "НОВІ ДОКУМЕНТИ"
-  },
   "settings.notes.title": {
     "defaultMessage": "Де відкривати нові нотатки"
   },
   "settings.notes.description": {
     "defaultMessage": "Команда «Нова нотатка» створює документ із панелі команд."
-  },
-  "settings.notes.provider": {
-    "defaultMessage": "Типова програма для нотаток"
   },
   "settings.notes.disabled": {
     "defaultMessage": "Сервіси вимкнено"
@@ -340,32 +313,11 @@
   "settings.extensions.title": {
     "defaultMessage": "Розширення"
   },
-  "settings.extensions.description": {
-    "defaultMessage": "Керуйте розширеннями, доданими до Sol."
-  },
-  "settings.extensions.manage": {
-    "defaultMessage": "Керувати розширеннями"
-  },
-  "settings.clock.category": {
-    "defaultMessage": "ДАТА Й ЧАС"
-  },
   "settings.clock.title": {
     "defaultMessage": "Формат часу"
   },
   "settings.clock.description": {
     "defaultMessage": "Формат відображення часу в історії та завантаженнях."
-  },
-  "settings.clock.label": {
-    "defaultMessage": "Показувати час у форматі"
-  },
-  "settings.clock.system": {
-    "defaultMessage": "Як у Windows ({example})"
-  },
-  "settings.clock.12": {
-    "defaultMessage": "12-годинний ({example})"
-  },
-  "settings.clock.24": {
-    "defaultMessage": "24-годинний ({example})"
   },
   "sidebar.label": {
     "defaultMessage": "Вкладки й папки"
@@ -436,14 +388,8 @@
   "settings.preference.invalidKey": {
     "defaultMessage": "Ця клавіша не підтримується."
   },
-  "settings.preference.today": {
-    "defaultMessage": "СЬОГОДНІ"
-  },
   "settings.preference.autoArchive": {
     "defaultMessage": "Автоматично архівувати неактивні вкладки"
-  },
-  "settings.preference.autoArchiveDetail": {
-    "defaultMessage": "Неактивні вкладки зі «Сьогодні» переміщуються в архів. Їх можна відновити, зокрема групи розділеного перегляду."
   },
   "settings.preference.archiveAfter": {
     "defaultMessage": "Архівувати вкладки через"
@@ -451,14 +397,8 @@
   "settings.preference.never": {
     "defaultMessage": "Ніколи"
   },
-  "settings.preference.archiveScope": {
-    "defaultMessage": "Діє в усіх просторах і вікнах. Закріплені, улюблені й видимі вкладки, захищені медіа та незбережена робота залишаються."
-  },
   "settings.preference.unloadAfter": {
     "defaultMessage": "Вивантажувати неактивні вкладки через"
-  },
-  "settings.preference.unloadDetail": {
-    "defaultMessage": "Коли Windows бракує пам’яті, Sol може вивантажити неактивні вкладки раніше. Виберіть «Ніколи», щоб вимкнути автоматичне вивантаження. Вивантажені вкладки залишаються на бічній панелі й відновлюють історію, позицію прокручування та вміст форм, якщо це підтримується. Видимі й захищені вкладки та вкладки з активним відтворенням залишаються завантаженими. Закріплені й улюблені вкладки вивантажуються лише на збереженій сторінці."
   },
   "settings.blocker.title": {
     "defaultMessage": "Блокувати рекламу й трекери",
@@ -472,54 +412,21 @@
     "defaultMessage": "Завантажувати збережені вкладки, коли наводите на них",
     "description": "Settings > Tabs: hover preload of unloaded Pinned tabs and Favorites."
   },
-  "settings.preference.preloadHoverDetail": {
-    "defaultMessage": "Вивантажена закріплена вкладка або вкладка з Улюбленого починає завантажуватися, коли ви затримуєте на ній вказівник, тож відкривається швидше. Сайт бачить відвідування ще до кліку. Якщо її не відкрити протягом 10 хвилин, вона знову звільняє пам'ять.",
-    "description": "Settings > Tabs: hover preload of unloaded Pinned tabs and Favorites."
-  },
-  "settings.preference.developerHeading": { "defaultMessage": "Режим розробника" },
   "settings.preference.developerMode": { "defaultMessage": "Режим розробника для локальних сайтів" },
-  "settings.preference.developerModeDetail": { "defaultMessage": "Для localhost, 127.0.0.1 і [::1] панель вмикається автоматично. У налаштуваннях сайту її можна перемкнути окремо для кожного порту. Сторінки в цьому режимі перезавантажуються без кешу й не вивантажуються та не архівуються автоматично." },
   "settings.preference.autoPip": {
     "defaultMessage": "Автоматичне «картинка в картинці»"
-  },
-  "settings.preference.autoPipDetail": {
-    "defaultMessage": "Коли ви залишаєте вкладку, де відтворюється відео зі звуком, воно продовжує грати в малому плаваючому вікні. Вікно закривається, коли ви повертаєтеся. Для окремих сайтів цю функцію можна ввімкнути в налаштуваннях сайту в адресному рядку."
   },
   "settings.preference.pip": {
     "defaultMessage": "Кнопка «картинка в картинці» на відео"
   },
-  "settings.preference.pipDetail": {
-    "defaultMessage": "Показувати маленьку кнопку біля краю відео, коли на нього наведено вказівник. Діє для сторінок, відкритих після зміни."
-  },
-  "settings.preference.searchCategory": {
-    "defaultMessage": "ПОШУКОВА СИСТЕМА"
-  },
-  "settings.preference.searchTitle": {
-    "defaultMessage": "Пошук з адресного рядка"
-  },
-  "settings.preference.searchDetail": {
-    "defaultMessage": "Виберіть, куди надсилати пошукові запити. Адреси сайтів і підказки зі збережених вкладок працюють як зазвичай."
-  },
   "settings.preference.searchEngine": {
     "defaultMessage": "Типова пошукова система"
-  },
-  "settings.preference.searchScope": {
-    "defaultMessage": "Зміни діють в усіх вікнах цього профілю."
   },
   "settings.preference.suggestions": {
     "defaultMessage": "Пошукові підказки Google"
   },
   "settings.preference.suggestionsDetail": {
     "defaultMessage": "Коли вибрано Google, текст запиту надсилається Google для підказок. Файли cookie й адреси сторінок не передаються."
-  },
-  "settings.preference.siteSearchDetail": {
-    "defaultMessage": "Задайте скорочення для сайтів і виберіть спосіб їх активації."
-  },
-  "settings.preference.manage": {
-    "defaultMessage": "Керувати"
-  },
-  "settings.preference.location": {
-    "defaultMessage": "РОЗТАШУВАННЯ"
   },
   "settings.preference.saveTo": {
     "defaultMessage": "Папка завантажень"
@@ -533,41 +440,20 @@
   "settings.preference.changeFolder": {
     "defaultMessage": "Змінити папку"
   },
-  "settings.preference.useSystemFolder": {
-    "defaultMessage": "Використовувати системну папку"
-  },
   "settings.preference.askLocation": {
     "defaultMessage": "Запитувати, куди зберігати кожен файл"
   },
   "settings.preference.askLocationDetail": {
     "defaultMessage": "Вибирайте папку й назву файлу перед початком завантаження."
   },
-  "settings.preference.libraryScreenshots": {
-    "defaultMessage": "Знімки екрана Windows у бібліотеці"
-  },
-  "settings.preference.libraryScreenshotsDetail": {
-    "defaultMessage": "Показувати зображення з теки «Знімки екрана» поруч із файлами."
-  },
-  "settings.preference.littleCategory": {
-    "defaultMessage": "LITTLE SOL"
-  },
-  "settings.preference.littleTitle": {
-    "defaultMessage": "Швидкий перегляд без нових вкладок"
-  },
-  "settings.preference.littleDetail": {
-    "defaultMessage": "Збережіть сторінку через «Відкрити у просторі» або закрийте вікно після перегляду."
-  },
   "settings.preference.littleHotkey": {
     "defaultMessage": "Глобальне скорочення"
-  },
-  "settings.preference.littleChangeShortcut": {
-    "defaultMessage": "Змінити скорочення"
   },
   "settings.preference.keyboardLittleSol": {
     "defaultMessage": "Відкрити Little Sol із будь-якої програми"
   },
   "settings.preference.keyboardGlobal": {
-    "defaultMessage": "Глобальне"
+    "defaultMessage": "Працює в будь-якій програмі."
   },
   "settings.preference.keyboardLittleSolDisabled": {
     "defaultMessage": "Глобальне скорочення вимкнено. Увімкніть його в розділі «Браузер → Little Sol»."
@@ -584,14 +470,8 @@
   "settings.preference.littleClick": {
     "defaultMessage": "Відкривати посилання через Ctrl+Alt+клік"
   },
-  "settings.preference.littleClickDetail": {
-    "defaultMessage": "Утримуйте Ctrl+Alt, коли натискаєте посилання на сторінці."
-  },
   "settings.routes.title": {
     "defaultMessage": "Керування маршрутами"
-  },
-  "settings.routes.detail": {
-    "defaultMessage": "Sol перевіряє посилання з інших програм за цими правилами згори вниз і застосовує перше відповідне правило."
   },
   "settings.routes.recent": {
     "defaultMessage": "Останній простір"
@@ -599,26 +479,11 @@
   "settings.routes.missing": {
     "defaultMessage": "Простір недоступний"
   },
-  "settings.routes.rule": {
-    "defaultMessage": "Правило {number}"
-  },
   "settings.routes.match": {
     "defaultMessage": "Умова"
   },
-  "settings.routes.contains": {
-    "defaultMessage": "URL містить"
-  },
-  "settings.routes.exact": {
-    "defaultMessage": "URL дорівнює"
-  },
-  "settings.routes.regex": {
-    "defaultMessage": "URL відповідає регулярному виразу"
-  },
   "settings.routes.address": {
     "defaultMessage": "Адреса або текст"
-  },
-  "settings.routes.destination": {
-    "defaultMessage": "Відкрити в"
   },
   "settings.routes.up": {
     "defaultMessage": "Перемістити правило вгору"
@@ -635,20 +500,8 @@
   "settings.routes.fallback": {
     "defaultMessage": "Якщо жодне правило не підходить"
   },
-  "settings.routes.invalid": {
-    "defaultMessage": "Введіть текст для кожного правила. Для точного збігу введіть повну HTTP(S)-адресу."
-  },
-  "settings.preference.startupCategory": {
-    "defaultMessage": "ПІД ЧАС ЗАПУСКУ SOL"
-  },
   "settings.preference.startupTitle": {
     "defaultMessage": "Що відкривати під час запуску"
-  },
-  "settings.preference.startupDetail": {
-    "defaultMessage": "Збережені вкладки, папки й простори зберігаються за будь-якого вибору."
-  },
-  "settings.preference.startupLabel": {
-    "defaultMessage": "Дії під час запуску"
   },
   "settings.preference.startupRestore": {
     "defaultMessage": "Відновити робочий простір"
@@ -680,9 +533,6 @@
   "settings.preference.startupNote": {
     "defaultMessage": "Діє з наступного запуску. Посилання з інших програм відкриваються одразу."
   },
-  "settings.preference.keyboardCategory": {
-    "defaultMessage": "КЛАВІАТУРА"
-  },
   "settings.preference.keyboardTitle": {
     "defaultMessage": "Клавіатурні скорочення браузера"
   },
@@ -691,6 +541,9 @@
   },
   "settings.preference.keyboardDetail": {
     "defaultMessage": "Натисніть скорочення й введіть нову комбінацію. Escape скасовує зміну. Системні скорочення та скорочення просторів зберігають типові комбінації."
+  },
+  "settings.preference.keyboardNone": {
+    "defaultMessage": "Не призначено"
   },
   "settings.preference.keyboardFixed": {
     "defaultMessage": "Незмінне скорочення"
@@ -703,9 +556,6 @@
   },
   "settings.preference.keyboardRecord": {
     "defaultMessage": "Натисніть клавіші…"
-  },
-  "settings.preference.keyboardResetOne": {
-    "defaultMessage": "Скинути скорочення"
   },
   "settings.preference.hours": {
     "defaultMessage": "{count, plural, one {# година} few {# години} many {# годин} other {# години}}"
@@ -722,59 +572,14 @@
   "settings.preference.keyboardDefault": {
     "defaultMessage": "Типове: {keys}"
   },
-  "settings.preference.keyboardResetAction": {
-    "defaultMessage": "Скинути скорочення для дії «{action}»"
-  },
-  "settings.description.releases": {
-    "defaultMessage": "Що нового в кожній версії — на нашому сайті."
-  },
-  "settings.description.search": {
-    "defaultMessage": "Шукайте за допомогою улюбленої пошукової системи."
-  },
-  "settings.description.siteSearch": {
-    "defaultMessage": "Шукайте на вибраних сайтах прямо з панелі команд."
-  },
-  "settings.description.downloads": {
-    "defaultMessage": "Виберіть, де зберігати нові завантаження."
-  },
-  "settings.description.startup": {
-    "defaultMessage": "Виберіть, що відкривати під час запуску Sol."
-  },
-  "settings.description.links": {
-    "defaultMessage": "Little Sol — мале вікно для швидкого перегляду посилань."
-  },
-  "settings.description.tabs": {
-    "defaultMessage": "Підтримуйте порядок у «Сьогодні» та зберігайте потрібні вкладки."
-  },
-  "settings.description.integrations": {
-    "defaultMessage": "Виберіть сервіси для інтеграції з Sol в усіх вкладках і вікнах."
-  },
-  "settings.description.keyboard": {
-    "defaultMessage": "Налаштуйте клавіші для звичних дій."
-  },
-  "settings.description.passwords": {
-    "defaultMessage": "Ваші дані для входу зберігаються у відповідному профілі."
-  },
-  "settings.description.profiles": {
-    "defaultMessage": "Відокремте роботу, особистий перегляд і облікові записи на сайтах."
-  },
   "settings.description.import": {
     "defaultMessage": "Перенесіть дані із Zen, Chrome, Edge або Arc."
-  },
-  "settings.description.appearance": {
-    "defaultMessage": "Оформіть «{space}» на свій смак."
-  },
-  "settings.description.appearanceDefault": {
-    "defaultMessage": "Оформіть свій простір на власний смак."
   },
   "settings.appearance.addressBar": {
     "defaultMessage": "Адресний рядок"
   },
   "settings.appearance.space": {
     "defaultMessage": "Ваш простір"
-  },
-  "settings.appearance.windows": {
-    "defaultMessage": "УСІ ВІКНА"
   },
   "settings.appearance.background": {
     "defaultMessage": "Тло вікна"
@@ -783,16 +588,10 @@
     "defaultMessage": "Просвічуйте робочий стіл крізь бічну й верхню панелі, тоновані кольором простору."
   },
   "settings.appearance.material": {
-    "defaultMessage": "Матеріал тла"
+    "defaultMessage": "Матеріал"
   },
   "settings.appearance.solid": {
     "defaultMessage": "Суцільний колір"
-  },
-  "settings.appearance.mica": {
-    "defaultMessage": "Mica (шпалери робочого столу)"
-  },
-  "settings.appearance.acrylic": {
-    "defaultMessage": "Acrylic (вікна позаду)"
   },
   "settings.appearance.requirement": {
     "defaultMessage": "Потрібна Windows 11 версії 22H2 або новішої."
@@ -802,15 +601,6 @@
   },
   "settings.appearance.transparency": {
     "defaultMessage": "Прозорість"
-  },
-  "settings.appearance.transparencyValue": {
-    "defaultMessage": "{value}%"
-  },
-  "settings.appearance.inactive": {
-    "defaultMessage": "Коли вікно Sol неактивне, Windows показує суцільний колір."
-  },
-  "settings.releases.description": {
-    "defaultMessage": "Дізнайтеся, що нового в цій і попередніх версіях на sol-browser.app."
   },
   "settings.releases.open": {
     "defaultMessage": "Відкрити примітки до випуску"
@@ -954,6 +744,12 @@
   "command.action.print": {
     "defaultMessage": "Надрукувати сторінку"
   },
+  "command.action.copyMarkdown": {
+    "defaultMessage": "Копіювати як Markdown"
+  },
+  "command.action.copyRichLink": {
+    "defaultMessage": "Копіювати як посилання з назвою"
+  },
   "command.action.copyUrl": {
     "defaultMessage": "Копіювати посилання без трекерів"
   },
@@ -1059,12 +855,6 @@
   "translation.back": {
     "defaultMessage": "Назад"
   },
-  "settings.section.languages": {
-    "defaultMessage": "Мови"
-  },
-  "settings.description.languages": {
-    "defaultMessage": "Налаштуйте переклад вебсторінок у Sol."
-  },
   "settings.translation.target": {
     "defaultMessage": "Мова перекладу сторінок"
   },
@@ -1098,6 +888,30 @@
   "translation.selectionError": {
     "defaultMessage": "Не вдалося перекласти виділений текст."
   },
+  "qr.title": {
+    "defaultMessage": "QR-код"
+  },
+  "qr.label": {
+    "defaultMessage": "QR-код для {address}"
+  },
+  "qr.close": {
+    "defaultMessage": "Закрити"
+  },
+  "qr.copy": {
+    "defaultMessage": "Копіювати"
+  },
+  "qr.save": {
+    "defaultMessage": "Зберегти"
+  },
+  "qr.error": {
+    "defaultMessage": "Не вдалося створити зображення."
+  },
+  "qr.local": {
+    "defaultMessage": "Цю адресу можна відкрити лише на цьому комп’ютері."
+  },
+  "qr.tooLong": {
+    "defaultMessage": "Ця адреса задовга для QR-коду."
+  },
   "translation.selectionCopy": {
     "defaultMessage": "Копіювати переклад"
   },
@@ -1118,9 +932,6 @@
   },
   "settings.translation.addKnown": {
     "defaultMessage": "Додати мову"
-  },
-  "settings.translation.chooseKnown": {
-    "defaultMessage": "Виберіть мову"
   },
   "settings.translation.removeKnown": {
     "defaultMessage": "Вилучити мову «{language}» зі списку"
@@ -1341,50 +1152,8 @@
   "space.renameNamed": {
     "defaultMessage": "Перейменувати простір «{name}»"
   },
-  "settings.password.category": {
-    "defaultMessage": "ПАРОЛІ"
-  },
-  "settings.password.title": {
-    "defaultMessage": "Дані для входу"
-  },
-  "settings.password.detail": {
-    "defaultMessage": "Зберігайте паролі під час входу, щоб заповнювати їх під час наступного відвідування. Кожен профіль зберігає власні паролі."
-  },
-  "settings.password.profile": {
-    "defaultMessage": "Профіль браузера"
-  },
-  "settings.password.unavailable": {
-    "defaultMessage": "Керувати паролями можна у звичайному вікні браузера."
-  },
   "settings.password.saved": {
     "defaultMessage": "Збережені паролі"
-  },
-  "settings.password.manage": {
-    "defaultMessage": "Шукайте, додавайте, редагуйте або видаляйте паролі."
-  },
-  "settings.password.manageProfile": {
-    "defaultMessage": "Шукайте, додавайте, редагуйте або видаляйте паролі у профілі «{name}»."
-  },
-  "settings.password.open": {
-    "defaultMessage": "Відкрити менеджер"
-  },
-  "settings.password.saving": {
-    "defaultMessage": "Збереження та вхід"
-  },
-  "settings.password.savingDetail": {
-    "defaultMessage": "Налаштовуйте збереження паролів, автоматичний вхід і винятки для сайтів."
-  },
-  "settings.password.configure": {
-    "defaultMessage": "Налаштувати"
-  },
-  "settings.password.protected": {
-    "defaultMessage": "Захист на цьому комп’ютері"
-  },
-  "settings.password.protectedDetail": {
-    "defaultMessage": "Паролі зберігаються локально в зашифрованому сховищі Chromium. Перед показом або зміною пароля Windows може попросити підтвердити вашу особу."
-  },
-  "settings.password.privacy": {
-    "defaultMessage": "У приватному режимі нові паролі не зберігаються. Щоб користуватися паролями на інших ПК, увімкніть синхронізацію."
   },
   "settings.section.sync": {
     "defaultMessage": "Синхронізація",
@@ -1719,6 +1488,12 @@
   "native.menu.CloseWindow": {
     "defaultMessage": "Закрити вікно"
   },
+  "native.menu.CopyMarkdown": {
+    "defaultMessage": "Копіювати як Markdown"
+  },
+  "native.menu.CopyRichLink": {
+    "defaultMessage": "Копіювати як посилання з назвою"
+  },
   "native.menu.CopyLink": {
     "defaultMessage": "Копіювати посилання"
   },
@@ -1803,6 +1578,9 @@
   "native.sidebar.WebsiteTitle": {
     "defaultMessage": "Використати заголовок сайту"
   },
+  "native.sidebar.Volume": {
+    "defaultMessage": "Гучність"
+  },
   "native.sidebar.Unmute": {
     "defaultMessage": "Увімкнути звук"
   },
@@ -1841,6 +1619,9 @@
   },
   "native.sidebar.MoveTo": {
     "defaultMessage": "Перемістити до"
+  },
+  "native.sidebar.KeepLoaded": {
+    "defaultMessage": "Не вивантажувати"
   },
   "native.sidebar.Unload": {
     "defaultMessage": "Вивантажити вкладку"
@@ -2328,12 +2109,6 @@
   "settings.site.actions": {
     "defaultMessage": "Дії для «{name}»"
   },
-  "settings.profile.category": {
-    "defaultMessage": "ПРОФІЛІ БРАУЗЕРА"
-  },
-  "settings.profile.title": {
-    "defaultMessage": "Окремі профілі"
-  },
   "settings.profile.description": {
     "defaultMessage": "Зберігайте роботу, особистий перегляд і різні облікові записи окремо."
   },
@@ -2591,10 +2366,6 @@
   "site.volume": { "defaultMessage": "Гучність" },
   "site.volumeValue": { "defaultMessage": "{percent}%" },
   "site.volumeReset": { "defaultMessage": "Повернути 100%" },
-  "settings.preference.volumeHeading": { "defaultMessage": "Гучність сайтів" },
-  "settings.preference.volumeDetail": { "defaultMessage": "Ці сайти грають зі своєю гучністю в кожній вкладці. Змінити її можна в налаштуваннях сайту." },
-  "settings.preference.volumeReset": { "defaultMessage": "Скинути" },
-  "settings.preference.volumeResetSite": { "defaultMessage": "Скинути гучність для {site}" },
   "developer.portrait": { "defaultMessage": "Знімок із тлом" },
   "developer.capture": { "defaultMessage": "Знімок екрана" },
   "developer.padding": { "defaultMessage": "Відступ" },
@@ -2852,6 +2623,12 @@
   "native.shortcut.Print": {
     "defaultMessage": "Друкувати"
   },
+  "native.shortcut.CopyMarkdown": {
+    "defaultMessage": "Копіювати як Markdown"
+  },
+  "native.shortcut.CopyRichLink": {
+    "defaultMessage": "Копіювати як посилання з назвою"
+  },
   "native.shortcut.CopyUrl": {
     "defaultMessage": "Копіювати адресу без трекерів"
   },
@@ -3059,9 +2836,6 @@
   },
   "import.again": {
     "defaultMessage": "Імпортувати інші дані"
-  },
-  "import.fileCategory": {
-    "defaultMessage": "ІЗ ФАЙЛУ"
   },
   "import.file": {
     "defaultMessage": "Імпортувати файл"
@@ -3331,7 +3105,70 @@
     "defaultMessage": "Що перенести"
   },
   "welcome.import.arc": {
-    "defaultMessage": "Простори зберігають прив’язку до профілів Arc. Історію й паролі з вибраного профілю Arc буде перенесено до типового профілю Sol."
+    "defaultMessage": "Вибраний профіль Arc разом з історією та паролями стане основним у Sol. Інші профілі Arc залишаться окремими."
+  },
+  "welcome.import.signIns": {
+    "defaultMessage": "На сайтах доведеться ввійти ще раз."
+  },
+  "welcome.import.moreDetail": {
+    "defaultMessage": "Це вже в Sol. Для решти потрібна ваша допомога."
+  },
+  "welcome.passwords.title": {
+    "defaultMessage": "Заберіть паролі"
+  },
+  "welcome.passwords.detail": {
+    "defaultMessage": "{name} шифрує {count, plural, one {# пароль} few {# паролі} many {# паролів} other {# пароля}} так, що інші програми не можуть їх прочитати. Але він може зберегти їх у файл для Sol."
+  },
+  "welcome.passwords.open": {
+    "defaultMessage": "У {name} відкрийте"
+  },
+  "welcome.passwords.export": {
+    "defaultMessage": "Експортуйте паролі та збережіть файл."
+  },
+  "welcome.passwords.pick": {
+    "defaultMessage": "Поверніться сюди й виберіть цей файл."
+  },
+  "welcome.passwords.choose": {
+    "defaultMessage": "Вибрати файл"
+  },
+  "welcome.passwords.empty": {
+    "defaultMessage": "У цьому файлі немає паролів."
+  },
+  "welcome.passwords.saved": {
+    "defaultMessage": "{count, plural, one {# пароль уже в Sol} few {# паролі вже в Sol} many {# паролів уже в Sol} other {# пароля вже в Sol}}"
+  },
+  "welcome.passwords.deleteFile": {
+    "defaultMessage": "Тепер видаліть цей файл: паролі в ньому може прочитати будь-хто."
+  },
+  "welcome.extensions.title": {
+    "defaultMessage": "Ваші розширення"
+  },
+  "welcome.extensions.detail": {
+    "defaultMessage": "Розширення потрібно додати заново. Позначте потрібні: їхні сторінки в магазині чекатимуть серед вкладок «Сьогодні»."
+  },
+  "welcome.extensions.add": {
+    "defaultMessage": "{count, plural, one {Підготувати # сторінку} few {Підготувати # сторінки} many {Підготувати # сторінок} other {Підготувати # сторінки}}"
+  },
+  "import.note.arcSkipped": {
+    "defaultMessage": "{count, plural, one {Пропущено # запис Arc} few {Пропущено # записи Arc} many {Пропущено # записів Arc} other {Пропущено # запису Arc}}: не вебсторінки, дублікати або те, чого вже немає на бічній панелі."
+  },
+  "import.note.arcArchive": {
+    "defaultMessage": "Частину архівних вкладок Arc не вдалося прочитати."
+  },
+  "import.note.arcNoSidebar": {
+    "defaultMessage": "Файл бічної панелі Arc не знайдено, тому буде перенесено лише відкриті вкладки. Щоб відновити простори, виберіть файл панелі Arc."
+  },
+  "import.passwords.edgePlace": {
+    "defaultMessage": "Налаштування → Паролі"
+  },
+  "import.passwords.locked": {
+    "defaultMessage": "{count, plural, one {# пароль} few {# паролі} many {# паролів} other {# пароля}} може прочитати лише {name}. Експортуйте їх там ({place}), а потім виберіть файл тут."
+  },
+  "import.extensions.title": {
+    "defaultMessage": "Розширення з {name}"
+  },
+  "import.extensions.detail": {
+    "defaultMessage": "Розширення потрібно додати заново. Їхні сторінки в магазині з’являться серед вкладок «Сьогодні»."
   },
   "welcome.import.primary": {
     "defaultMessage": "Паролі {name} захищено головним паролем. Введіть його для імпорту. Пароль буде використано один раз і не буде збережено."
@@ -3903,6 +3740,12 @@
   "native.window.ClipboardBusy": {
     "defaultMessage": "Буфер обміну зайнято. Спробуйте ще раз."
   },
+  "native.window.CopiedMarkdown": {
+    "defaultMessage": "Скопійовано як Markdown"
+  },
+  "native.window.CopiedRich": {
+    "defaultMessage": "Посилання з назвою скопійовано"
+  },
   "native.window.CopyFailed": {
     "defaultMessage": "Не вдалося скопіювати адресу сторінки"
   },
@@ -3926,6 +3769,18 @@
   },
   "native.window.BoostLoaded": {
     "defaultMessage": "Boost завантажено"
+  },
+  "native.window.QrCopied": {
+    "defaultMessage": "QR-код скопійовано"
+  },
+  "native.window.QrSaved": {
+    "defaultMessage": "QR-код збережено"
+  },
+  "native.window.QrError": {
+    "defaultMessage": "Не вдалося скопіювати чи зберегти QR-код."
+  },
+  "native.window.QrDialog": {
+    "defaultMessage": "Зберегти QR-код"
   },
   "native.window.CaptureSaved": {
     "defaultMessage": "Знімок екрана збережено"
@@ -4340,14 +4195,8 @@
   "settings.appearance.layoutTop": {
     "defaultMessage": "Верхня панель"
   },
-  "settings.appearance.layoutTopDetail": {
-    "defaultMessage": "Адреса посередині панелі над сторінкою."
-  },
   "settings.appearance.layoutSidebar": {
     "defaultMessage": "Бічна панель"
-  },
-  "settings.appearance.layoutSidebarDetail": {
-    "defaultMessage": "Адреса вгорі бічної панелі, без верхньої панелі. Кнопки вікна з’являються біля верхнього краю."
   },
   "native.menu.NewEasel": {
     "defaultMessage": "Новий мольберт"
@@ -4645,5 +4494,95 @@
   },
   "easel.hint": {
     "defaultMessage": "Оберіть інструмент або вставте текст, посилання чи зображення"
+  },
+  "settings.search.placeholder": {
+    "defaultMessage": "Знайти налаштування"
+  },
+  "settings.search.clear": {
+    "defaultMessage": "Очистити пошук"
+  },
+  "settings.search.results": {
+    "defaultMessage": "Результати пошуку"
+  },
+  "settings.search.open": {
+    "defaultMessage": "Відкрити"
+  },
+  "settings.search.nothing": {
+    "defaultMessage": "Нічого не знайдено"
+  },
+  "settings.search.nothingDetail": {
+    "defaultMessage": "Спробуйте інше слово, наприклад «запуск» або «клавіша»."
+  },
+  "settings.search.count": {
+    "defaultMessage": "{count, plural, one {Знайдено # налаштування} few {Знайдено # налаштування} many {Знайдено # налаштувань} other {Знайдено # налаштування}}"
+  },
+  "settings.reset.one": {
+    "defaultMessage": "Змінено. Повернути стандартне"
+  },
+  "settings.reset.named": {
+    "defaultMessage": "Повернути стандартне: {setting}"
+  },
+  "settings.reset.page": {
+    "defaultMessage": "Скинути розділ"
+  },
+  "settings.saveFailed": {
+    "defaultMessage": "Не вдалося зберегти зміну. Повернуто попереднє значення."
+  },
+  "settings.group.dateTime": {
+    "defaultMessage": "Дата й час"
+  },
+  "settings.group.development": {
+    "defaultMessage": "Розробка"
+  },
+  "settings.group.littleSol": {
+    "defaultMessage": "Little Sol"
+  },
+  "settings.group.today": {
+    "defaultMessage": "Вкладки «Сьогодні»"
+  },
+  "settings.group.layout": {
+    "defaultMessage": "Розкладка"
+  },
+  "settings.group.notes": {
+    "defaultMessage": "Нові документи"
+  },
+  "settings.group.spaces": {
+    "defaultMessage": "Простори"
+  },
+  "settings.preference.developerModeShort": {
+    "defaultMessage": "Панель вмикається автоматично для localhost, 127.0.0.1 і [::1]."
+  },
+  "settings.preference.autoArchiveShort": {
+    "defaultMessage": "Їх можна відновити з архіву. Закріплені, улюблені й видимі вкладки залишаються."
+  },
+  "settings.preference.unloadShort": {
+    "defaultMessage": "Вони залишаються на бічній панелі. Коли Windows бракує пам’яті, Sol може зробити це раніше."
+  },
+  "settings.preference.preloadHoverShort": {
+    "defaultMessage": "Збережена вкладка відкривається швидше, але сайт бачить відвідування ще до клацання."
+  },
+  "settings.preference.autoPipShort": {
+    "defaultMessage": "Відео зі звуком грає далі в малому вікні, коли ви залишаєте вкладку."
+  },
+  "settings.preference.pipShort": {
+    "defaultMessage": "З’являється біля краю відео під вказівником. Діє для сторінок, відкритих після зміни."
+  },
+  "settings.preference.searchEngineDetail": {
+    "defaultMessage": "Для запитів з адресного рядка й панелі команд."
+  },
+  "settings.preference.keyboardChangeKeys": {
+    "defaultMessage": "Змінити скорочення"
+  },
+  "settings.appearance.transparencyDetail": {
+    "defaultMessage": "Що більше, то сильніше видно робочий стіл."
+  },
+  "settings.appearance.transparencyUnavailable": {
+    "defaultMessage": "Доступна для Mica та Acrylic."
+  },
+  "settings.import.browser": {
+    "defaultMessage": "Імпорт з іншого браузера"
+  },
+  "settings.version.title": {
+    "defaultMessage": "Версія Sol"
   }
 }

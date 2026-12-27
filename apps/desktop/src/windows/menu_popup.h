@@ -21,6 +21,9 @@ class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
     void Add(const std::string& label, const std::string& icon, std::function<void()> action, const std::string& shortcut = "",
              bool enabled = true, bool checked = false, const std::string& image = "", const std::string& key = "",
              Selection selection = Selection::RestoreFocus);
+    // A slider that keeps the menu open. |slide| hears each value as it moves, then the final one with true.
+    void Slider(const std::string& label, const std::string& icon, MenuSlider slider, int value, std::function<void(int, bool)> slide,
+                const std::string& key = "");
     void Separator();
     Builder& Submenu(const std::string& label, const std::string& icon, bool enabled = true, const std::string& key = "");
     std::map<std::string, Action>& actions() { return *actions_; }
@@ -57,6 +60,8 @@ class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
   void ProbeHover(int level, int row);
   void ProbeKey(int level, int vk);
   bool ProbeChoose(int level, std::string_view key);
+  // Moves the slider row |key| as a drag to |value| does.
+  bool ProbeSlide(int level, std::string_view key, int value);
 
  private:
   friend class MenuAccessible;
@@ -65,13 +70,14 @@ class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
     int index = 0;
     HWND window = nullptr;
     MenuDrawing::Scene scene;
-    std::span<const MenuRow> rows;
+    std::span<MenuRow> rows;
     std::vector<MenuRowState> states;
     std::vector<int> tops;
     CefRect bounds;
     float dpi = 96.f;
     unsigned long long opening = 0;
     int content_height = 0, scroll = 0, selected = -1, expanded = -1, pressed = -1, pending = -1;
+    int dragging = -1, unsettled = -1;  // Slider rows: held by the pointer; moved but not final yet.
     POINT pointer{};
     bool open = false, icons = false, keyboard = false, tracking = false;
   };
@@ -79,7 +85,7 @@ class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
   static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w, LPARAM l);
   LRESULT Accessible(Level& level, WPARAM w);
   bool Ensure(Level& level);
-  bool Show(Level& level, std::span<const MenuRow> rows, CefPoint at, bool focus);
+  bool Show(Level& level, std::span<MenuRow> rows, CefPoint at, bool focus);
   void Hide(Level& level);
   bool Paint(Level& level);
   void CloseFrom(int index, bool animate);
@@ -89,6 +95,9 @@ class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
   void OpenChild(Level& level, int row, bool focus);
   void Key(Level& level, int vk);
   void Back(Level& level);
+  void Slide(Level& level, int row, int value);
+  void SlideTo(Level& level, int row, int x);
+  void Settle(Level& level);
   void Select(Level& level, int row, bool keyboard);
   void Scroll(Level& level, int offset);
   int Hit(const Level& level, int x, int y) const;

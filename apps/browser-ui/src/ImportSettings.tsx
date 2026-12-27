@@ -2,8 +2,8 @@ import { useMessages } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, Check, FileText, FolderOpen, KeyRound, ShieldCheck, TriangleAlert } from 'lucide-react';
 import {
-  DATA_TYPES, defaultTypes, importTypeText, parsePreview, parseProfile, parseReport, parseSources, previewLines, reportLines,
-  type DataType, type ImportPreview, type ImportReport, type ImportSource, type ImportSourceId,
+  DATA_TYPES, defaultTypes, importTypeText, noteText, parsePreview, passwordExportPlace, parseProfile, parseReport, parseSources, previewLines, reportLines,
+  type DataType, type ImportExtension, type ImportPreview, type ImportReport, type ImportSource, type ImportSourceId,
 } from './import-model';
 
 // Reading another browser waits for the person (pickers) and for disk, so
@@ -34,6 +34,8 @@ export function ImportSettings({ disabled, profileName = 'Default' }: { disabled
   const [stage, setStage] = useState<Stage>('choose');
   const [preview, setPreview] = useState<ImportPreview>();
   const [report, setReport] = useState<ImportReport>();
+  const [extensions, setExtensions] = useState<ImportExtension[]>([]);  // of the browser just read
+  const [skipped, setSkipped] = useState<string[]>([]);
   const [error, setError] = useState('');
   const alive = useRef(true);
   const current = sources.find(s => s.id === source);
@@ -57,7 +59,7 @@ export function ImportSettings({ disabled, profileName = 'Default' }: { disabled
     if (stage === 'reading' || stage === 'importing') return;
     void importQuery({ method: 'import.cancel' }).catch(() => undefined);
     setSource(next); setTypes(defaultTypes(next)); setProfile(sources.find(s => s.id === next)?.profiles[0]?.id ?? '');
-    setPrimary(''); setPreview(undefined); setReport(undefined); setError(''); setStage('choose');
+    setPrimary(''); setExtensions([]); setPreview(undefined); setReport(undefined); setError(''); setStage('choose');
   }
   async function run<T>(work: () => Promise<T>, busy: Stage, after: (value: T) => void) {
     setError(''); setStage(busy);
@@ -76,7 +78,7 @@ export function ImportSettings({ disabled, profileName = 'Default' }: { disabled
     setProfile(picked.id);
   });
   const read = () => run(() => importQuery({ method: 'import.read', profile, types, ...(primary ? { primaryPassword: primary } : {}) }), 'reading', raw => {
-    const next = parsePreview(raw); setPrimary('');
+    const next = parsePreview(raw); setPrimary(''); setExtensions(next?.extensions ?? []); setSkipped([]);
     setPreview(next ?? undefined); setStage(next && !next.needsPrimaryPassword ? 'preview' : 'choose');
   });
   const readFile = (kind: 'passwords' | 'bookmarks' | 'arcSidebar') => run(() => importQuery({ method: 'import.chooseFile', kind, source }), 'reading', raw => {
@@ -86,6 +88,13 @@ export function ImportSettings({ disabled, profileName = 'Default' }: { disabled
   const commit = () => run(() => importQuery({ method: 'import.commit' }), 'importing', raw => {
     setReport(parseReport(raw)); setPreview(undefined); setStage('done');
   });
+  const openExtensions = async () => {
+    setError('');
+    try {
+      await importQuery({ method: 'import.openExtensions', ids: extensions.map(item => item.id).filter(id => !skipped.includes(id)) });
+      if (alive.current) setExtensions([]);
+    } catch (e) { if (alive.current) setError(e instanceof Error ? e.message : String(e)); }
+  };
   function cancel() {
     void importQuery({ method: 'import.cancel' }).catch(() => undefined);
     setPreview(undefined); setStage('choose'); setError('');
@@ -97,8 +106,7 @@ export function ImportSettings({ disabled, profileName = 'Default' }: { disabled
   const lines = preview ? previewLines(preview, t) : [];
   const needsPrimary = preview?.needsPrimaryPassword === true;
   return <>
-    <section className="settings-card" aria-labelledby="import-source-heading">
-      <span className="settings-category">{t('import.source')}</span>
+    <section className="settings-card" data-setting="importBrowser" aria-labelledby="import-source-heading">
       <h2 id="import-source-heading">{t('import.choose')}</h2>
       <p>{t('import.detail')}</p>
       <p className="settings-note">{source === 'arc'
@@ -152,13 +160,14 @@ export function ImportSettings({ disabled, profileName = 'Default' }: { disabled
     </section>
 
     {preview && !needsPrimary && stage !== 'done' && <section className="settings-card import-preview" aria-labelledby="import-preview-heading" aria-live="polite">
-      <span className="settings-category">{t('import.preview')}</span>
       <h2 id="import-preview-heading">{lines.length ? t('import.previewReady', { name: preview.label }) : t('import.previewEmpty', { name: preview.label })}</h2>
       {lines.length > 0 && <ul className="import-lines">{lines.map(line => <li key={line}><Check size={13} />{line}</li>)}</ul>}
       {(preview.passwords.unreadable > 0 || preview.passwords.skipped > 0) && <p className="settings-note">
         {preview.passwords.skipped ? `${t('import.skipped', { count: preview.passwords.skipped })} ` : ''}
         {preview.passwords.unreadable ? t('import.unreadable', { count: preview.passwords.unreadable }) : ''}</p>}
-      {preview.notes.map(note => <p key={note} className="import-warning"><TriangleAlert size={14} />{note}</p>)}
+      {preview.notes.map(note => { const line = noteText(note, t); return <p key={line} className="import-warning"><TriangleAlert size={14} />{line}</p>; })}
+      {preview.passwords.appBound > 0 && <p className="import-warning"><TriangleAlert size={14} />
+        {t('import.passwords.locked', { count: preview.passwords.appBound, name: preview.label, place: passwordExportPlace(source, t) })}</p>}
       {preview.passwords.appBound > 0 && <div className="settings-card-actions">
         <button type="button" className="settings-secondary" disabled={busy} onClick={() => void readFile('passwords')}><FileText size={14} />{t('import.passwordImport')}</button></div>}
       <div className="settings-card-actions">
@@ -170,7 +179,6 @@ export function ImportSettings({ disabled, profileName = 'Default' }: { disabled
     </section>}
 
     {report && stage === 'done' && <section className="settings-card" aria-labelledby="import-done-heading" role="status">
-      <span className="settings-category">{t('import.done')}</span>
       <h2 id="import-done-heading">{report.errors.length ? t('import.donePartial', { name: report.label }) : t('import.doneTitle', { name: report.label })}</h2>
       <ul className="import-lines">{reportLines(report, t).map(line => <li key={line}><Check size={13} />{line}</li>)}</ul>
       {report.errors.map(e => <p key={e} className="import-warning"><TriangleAlert size={14} />{e}</p>)}
@@ -178,8 +186,23 @@ export function ImportSettings({ disabled, profileName = 'Default' }: { disabled
       <div className="settings-card-actions"><button type="button" className="settings-text" onClick={() => { setReport(undefined); setStage('choose'); }}>{t('import.again')}</button></div>
     </section>}
 
-    <section className="settings-card" aria-labelledby="import-files-heading">
-      <span className="settings-category">{t('import.fileCategory')}</span>
+    {extensions.length > 0 && !needsPrimary && (preview || report) && <section className="settings-card" aria-labelledby="import-extensions-heading">
+      <h2 id="import-extensions-heading">{t('import.extensions.title', { name })}</h2>
+      <p>{t('import.extensions.detail')}</p>
+      <fieldset className="import-types" disabled={busy}>
+        {extensions.map(item => <label key={item.id} className="import-type">
+          <input type="checkbox" checked={!skipped.includes(item.id)}
+            onChange={event => { const on = event.target.checked; setSkipped(list => on ? list.filter(id => id !== item.id) : [...list, item.id]); }} />
+          <span><strong>{item.name}</strong></span>
+        </label>)}
+      </fieldset>
+      <div className="settings-card-actions">
+        <button type="button" className="settings-secondary" disabled={busy || skipped.length === extensions.length} onClick={() => void openExtensions()}>
+          {t('welcome.extensions.add', { count: extensions.length - skipped.length })}</button>
+      </div>
+    </section>}
+
+    <section className="settings-card" data-setting="importFile" aria-labelledby="import-files-heading">
       <h2 id="import-files-heading">{t('import.file')}</h2>
       {source === 'arc' && <p>{t('import.arcFileNote')}</p>}
       <div className="settings-card-actions">

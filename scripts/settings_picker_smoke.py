@@ -31,7 +31,7 @@ def main():
     picker = message('RED_SETTINGS_PICKER:')
     escape = message('RED_PICKER_ESCAPE:')
     saved = next((row['details']['target'] for row in rows if row['event'] == 'settings_picker_saved'), '')
-    passed = (all(picker.get(key) for key in ('open', 'custom', 'graphite', 'visible'))
+    passed = (all(picker.get(key) for key in ('open', 'custom', 'themed', 'visible'))
               and 0 < picker['width'] <= 720 and picker['options'] > 25
               and escape == dict(closed=True, focus=True, value='system')
               and bool(saved) and saved != 'system')

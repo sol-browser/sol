@@ -144,6 +144,10 @@ class Client final : public CefClient, public CefLifeSpanHandler,
   void OnAudibleStateChange(CefRefPtr<CefBrowser> browser, bool audible) override;
   // The page's Media Session (engine patch 09): previous/next and artwork for the sidebar player.
   void OnMediaSessionChanged(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> info) override;
+#ifdef RED_CEF_PAGE_COLORS
+  // A Boost's dark mode and tint (engine patch red_23).
+  bool GetPageColors(CefRefPtr<CefBrowser> browser, const CefString& url, CefRefPtr<CefDictionaryValue> colors) override;
+#endif
 #endif
   void OnMediaAccessChange(CefRefPtr<CefBrowser> browser, bool video, bool audio) override;
   void OnFullscreenModeChange(CefRefPtr<CefBrowser> browser, bool fullscreen) override;

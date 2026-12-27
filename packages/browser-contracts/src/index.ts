@@ -16,6 +16,8 @@ export type TreeNode = { id: string; parentId: string; kind: 'folder' | 'tab'; t
   /** A protected tab's service (integrations/protected_media_host.cpp kServices). */
   mediaService?: ProtectedMediaService; mediaPlaying?: boolean;
   xBadgeHidden?: boolean;
+  /** "Keep loaded": never unloaded or archived on its own. */
+  keepLoaded?: boolean;
   /** A folder's glyph id (folder-icon-model.ts); absent for a plain folder and for pages. */
   folderIcon?: string;
   /** A GitHub Live Folder's rows (docs/live-folders.md); only on such a folder. */
@@ -240,18 +242,16 @@ export type BrowserPreferences = { schema: 1; searchEngine: SearchEngine; search
   startup: 'restore' | 'newTab' | 'homepage'; homepage: string; shortcuts: Record<string, KeyBinding> };
 export type InterfaceLanguage = 'system' | 'en' | 'uk';
 export type KeyboardSetting = { action: string; title: string; label: string; defaultLabel: string; custom: boolean; editable: boolean };
-export type SettingsCommand = { method: 'settings.get' | 'settings.ready' | 'settings.makeDefault' | 'settings.extensions' | 'settings.whatsNew'
+export type SettingsCommand = { method: 'settings.get' | 'settings.ready' | 'settings.makeDefault' | 'settings.whatsNew'
     | 'settings.chooseDownloadFolder' | 'settings.resetDownloadFolder' | 'settings.resetShortcuts' }
   | { method: 'settings.set'; key: 'searchEngine' | 'startup' | 'homepage'; value: string }
   | { method: 'settings.set'; key: 'notesProvider'; value: 'googleDocs' | 'word' }
   | { method: 'settings.setIntegration'; provider: IntegrationId; enabled: boolean }
   | { method: 'settings.set'; key: 'siteSearches'; value: SiteSearch[] }
-  | { method: 'settings.set'; key: 'linkRouting'; value: LinkRouting; expectedRevision: number }
   | { method: 'settings.set'; key: 'siteSearchActivation'; value: SiteSearchActivation }
   | { method: 'settings.set'; key: 'backdrop'; value: Backdrop }
   | { method: 'settings.set'; key: 'acrylicTint' | 'micaTint'; value: number }
   | { method: 'settings.set'; key: 'clock'; value: Clock }
-  | { method: 'settings.set'; key: 'libraryScreenshots'; value: Exclude<LibraryScreenshots, 'ask'> }
   | { method: 'settings.set'; key: 'interfaceLanguage'; value: InterfaceLanguage }
   | { method: 'settings.set'; key: 'askDownload' | 'searchSuggestions' | 'autoPictureInPicture' | 'pipButton' | 'preloadOnHover' | 'developerMode' | 'sidebarAddressBar' | 'spaceShortcutsAlt' | 'contentBlocker' | 'littleSolLinks' | 'littleSolClick' | 'littleSolHotkey'; value: boolean }
   | { method: 'settings.set'; key: 'autoArchiveHours' | 'unloadMinutes'; value: number }
@@ -260,8 +260,6 @@ export type SettingsCommand = { method: 'settings.get' | 'settings.ready' | 'set
   | { method: 'settings.set'; key: 'translationOffers'; value: boolean }
   | { method: 'settings.set'; key: 'translationKnownLanguages'; value: string[] }
   | { method: 'settings.allowTranslationSite'; origin: string }
-  | { method: 'settings.resetSiteVolume'; origin: string }
-  | { method: 'settings.passwords'; profile: string; settings: boolean }
   | { method: 'profile.create'; title: string; spaceIds?: string[] }
   | { method: 'profile.rename'; id: string; title: string }
   // Settings only: |id|'s Spaces and Favorites move to |profileId|; its data goes at the next start.
@@ -275,7 +273,7 @@ export type SettingsSnapshot = {
   standalone?: boolean;
   theme: Theme; ready: boolean; spaceName: string; spaceId: string; version: string; chromiumVersion: string;
   defaultBrowser: { installed: boolean; registered: boolean; isDefault: boolean | null };
-  preferences: BrowserPreferences; preferencesError: string; keyboard: KeyboardSetting[]; linkRoutingRevision?: number;
+  preferences: BrowserPreferences; preferencesError: string; keyboard: KeyboardSetting[];
   /** Whether Windows' short time format uses AM/PM ("Same as Windows"). */
   systemHour12?: boolean;
   /** available: Windows 11 22H2+ and an engine with patch 12; active: this window is translucent. */
@@ -308,8 +306,6 @@ export function parseSettingsSnapshot(raw: string): SettingsSnapshot {
     value.preferencesError = 'Restart Sol to enable these settings.'; value.keyboard = [];
   }
   const prefs = value.preferences;
-  if (value.linkRoutingRevision !== undefined && (!integer(value.linkRoutingRevision) || value.linkRoutingRevision < 0))
-    throw new Error('Invalid link routing revision');
   if (object(prefs) && prefs.linkRouting !== undefined && !validLinkRouting(prefs.linkRouting)) throw new Error('Invalid link routing');
   if (object(prefs) && prefs.siteSearches !== undefined && !validSiteSearches(prefs.siteSearches)) throw new Error('Invalid site searches');
   if (object(prefs) && prefs.siteSearchActivation !== undefined && (typeof prefs.siteSearchActivation !== 'string' || !['spaceOrTab','tab'].includes(prefs.siteSearchActivation))) throw new Error('Invalid site search activation');
@@ -392,7 +388,7 @@ export type DownloadItem = { id: number; name: string; origin: string; state: Do
 export type DownloadAction = 'cancel' | 'pause' | 'resume' | 'open' | 'show' | 'remove' | 'drag';
 export type ShortcutAction = 'address' | 'newTab' | 'closeTab' | 'nextTab' | 'previousTab' | 'sidebar' | 'pin' | 'back' | 'forward' | 'reload' | 'reloadBypass' | 'stop' | 'focusPage' | 'closeWindow' | 'devTools' | 'history' | 'downloads' | 'historyPage' | 'reopenClosed'
   | 'space1' | 'space2' | 'space3' | 'space4' | 'space5' | 'space6' | 'space7' | 'space8' | 'space9' | 'fullscreen' | 'settings' | 'newWindow' | 'pictureInPicture' | 'newPrivateWindow' | 'print' | 'copyUrl' | 'recentTab' | 'recentTabBack' | 'screenshot' | 'fullPageScreenshot' | 'capture'
-  | 'splitFocusLeft' | 'splitFocusRight' | 'splitFocusUp' | 'splitFocusDown' | 'splitExpand';
+  | 'splitFocusLeft' | 'splitFocusRight' | 'splitFocusUp' | 'splitFocusDown' | 'splitExpand' | 'copyMarkdown' | 'copyRichLink';
 export type SpacePlacement = { targetId: string; mode: 'before' | 'after' | 'inside'; section: 'pinned' | 'today' };
 export type TreeMutation =
   | { method: 'split.create'; id: string; otherId: string; vertical: boolean }
@@ -477,6 +473,7 @@ export type Command = { method: 'browser.getSnapshot' | 'navigation.back' | 'nav
   | { method: 'tab.confirmMoveToSpace'; id: string; space: string }
   | { method: 'tab.mute'; id: string; muted: boolean }
   | { method: 'tab.setXBadgeHidden'; id: string; hidden: boolean }
+  | { method: 'tab.setKeepLoaded'; id: string; keep: boolean }
   | { method: 'tab.setIntegration'; id: string; provider: IntegrationId; enabled: boolean }
   | { method: 'panel.open'; kind: 'archive' | 'downloads' | 'site' | 'history' | 'space' | 'newSpace' | 'spaceTheme' | 'translation';
       x: number; y: number; width: number; height: number; offerId?: number }
@@ -494,7 +491,7 @@ export type Command = { method: 'browser.getSnapshot' | 'navigation.back' | 'nav
 
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 export const sidebarMenuActions = ['cancel', 'activate', 'expand', 'rename', 'folderIcon', 'automaticTitle', 'newFolder', 'newTab', 'showArchive', 'restore', 'reset', 'favorites', 'pinned', 'today', 'folder', 'up', 'down', 'close', 'archive', 'removeFolder', 'duplicate', 'detach', 'mute', 'unmute', 'space', 'newSpace', 'split', 'unsplit', 'swapSplit', 'renamePane',
-  'copyLink', 'setHome', 'editPinned', 'archiveOthers', 'archiveBelow', 'newSpaceWith', 'editTheme', 'setProfile', 'newProfile', 'exportSpace', 'deleteSpace', 'showXBadge', 'hideXBadge', 'enableIntegration', 'disableIntegration',
+  'copyLink', 'setHome', 'editPinned', 'archiveOthers', 'archiveBelow', 'newSpaceWith', 'editTheme', 'setProfile', 'newProfile', 'exportSpace', 'deleteSpace', 'keepLoaded', 'allowUnload', 'showXBadge', 'hideXBadge', 'enableIntegration', 'disableIntegration',
   'newLiveFolder', 'refreshLive', 'convertLive', 'newEasel'] as const;
 export type SidebarMenuChoice = { action: typeof sidebarMenuActions[number]; targetId: string };
 export function parseSidebarMenuChoice(raw: string): SidebarMenuChoice {
@@ -725,7 +722,7 @@ export function parseSnapshot(raw: string): Snapshot {
         || typeof n.title !== 'string' || typeof n.url !== 'string' || !integer(n.position)
         || typeof n.pinned !== 'boolean' || typeof n.expanded !== 'boolean' || typeof n.live !== 'boolean'
         || typeof n.favorite !== 'boolean' || typeof n.archived !== 'boolean' || typeof n.currentUrl !== 'string'
-        || typeof n.closing !== 'boolean' || (n.xBadgeHidden !== undefined && typeof n.xBadgeHidden !== 'boolean')
+        || typeof n.closing !== 'boolean' || (n.xBadgeHidden !== undefined && typeof n.xBadgeHidden !== 'boolean') || (n.keepLoaded !== undefined && typeof n.keepLoaded !== 'boolean')
         || (n.kind === 'folder' && (!n.pinned || n.favorite || n.archived))
         || (n.parentId && (!n.pinned || n.favorite || n.archived))
         || (n.favorite && (!n.pinned || n.archived)) || (n.archived && (n.pinned || n.favorite))) throw new Error('Invalid tree node');

@@ -6,6 +6,9 @@
 #include "windows/capture_window.h"
 #include "windows/developer_mode.h"
 #include "windows/embedded_content.h"
+#include "windows/menu_popup.h"
+#include "windows/panel_popup.h"
+#include "include/cef_id_mappers.h"
 #include "experiments/shell_capture.h"
 #include "trust_policy.h"
 #include "workspace/controller.h"
@@ -229,7 +232,7 @@ void StartDevToolsProbe(const std::shared_ptr<State>& state, CefRefPtr<CefBrowse
   if (state->probe && state->workspace && state->workspace->DevelopmentPage(page->GetMainFrame()->GetURL().ToString())) {
     // scripts/developer_toolbar_smoke.py. Exercise the real shell, its
     // authenticated commands, the capture host and DevTools frontend.
-    const auto mode = CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-developer-mode");
+    const auto mode = CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-developer-mode").ToString();
     const bool clicks = mode == "clicks";
     if (mode == "dock-clicks") {
       at(900, [](auto s, auto page) {
@@ -271,6 +274,98 @@ void StartDevToolsProbe(const std::shared_ptr<State>& state, CefRefPtr<CefBrowse
         SetWindowPos(s->window->GetWindowHandle(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
         s->link_headers_done = true;
       });
+      return;
+    }
+    if (mode == "page-menu") {
+      // scripts/page_menu_smoke.py: the menu of the page, an image, a link and a field, one after another.
+      for (int i = 0; i < 4; ++i) {
+        at(1500 + i * 1200, [i](auto, auto page) {
+          CefMouseEvent event; event.x = 100; event.y = 50 + i * 100;
+          page->GetHost()->SendMouseClickEvent(event, MBT_RIGHT, false, 1);
+          page->GetHost()->SendMouseClickEvent(event, MBT_RIGHT, true, 1);
+        });
+        at(2200 + i * 1200, [](auto s, auto) { if (s->menu_popup) s->menu_popup->Close(false); });
+      }
+      at(6500, [](auto s, auto) { s->link_headers_done = true; });
+      return;
+    }
+    if (mode.starts_with("page-menu:")) {
+      // page-menu:<place>:<Chrome's command>: chooses one item (place 0 is the page, 1 an image, 2 a link, 3 a field).
+      const int place = mode.size() > 12 ? std::clamp(mode[10] - '0', 0, 3) : 0;
+      const bool copy = mode.ends_with(":copy");  // The QR code's Copy, which replaces the clipboard, instead of Save.
+      const std::string command = mode.size() > 12 ? mode.substr(12, mode.size() - 12 - (copy ? 5 : 0)) : "";
+      at(1500, [place](auto, auto page) {
+        CefMouseEvent event; event.x = 100; event.y = 50 + place * 100;
+        page->GetHost()->SendMouseClickEvent(event, MBT_RIGHT, false, 1);
+        page->GetHost()->SendMouseClickEvent(event, MBT_RIGHT, true, 1);
+      });
+      at(2400, [command](auto s, auto) {
+        const int id = cef_id_for_command_id_name(command.c_str());
+        auto details = CefDictionaryValue::Create();
+        details->SetBool("chosen", id >= 0 && s->menu_popup && s->menu_popup->ProbeChoose(0, std::to_string(id)));
+        s->Record("page_menu_chosen", details);
+      });
+      if (command == "IDC_CONTENT_CONTEXT_GENERATE_QR_CODE") {
+        static CefRefPtr<CefRegistration> capture;
+        at(4400, [](auto s, auto) {
+          if (const auto panel = s->browsers.find(s->panel_id.load()); panel != s->browsers.end())
+            capture = CaptureShell(panel->second, s->evidence_directory / "qr-panel.png");
+        });
+        at(5400, [copy](auto s, auto) {
+          capture = nullptr;
+          if (s->panel_popup) s->panel_popup->ProbeClickSelector(copy ? "[data-action=qr-copy]" : "[data-action=qr-save]");
+        });
+      }
+      at(7000, [](auto s, auto) { s->link_headers_done = true; });
+      return;
+    }
+    if (mode == "leave") {
+      // User report 2026-12-24: leaving a local tab flickered and landed on it
+      // again. Go to an ordinary page several times; some rounds repeat Chrome's
+      // native activation of the page just left, at different moments.
+      const auto activate = [](const std::shared_ptr<State>& s, const std::string& id) {
+        auto request = CefDictionaryValue::Create();
+        request->SetString("method", "tree.activate"); request->SetString("id", id);
+        request->SetDouble("expectedRevision", s->workspace->Snapshot()->GetDouble("treeRevision"));
+        s->workspace->Handle(request, [](int, const std::string&, CefRefPtr<CefDictionaryValue>) {});
+      };
+      struct Tabs { std::string local, other; };
+      const auto tabs = std::make_shared<Tabs>();
+      at(1200, [tabs](auto s, auto page) {
+        tabs->local = s->workspace->ActiveNode();
+        auto other = page->GetMainFrame()->GetURL().ToString();
+        other.replace(other.find("127.0.0.1"), 9, "localhost");
+        SetDeveloperSite(s, other, false);
+        s->workspace->OpenLink(other, true);
+      });
+      at(3400, [tabs](auto s, auto) { tabs->other = s->workspace->ActiveNode(); });
+      constexpr int kRound = 1500;
+      const std::vector<int> late{-1, -1, 0, 30, 100, 200, 500};  // Milliseconds after the switch; -1: none. The last one is a real request.
+      for (int round = 0; round < static_cast<int>(late.size()); ++round) {
+        const int start = 3500 + round * kRound;
+        at(start, [tabs, activate](auto s, auto) { activate(s, tabs->local); });
+        at(start + 800, [tabs, activate, round, delay = late[round]](auto s, auto page) {
+          auto data = CefDictionaryValue::Create();
+          data->SetInt("round", round); data->SetInt("late_ms", delay);
+          data->SetBool("from_local", s->content && s->content->IsSame(page) && s->embedded->HasDeveloperBar(page->GetIdentifier()));
+          s->Record("developer_leave_start", data);
+          activate(s, tabs->other);
+          if (delay >= 0) CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefBrowser> page) {
+            if (page->IsValid()) SetWindowPos(page->GetHost()->GetWindowHandle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+          }, page), delay);
+        });
+        at(start + 1450, [tabs, round](auto s, auto page) {
+          auto data = CefDictionaryValue::Create();
+          data->SetInt("round", round);
+          data->SetBool("left", tabs->local != tabs->other && s->workspace->ActiveNode() == tabs->other && s->content &&
+              !s->content->IsSame(page) && IsWindowVisible(s->content->GetHost()->GetWindowHandle()) && !IsWindowVisible(page->GetHost()->GetWindowHandle()));
+          data->SetBool("placed", s->embedded->ActiveMatchesBounds());
+          data->SetBool("foreground", BrowserIsForeground(s->content));
+          data->SetBool("keyboard", BrowserOwnsKeyboard(s, s->content));
+          s->Record("developer_leave_end", data);
+        });
+      }
+      at(3500 + static_cast<int>(late.size()) * kRound, [](auto s, auto) { s->link_headers_done = true; });
       return;
     }
     if (mode == "address-focus") {

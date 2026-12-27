@@ -13,13 +13,14 @@
 
 namespace red {
 namespace {
-constexpr int kPadding = 5, kRow = 32, kSeparator = 9, kMaxHeight = 640, kMaxWidth = 420;
+constexpr int kPadding = 5, kRow = kMenuRowHeight, kMaxHeight = 640, kMaxWidth = 420;
 constexpr UINT_PTR kHover = 1, kClosing = 2;
 constexpr wchar_t kWindowClass[] = L"SolNativeMenu";
 
 int Pixels(int dip, float dpi) { return static_cast<int>(std::lround(dip * dpi / 96)); }
 int Dips(int px, float dpi) { return static_cast<int>(std::lround(px * 96 / dpi)); }
-int Height(const MenuRow& row) { return row.separator ? kSeparator : kRow; }
+int Height(const MenuRow& row) { return MenuRowHeight(row); }
+std::wstring Percent(int value) { return std::to_wstring(value) + L"%"; }
 // The window is the card plus its shadow on every side (MenuDrawing::kShadowMargin).
 constexpr int kShadow = MenuDrawing::kShadowMargin;
 }  // namespace
@@ -41,6 +42,19 @@ void MenuPopup::Builder::Add(const std::string& label, const std::string& icon, 
   row.enabled = enabled;
   row.checked = checked;
   if (enabled && action) actions_->emplace(row.id, Action{std::move(action), selection});
+}
+
+void MenuPopup::Builder::Slider(const std::string& label, const std::string& icon, MenuSlider slider, int value,
+                               std::function<void(int, bool)> slide, const std::string& key) {
+  auto& row = entries_.emplace_back().row;
+  row.id = "m" + std::to_string((*next_)++);
+  row.key = key;
+  row.label = CefString(label).ToWString();
+  row.icon = icon;
+  row.slider = slider;
+  row.value = std::clamp(value, slider.minimum, slider.maximum);
+  row.shortcut = Percent(row.value);
+  row.slide = std::move(slide);
 }
 
 void MenuPopup::Builder::Separator() {
@@ -137,7 +151,7 @@ void MenuPopup::Open(Builder& builder, const CefPoint& at, const std::string& an
   if (!Show(levels_[0], rows_, at, true)) Close(false);
 }
 
-bool MenuPopup::Show(Level& level, std::span<const MenuRow> rows, CefPoint at, bool focus) {
+bool MenuPopup::Show(Level& level, std::span<MenuRow> rows, CefPoint at, bool focus) {
   if (rows.empty() || !Ensure(level)) return false;
   const int index = level.index;
   const auto display = index == 0 ? CefDisplay::GetDisplayNearestPoint(at, false) :
@@ -150,13 +164,17 @@ bool MenuPopup::Show(Level& level, std::span<const MenuRow> rows, CefPoint at, b
   level.tops.clear();
   level.content_height = kPadding;
   level.scroll = 0;
-  level.selected = level.expanded = level.pressed = level.pending = -1;
+  level.selected = level.expanded = level.pressed = level.pending = level.dragging = level.unsettled = -1;
   level.keyboard = level.tracking = false;
   level.icons = std::ranges::any_of(rows, [](const MenuRow& row) { return !row.icon.empty() || !row.image.empty() || row.checked; });
   const float max_width = static_cast<float>(std::clamp(work.width, 1, kMaxWidth));
   float width = std::min(180.f, max_width);
   for (const auto& row : rows) {
-    if (!row.separator) width = std::max(width, drawing_.Widths(row, level.icons, max_width).total);
+    if (row.slider) {
+      auto widest = row;  // The menu keeps its width while the value changes.
+      widest.shortcut = Percent(row.slider->maximum);
+      width = std::max({width, std::min(240.f, max_width), drawing_.Widths(widest, level.icons, max_width).total});
+    } else if (!row.separator) width = std::max(width, drawing_.Widths(row, level.icons, max_width).total);
     level.tops.push_back(level.content_height);
     level.content_height += Height(row);
     level.states.push_back({row.enabled, row.separator});
@@ -231,6 +249,7 @@ void MenuPopup::CloseFrom(int index, bool animate) {
     auto& level = levels_[i];
     if (!level.window) continue;
     const bool was_open = level.open;
+    Settle(level);
     level.open = false;
     level.rows = {};
     KillTimer(level.window, kHover);
@@ -329,7 +348,7 @@ void MenuPopup::Choose(Level& level, int index) {
 
 void MenuPopup::OpenChild(Level& level, int row, bool focus) {
   if (level.index + 1 >= kLevels || row < 0 || row >= static_cast<int>(level.rows.size())) return;
-  const auto& entry = level.rows[row];
+  auto& entry = level.rows[row];
   if (!entry.enabled || entry.children.empty()) return;
   auto& child = levels_[level.index + 1];
   if (level.expanded == row && child.open) {
@@ -353,8 +372,40 @@ void MenuPopup::Back(Level& level) {
   CloseFrom(level.index, false);
 }
 
+void MenuPopup::Slide(Level& level, int index, int value) {
+  auto& row = level.rows[index];
+  value = std::clamp(value, row.slider->minimum, row.slider->maximum);
+  if (value == row.value) return;
+  row.value = value;
+  row.shortcut = Percent(value);
+  level.unsettled = index;
+  NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, level.window, OBJID_CLIENT, index + 1);
+  Paint(level);
+  if (row.slide) row.slide(value, false);
+}
+
+void MenuPopup::SlideTo(Level& level, int index, int x) {
+  const float dip = static_cast<float>(x) * 96 / level.dpi - kShadow;
+  Slide(level, index, MenuSliderValue(*level.rows[index].slider, dip, MenuTrackLeft(level.icons),
+      MenuTrackRight(static_cast<float>(level.bounds.width))));
+}
+
+// The slider was let go, left or its menu closes: its value is final.
+void MenuPopup::Settle(Level& level) {
+  if (std::exchange(level.dragging, -1) >= 0 && GetCapture() == level.window) ReleaseCapture();
+  const int index = std::exchange(level.unsettled, -1);
+  if (index < 0 || index >= static_cast<int>(level.rows.size())) return;
+  const auto& row = level.rows[index];
+  if (row.slide) row.slide(row.value, true);
+}
+
 void MenuPopup::Key(Level& level, int vk) {
   KillTimer(level.window, kHover);
+  if ((vk == VK_LEFT || vk == VK_RIGHT) && level.selected >= 0 && level.rows[level.selected].slider) {
+    const auto& row = level.rows[level.selected];
+    Slide(level, level.selected, row.value + (vk == VK_RIGHT ? row.slider->step : -row.slider->step));
+    return;
+  }
   switch (vk) {
     case VK_DOWN: Select(level, StepMenuRow(level.states, level.selected, 1), true); break;
     case VK_UP: Select(level, StepMenuRow(level.states, level.selected, -1), true); break;
@@ -369,6 +420,7 @@ void MenuPopup::Key(Level& level, int vk) {
 
 void MenuPopup::Select(Level& level, int row, bool keyboard) {
   if (level.selected == row && level.keyboard == keyboard) return;
+  if (level.selected != row) Settle(level);
   level.selected = row;
   level.keyboard = keyboard;
   if (keyboard && row >= 0) {
@@ -446,6 +498,16 @@ bool MenuPopup::ProbeChoose(int index, std::string_view key) {
   return true;
 }
 
+bool MenuPopup::ProbeSlide(int index, std::string_view key, int value) {
+  auto* level = ProbeLevel(index);
+  if (!level) return false;
+  const auto found = std::ranges::find_if(level->rows, [key](const MenuRow& row) { return row.slider && row.key == key; });
+  if (found == level->rows.end()) return false;
+  Slide(*level, static_cast<int>(found - level->rows.begin()), value);
+  Settle(*level);
+  return true;
+}
+
 LRESULT CALLBACK MenuPopup::WindowProc(HWND window, UINT message, WPARAM w, LPARAM l) {
   if (message == WM_NCCREATE) {
     auto* created = static_cast<Level*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
@@ -494,6 +556,7 @@ LRESULT CALLBACK MenuPopup::WindowProc(HWND window, UINT message, WPARAM w, LPAR
       const POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
       if (level->tracking && point.x == level->pointer.x && point.y == level->pointer.y) return 0;
       level->pointer = point;
+      if (level->dragging >= 0) { popup->SlideTo(*level, level->dragging, point.x); return 0; }
       if (!level->tracking) {
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
         level->tracking = TrackMouseEvent(&track) != FALSE;
@@ -508,6 +571,7 @@ LRESULT CALLBACK MenuPopup::WindowProc(HWND window, UINT message, WPARAM w, LPAR
       return 0;
     case WM_MOUSEWHEEL: {
       const auto hit = WindowFromPoint({GET_X_LPARAM(l), GET_Y_LPARAM(l)});
+      if (level->dragging >= 0) return 0;
       for (auto& target : popup->levels_) if (target.open && target.window == hit) {
         popup->Scroll(target, target.scroll - GET_WHEEL_DELTA_WPARAM(w) * kRow * 3 / WHEEL_DELTA);
         break;
@@ -515,10 +579,23 @@ LRESULT CALLBACK MenuPopup::WindowProc(HWND window, UINT message, WPARAM w, LPAR
       return 0;
     }
     case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
-      if (level->open) level->pressed = popup->Hit(*level, Dips(GET_X_LPARAM(l), level->dpi) - kShadow, Dips(GET_Y_LPARAM(l), level->dpi) - kShadow);
+      if (level->open) {
+        level->pressed = popup->Hit(*level, Dips(GET_X_LPARAM(l), level->dpi) - kShadow, Dips(GET_Y_LPARAM(l), level->dpi) - kShadow);
+        if (message == WM_LBUTTONDOWN && level->pressed >= 0 && level->rows[level->pressed].slider) {
+          popup->Select(*level, level->pressed, false);
+          level->dragging = level->pressed;
+          SetCapture(window);
+          popup->SlideTo(*level, level->dragging, GET_X_LPARAM(l));
+        }
+      }
+      return 0;
+    case WM_CAPTURECHANGED:
+      if (level->open && level->dragging >= 0) popup->Settle(*level);
       return 0;
     case WM_LBUTTONUP: case WM_RBUTTONUP:
-      if (level->open) {
+      if (level->open && level->dragging >= 0) {
+        if (message == WM_LBUTTONUP) { level->pressed = -1; popup->Settle(*level); }
+      } else if (level->open) {
         const int row = popup->Hit(*level, Dips(GET_X_LPARAM(l), level->dpi) - kShadow, Dips(GET_Y_LPARAM(l), level->dpi) - kShadow);
         if (row == std::exchange(level->pressed, -1)) popup->Choose(*level, row);
       }

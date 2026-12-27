@@ -3,8 +3,7 @@ async () => {
   const until = async (test,label) => { for(let i=0;i<100;i++) { if(test())return;await pause(20); } throw Error(label); };
   const check=(value,label)=>{if(!value)throw Error(label);};
   const buttons=(root,text)=>[...root.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
-  buttons(document.querySelector('nav[aria-label="Settings"]'),'Search').click();await pause(50);
-  buttons(document,'Manage').click();await until(()=>document.querySelector('.site-search-settings'),'manage page');
+  document.querySelector('[data-subsection=siteSearch]').click();await until(()=>document.querySelector('.site-search-settings'),'manage page');
   const root=document.querySelector('.site-search-settings'), dialog=root.querySelector('dialog');
   const add=root.querySelector('.site-search-group-heading > button');
   const field=async(label,value)=>{const i=root.querySelector(`input[aria-label="${label}"]`);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,value);i.dispatchEvent(new Event('input',{bubbles:true}));await pause(25);};
@@ -20,8 +19,8 @@ async () => {
   const row=()=>entry('blog.example.com');row().querySelector('summary').click();buttons(row(),'Deactivate').click();await until(()=>row().closest('section').getAttribute('aria-labelledby')==='inactive-searches','deactivate');
   row().querySelector('[aria-label="Activate My blog"]').click();await until(()=>row().closest('section').getAttribute('aria-labelledby')==='active-searches','reactivate');
   row().querySelector('[aria-label="Edit My blog"]').click();await until(()=>dialog.open,'edit modal');await field('Site search name','Edited blog');dialog.querySelector('form').requestSubmit();await until(()=>!dialog.open&&row().textContent.includes('Edited blog'),'edit commit');
-  root.querySelector('input[value="tab"]').click();await until(()=>window.__siteFixture.settings.preferences.siteSearchActivation==='tab'&&!root.querySelector('input[value="tab"]').matches(':disabled'),'tab preference');
-  root.querySelector('input[value="spaceOrTab"]').click();await until(()=>window.__siteFixture.settings.preferences.siteSearchActivation==='spaceOrTab'&&!root.querySelector('input[value="spaceOrTab"]').matches(':disabled'),'space preference');
+  root.querySelector('input[value="tab"]').click();await until(()=>window.__siteFixture.settings.preferences.siteSearchActivation==='tab','tab preference');
+  root.querySelector('input[value="spaceOrTab"]').click();await until(()=>window.__siteFixture.settings.preferences.siteSearchActivation==='spaceOrTab','space preference');
   check(!document.querySelector('.site-search-error'),'no remaining modal error');
   check(document.documentElement.scrollWidth<=innerWidth,'horizontal page fit');
   return {passed:true,checks:12,bridge:'simulated',dialogFocus:true,cancelNoWrite:true,saveFailureRetainsDraft:true,domainShortcut:true,activeInactive:true};

@@ -3,6 +3,11 @@
 #include <string>
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
+#include "app/preferences.h"
+#include "app/session.h"
+#include "site/site_volume.h"
+#include "windows/menu_popup.h"
+#include "windows/sidebar_menu.h"
 #include "workspace/controller.h"
 namespace red {
 namespace {
@@ -45,6 +50,31 @@ void Audible(const std::shared_ptr<State>& state, const char* name) {
   data->SetString("step", name); data->SetBool("audible", ActiveAudible(state));
   state->Record("tab_volume_audible", data);
 }
+// The active tab's own context menu, through the request the sidebar sends.
+void OpenTabMenu(const std::shared_ptr<State>& state) {
+  const auto shell = state->browsers.find(state->shell_id);
+  if (shell == state->browsers.end() || !state->workspace) return;
+  const auto id = state->workspace->Snapshot()->GetString("activeId").ToString();
+  shell->second->GetMainFrame()->ExecuteJavaScript("window.cefQuery({persistent:false,onSuccess(){},onFailure(){},request:JSON.stringify({"
+      "method:'workspace.contextMenu',id:'" + id + "',x:40,y:120})})", "", 0);
+}
+// What the open menu shows, and the volume saved for the page's site.
+void RecordMenu(const std::shared_ptr<State>& state, const char* name, bool moved) {
+  auto data = CefDictionaryValue::Create();
+  data->SetString("step", name); data->SetBool("moved", moved);
+  data->SetBool("open", state->menu_popup && state->menu_popup->is_open());
+  int row = -1, volume = -1, mute = -1;
+  if (state->menu_popup) for (const auto& item : state->menu_popup->ProbeRows(0)) {
+    ++row;
+    if (item.key == "volume") volume = row;
+    if (item.key == "mute" || item.key == "unmute") mute = row;
+  }
+  data->SetInt("volume_row", volume); data->SetInt("mute_row", mute);
+  if (state->tab_volume_page && state->session && state->session->preferences)
+    data->SetInt("saved", SiteVolumePercent(state->session->preferences->Get().volume_sites,
+        SiteVolumeOrigin(state->tab_volume_page->GetMainFrame()->GetURL().ToString())));
+  state->Record("tab_volume_menu", data);
+}
 }  // namespace
 void OnTabVolumeProbeLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page, const std::string& url) {
   if (!state->tab_volume_probe || url.find("/tone") == std::string::npos) return;
@@ -78,7 +108,28 @@ void OnTabVolumeProbeLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrow
   });
   Later(state, 21000, [](const std::shared_ptr<State>& s) { Step(s, "after_navigation", -1, -1); });
   Later(state, 23500, [](const std::shared_ptr<State>& s) { Step(s, "reset", 1.0, -1); });
-  Later(state, 26000, [](const std::shared_ptr<State>& s) {
+  // The slider in the tab's menu: a drag to 50 %, back to 100 %, and no slider once the page is silent.
+  Later(state, 26000, [](const std::shared_ptr<State>& s) { OpenTabMenu(s); });
+  Later(state, 27000, [](const std::shared_ptr<State>& s) {
+    RecordMenu(s, "opened", s->menu_popup && s->menu_popup->ProbeSlide(0, "volume", 50));
+    Step(s, "menu_half", -1, -1);
+  });
+  Later(state, 29500, [](const std::shared_ptr<State>& s) {
+    RecordMenu(s, "after_half", s->menu_popup && s->menu_popup->ProbeSlide(0, "volume", 100));
+    Step(s, "menu_full", -1, -1);
+  });
+  Later(state, 32000, [](const std::shared_ptr<State>& s) {
+    RecordMenu(s, "after_full", false);
+    Step(s, "stopped", -1, -1);  // Ends the measured part of "menu_full".
+    if (s->sidebar_menu) s->sidebar_menu->Cancel();
+    if (s->tab_volume_page) Run(s->tab_volume_page, "window.__tone && window.__tone.suspend()");
+  });
+  Later(state, 36500, [](const std::shared_ptr<State>& s) { OpenTabMenu(s); });
+  Later(state, 37500, [](const std::shared_ptr<State>& s) {
+    RecordMenu(s, "silent_page", false);
+    if (s->sidebar_menu) s->sidebar_menu->Cancel();
+  });
+  Later(state, 38000, [](const std::shared_ptr<State>& s) {
     Step(s, "end", -1, -1);
     if (s->tab_volume_page) s->tab_volume_page->GetHost()->SetAudioMuted(true);
     s->tab_volume_page = nullptr;  // No browser reference may outlive CefShutdown.

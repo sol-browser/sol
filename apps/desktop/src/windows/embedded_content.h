@@ -36,8 +36,9 @@ class EmbeddedContent {
   void ShowPendingColdTab();
   void CancelPendingColdTab();
   bool HasPendingColdTab() const { return presenting_id_ == -1 && cold_cover_; }
-  // A native activation from the departing page must not interrupt a cold switch.
-  bool BlocksPageActivation(int id) const { return cold_cover_ && (presenting_id_ == -1 || id == leaving_id_); }
+  // A native activation from the departing page must not interrupt a switch or
+  // undo it just after: Chrome's focus messages can arrive once it is hidden.
+  bool BlocksPageActivation(int id) const;
   // A page is being revealed (input to it is held until its first frame).
   bool Presenting() const { return presenting_id_ != -1 || cold_cover_; }
   void Activate(CefRefPtr<CefBrowser> browser, bool cold = false);
@@ -281,6 +282,7 @@ class EmbeddedContent {
   std::set<int> split_leaving_;
   std::set<int> pip_holds_;
   int leaving_id_ = -1;  // The page Activate switched away from (automatic PiP).
+  unsigned long long left_ms_ = 0;  // When it was left, or its transition ended.
   void HidePage(int id, HWND handle);
   std::set<int> held_animations_;  // ReleaseAnimationsWhenShown: released when the page is placed.
   void ReleaseShownAnimations(int id);

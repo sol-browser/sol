@@ -18,6 +18,7 @@
 #include "app/preferences.h"
 #include "app/session.h"
 #include "app/auto_archive.h"
+#include "reader/reader_mode.h"
 namespace red {
 namespace {
 void Click(CefRefPtr<CefBrowser> page) {
@@ -154,13 +155,47 @@ void SourceLive(std::weak_ptr<State> weak, const char* name) {
   auto data = CefDictionaryValue::Create(); data->SetString("step", name); data->SetBool("listed", listed); data->SetBool("live", live);
   state->Record("unload_probe_step", data);
 }
+// "Keep loaded" on the page that is now in the background; then off again.
+void KeepOther(std::weak_ptr<State> weak, const std::string& other, bool keep) {
+  const auto state = weak.lock(); if (!state || !state->workspace) return;
+  const auto snapshot = state->workspace->Snapshot();
+  const auto nodes = snapshot ? snapshot->GetList("nodes") : nullptr;
+  for (size_t i = 0; nodes && i < nodes->GetSize(); ++i) {
+    const auto node = nodes->GetDictionary(i);
+    if (node->GetString("url").ToString() != other) continue;
+    state->workspace->SetKeepLoaded(node->GetString("id"), keep, [weak, keep](int code, const std::string&, CefRefPtr<CefDictionaryValue>) {
+      if (const auto s = weak.lock()) {
+        auto data = CefDictionaryValue::Create(); data->SetBool("keep", keep); data->SetInt("code", code);
+        s->Record("keep_loaded_set", data);
+      }
+    });
+    return;
+  }
+}
+void OtherLive(std::weak_ptr<State> weak, const std::string& other, const char* name) {
+  const auto state = weak.lock(); if (!state || !state->workspace) return;
+  const auto snapshot = state->workspace->Snapshot();
+  const auto nodes = snapshot ? snapshot->GetList("nodes") : nullptr;
+  auto data = CefDictionaryValue::Create(); data->SetString("step", name);
+  data->SetBool("listed", false); data->SetBool("live", false); data->SetBool("kept", false);
+  for (size_t i = 0; nodes && i < nodes->GetSize(); ++i) {
+    const auto node = nodes->GetDictionary(i);
+    if (node->GetString("url").ToString() != other) continue;
+    data->SetBool("listed", !node->GetBool("archived")); data->SetBool("live", node->GetBool("live"));
+    data->SetBool("kept", node->GetBool("keepLoaded"));
+  }
+  state->Record("keep_loaded_step", data);
+}
 void Unload(std::weak_ptr<State> weak, std::string other) {
   const auto at = [&](int ms, auto task) { CefPostDelayedTask(TID_UI, base::BindOnce(task, weak, other), ms); };
   at(1000, [](std::weak_ptr<State> weak, std::string) { SourceLive(weak, "start"); });
   at(1100, [](std::weak_ptr<State> weak, std::string other) { if (auto s = weak.lock(); s && s->workspace) s->workspace->OpenLink(other, true); });
   at(10000, [](std::weak_ptr<State> weak, std::string) { SourceLive(weak, "idle"); if (auto s = weak.lock(); s && s->workspace) s->workspace->CycleTab(true); });
   at(12500, [](std::weak_ptr<State> weak, std::string) { SourceLive(weak, "back"); });
-  at(13000, [](std::weak_ptr<State> weak, std::string) { if (auto s = weak.lock()) s->link_headers_done = true; });
+  at(10600, [](std::weak_ptr<State> weak, std::string other) { KeepOther(weak, other, true); });
+  at(18000, [](std::weak_ptr<State> weak, std::string other) { OtherLive(weak, other, "kept"); KeepOther(weak, other, false); });
+  at(27000, [](std::weak_ptr<State> weak, std::string other) { OtherLive(weak, other, "allowed"); });
+  at(27500, [](std::weak_ptr<State> weak, std::string) { if (auto s = weak.lock()) s->link_headers_done = true; });
 }
 void SetProbePressure(const std::shared_ptr<State>& state, bool low) {
   if (state->probe && state->session && state->session->auto_archive &&
@@ -234,6 +269,9 @@ class DiscardReport final : public CefDevToolsMessageObserver {
   IMPLEMENT_REFCOUNTING(DiscardReport);
 };
 std::string g_discard_source_id;
+// --probe-link-headers=discard-reader: /source2 is in reader mode when it is unloaded; it must come back as the
+// reader page, saved as /source2, and archived from reader mode it must reopen /source2.
+bool DiscardReader() { return CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-link-headers") == "discard-reader"; }
 void AskDiscardPage(std::weak_ptr<State> weak, const char* when) {
   auto state = weak.lock(); if (!state || !state->workspace) return;
   const auto browser = state->workspace->LiveBrowser(g_discard_source_id);
@@ -241,6 +279,14 @@ void AskDiscardPage(std::weak_ptr<State> weak, const char* when) {
   if (browser) {
     data->SetString("url", browser->GetMainFrame()->GetURL()); data->SetBool("loading", browser->IsLoading());
     data->SetBool("can_go_back", browser->CanGoBack());
+  }
+  if (DiscardReader()) if (const auto snapshot = state->workspace->Snapshot()) {
+    data->SetString("address_bar", snapshot->GetString("url")); data->SetBool("reader", snapshot->GetBool("reader"));
+    const auto nodes = snapshot->GetList("nodes");
+    for (size_t i = 0; nodes && i < nodes->GetSize(); ++i) if (const auto node = nodes->GetDictionary(i); node && node->GetString("id") == g_discard_source_id) {
+      data->SetString("saved", node->GetString("url")); data->SetString("current", node->GetString("currentUrl"));
+      data->SetString("title", node->GetString("pageTitle"));
+    }
   }
   state->Record("discard_probe_step", data);
   if (!browser) return;
@@ -261,6 +307,16 @@ void WaitDiscardLoaded(std::weak_ptr<State> weak, int tries) {
     CefPostDelayedTask(TID_UI, base::BindOnce(&WaitDiscardLoaded, weak, tries - 1), 250); return;
   }
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) { AskDiscardPage(weak, "back"); }, weak), 500);
+  if (DiscardReader()) {
+    const auto later = [&](int ms, void (*task)(std::weak_ptr<State>)) { CefPostDelayedTask(TID_UI, base::BindOnce(task, weak), ms); };
+    later(1200, [](std::weak_ptr<State> weak) {
+      if (auto s = weak.lock(); s && s->workspace) s->workspace->Close(g_discard_source_id, true, {});
+    });
+    later(3000, [](std::weak_ptr<State> weak) { if (auto s = weak.lock(); s && s->workspace) s->workspace->ReopenClosed(); });
+    later(6000, [](std::weak_ptr<State> weak) { AskDiscardPage(weak, "reopened"); });
+    later(7000, [](std::weak_ptr<State> weak) { if (auto s = weak.lock()) s->link_headers_done = true; });
+    return;
+  }
   CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) { if (auto s = weak.lock()) s->link_headers_done = true; }, weak), 1500);
 }
 void Discard(std::weak_ptr<State> weak, std::string other) {
@@ -272,7 +328,8 @@ void Discard(std::weak_ptr<State> weak, std::string other) {
     auto s = weak.lock(); if (!s || !s->workspace) return;
     if (const auto b = s->workspace->LiveBrowser(g_discard_source_id)) b->GetMainFrame()->ExecuteJavaScript("location.href = '/source2'", "", 0);
   });
-  at(2500, [](std::weak_ptr<State> weak, std::string) {
+  if (DiscardReader()) at(1900, [](std::weak_ptr<State> weak, std::string) { if (auto s = weak.lock()) ToggleReaderMode(s); });
+  else at(2500, [](std::weak_ptr<State> weak, std::string) {
     auto s = weak.lock(); if (!s || !s->workspace) return;
     if (const auto b = s->workspace->LiveBrowser(g_discard_source_id))
       b->GetMainFrame()->ExecuteJavaScript("const f = document.querySelector('input'); f.focus(); f.value = 'kept by discard';"

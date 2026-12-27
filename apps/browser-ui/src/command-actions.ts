@@ -20,6 +20,8 @@ export const commandActions = [
   { id: 'devTools', icon: 'terminal', title: 'Developer Tools', aliases: ['devtools', 'inspect', 'инструменты разработчика'], page: true },
   { id: 'print', icon: 'print', title: 'Print Page', aliases: ['print', 'печать'], page: true },
   { id: 'copyUrl', icon: 'clipboard', title: 'Copy Link Without Trackers', aliases: ['super copy', 'clean link', 'copy clean url', 'скопировать ссылку'], page: true },
+  { id: 'copyMarkdown', icon: 'hash', title: 'Copy as Markdown', aliases: ['copy markdown link', 'md link', 'скопировать как markdown'], page: true },
+  { id: 'copyRichLink', icon: 'link', title: 'Copy as Rich Link', aliases: ['copy title link', 'formatted link', 'скопировать ссылку с названием'], page: true },
   { id: 'capture', icon: 'crop', title: 'Capture Area or Element', aliases: ['screenshot area', 'select area', 'snip', 'выделить область'], page: true },
   { id: 'screenshot', icon: 'shot', title: 'Take Screenshot', aliases: ['capture', 'screenshot', 'скриншот'], page: true },
   { id: 'fullPageScreenshot', icon: 'shotFull', title: 'Screenshot Full Page', aliases: ['capture full page', 'full page screenshot', 'скриншот страницы'], page: true },

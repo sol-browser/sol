@@ -1,54 +1,27 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useMessages } from './i18n';
-import { useIntl } from 'react-intl';
-import { BACKDROP_TINT, integrationEnabled, integrationSettingsCatalog, unlistedIntegrations, parseSettingsSnapshot, type Backdrop, type Clock, type InterfaceLanguage, type SettingsCommand, type SettingsSnapshot } from '../../../packages/browser-contracts/src';
-import { Settings2, Palette, ArrowUpRight, Check, Puzzle, Info, Search, Keyboard, Archive, UserRound, Languages, ShieldCheck, MonitorPlay, FlaskConical } from 'lucide-react';
-import { BlockerSettings } from './BlockerSettings';
-import { PreferencesSettings } from './PreferencesSettings';
-import { LinkRoutingSettings } from './LinkRoutingSettings';
-import { SettingsToggle } from './SettingsToggle';
-import { Icon } from './Icon';
-import { ImportSettings } from './ImportSettings';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createInterfaceIntl, message, useMessages, type MessageId } from './i18n';
+import { parseSettingsSnapshot, type SettingsCommand, type SettingsSnapshot } from '../../../packages/browser-contracts/src';
 import { applyTheme } from './theme-apply';
-import { PasswordsSettings } from './PasswordsSettings';
-import { SyncSettings } from './SyncSettings';
-import { ProtectedMediaSettings } from './ProtectedMediaSettings';
+import { BlockerSettings } from './BlockerSettings';
+import { ImportSettings } from './ImportSettings';
+import { KeyboardSettings, ShortcutRow } from './KeyboardSettings';
 import { ProfilesSettings } from './ProfilesSettings';
+import { ProtectedMediaSettings } from './ProtectedMediaSettings';
+import { SettingGroup } from './SettingControls';
+import { SettingsNav } from './SettingsNav';
+import { resettable, Setting, settingAvailable } from './SettingsRows';
 import { SiteSearchSettings } from './SiteSearchSettings';
-import { translationLanguageName } from './TranslationPanel';
+import { SyncSettings } from './SyncSettings';
+import { SettingsChanges } from './settings-changes';
+import { pageTitles, sectionOf, settingsCatalog, settingsSections, type PageId, type SectionId, type SettingEntry } from './settings-catalog';
+import { SettingsContext, type SettingsState } from './settings-context';
+import { searchSettings, type SearchItem } from './settings-search';
 import './settings.css';
 
-/** Transparency over Mica/Acrylic: shown as the backdrop's share (100 - tint), saved as the tint.
- *  Each move is sent; while one is in flight only the latest value waits. */
-function BackdropTintField({ material, saved, disabled, save }: { material: 'mica' | 'acrylic'; saved: number; disabled: boolean;
-    save: (material: 'mica' | 'acrylic', percent: number) => Promise<void> }) {
-  const t = useMessages();
-  const [tint, setTint] = useState(saved);
-  const pending = useRef<number | undefined>(undefined);
-  const flying = useRef(false);
-  useEffect(() => { if (!flying.current) setTint(saved); }, [saved]);
-  function change(next: number) {
-    setTint(next); pending.current = next;
-    if (flying.current) return;
-    flying.current = true;
-    void (async () => {
-      while (pending.current !== undefined) {
-        const value = pending.current; pending.current = undefined;
-        try { await save(material, value); } catch { /* the snapshot keeps the saved value */ }
-      }
-      flying.current = false;
-    })();
-  }
-  const transparency = 100 - tint;
-  const label = t('settings.appearance.transparencyValue', { value: String(transparency) });
-  return <label className="settings-field settings-range" htmlFor="window-backdrop-tint">
-    <span>{t('settings.appearance.transparency')}<output>{label}</output></span>
-    <input id="window-backdrop-tint" type="range" disabled={disabled}
-      min={100 - BACKDROP_TINT.max} max={100 - BACKDROP_TINT.min} step={BACKDROP_TINT.step} value={transparency}
-      aria-valuetext={label} onChange={event => change(100 - event.currentTarget.valueAsNumber)} />
-  </label>;
+class SettingsFailure extends Error {
+  readonly code: number;
+  constructor(code: number, reason: string) { super(reason); this.code = code; }
 }
-
 function query(command: object): Promise<SettingsSnapshot> {
   return new Promise((resolve, reject) => {
     if (!window.cefQuery) { reject(new Error('Native bridge unavailable')); return; }
@@ -61,363 +34,220 @@ function query(command: object): Promise<SettingsSnapshot> {
     try {
       id = window.cefQuery({ request: JSON.stringify(command), persistent: false,
         onSuccess: raw => { clearTimeout(timeout); try { resolve(parseSettingsSnapshot(raw)); } catch (error) { reject(error); } },
-        onFailure: (code, message) => { clearTimeout(timeout); reject(new Error(`${code}: ${message}`)); } });
+        onFailure: (code, reason) => { clearTimeout(timeout); reject(new SettingsFailure(code, reason)); } });
     } catch (error) { clearTimeout(timeout); reject(error); }
   });
 }
-const browserPages = ['general', 'startup', 'downloads', 'links'] as const;
-const dataPages = ['profiles', 'passwords', 'sync', 'import'] as const;
-const navigation = [
-  { id: 'general', label: 'settings.category.browser', icon: Settings2 },
-  { id: 'tabs', label: 'settings.section.tabs', icon: Archive },
-  { id: 'appearance', label: 'settings.section.appearance', icon: Palette },
-  { id: 'search', label: 'settings.section.search', icon: Search },
-  { id: 'blocker', label: 'settings.section.blocker', icon: ShieldCheck },
-  { id: 'languages', label: 'settings.category.languages', icon: Languages },
-  { id: 'profiles', label: 'settings.category.data', icon: UserRound },
-  { id: 'integrations', label: 'settings.category.integrations', icon: Puzzle },
-  { id: 'protectedMedia', label: 'settings.category.protected', icon: MonitorPlay },
-  { id: 'keyboard', label: 'settings.section.keyboard', icon: Keyboard },
-  { id: 'releases', label: 'settings.category.about', icon: Info },
-] as const;
-type Section = typeof navigation[number]['id'] | typeof browserPages[number] | typeof dataPages[number] | 'siteSearch';
+const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-function categoryFor(section: Section) {
-  if (browserPages.some(page => page === section)) return 'general';
-  if (dataPages.some(page => page === section)) return 'profiles';
-  return section === 'siteSearch' ? 'search' : section;
+// The search reads every text in both languages, whichever one Sol is shown in.
+const languages = [createInterfaceIntl('en'), createInterfaceIntl('uk')];
+const inBoth = (id: MessageId) => languages.map(intl => String(intl.messages[id] ?? message(intl, id))).join(' ');
+function searchItem(entry: SettingEntry): SearchItem {
+  const section = sectionOf(entry.page);
+  return { id: entry.id, fields: [
+    { text: typeof entry.title === 'string' ? inBoth(entry.title) : entry.title.name, weight: 10 },
+    { text: entry.words, weight: 7 },
+    { text: [section.title, pageTitles[entry.page], ...entry.group ? [entry.group] : []].map(inBoth).join(' '), weight: 4 },
+    { text: entry.detail ? inBoth(entry.detail) : '', weight: 3 },
+  ] };
 }
+const catalogItems = settingsCatalog.map(searchItem);
+const MAX_RESULTS = 20;
+type Found = { id: string; page: PageId };
+
+/** Pages native code can open Settings on. */
+const requested: Record<string, PageId> = { import: 'import', search: 'search', siteSearch: 'siteSearch', languages: 'languages',
+  protectedMedia: 'protectedMedia', profiles: 'profiles', newProfile: 'profiles' };
 
 export function Settings() {
   const t = useMessages();
-  const { locale } = useIntl();
-  const [section, setSection] = useState<Section>('general');
-  const content = useRef<HTMLElement>(null);
-  useLayoutEffect(() => { content.current?.scrollTo(0, 0); }, [section]);
+  const [page, setPage] = useState<PageId>('general');
+  const [expanded, setExpanded] = useState<SectionId | undefined>('general');
+  const [term, setTerm] = useState(''), [picked, setPicked] = useState(0);
+  const [target, setTarget] = useState<{ id: string }>();
+  const [flash, setFlash] = useState<string>();
+  const content = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null);
   const [data, setData] = useState<SettingsSnapshot>();
-  const [error, setError] = useState('');
-  const [profileCreateRequest,setProfileCreateRequest]=useState(0);
-  const [busy, setBusy] = useState(false);
-  const [windowsOpened, setWindowsOpened] = useState(false);
+  const [error, setError] = useState(''), [errors, setErrors] = useState<Record<string, string>>({});
+  const [profileCreateRequest, setProfileCreateRequest] = useState(0);
+  const [running, setRunning] = useState(0);
+  const [, redraw] = useState(0);
   const readySent = useRef(false), alive = useRef(true), sequence = useRef(0);
+  const translate = useRef(t);
+  useEffect(() => { translate.current = t; }, [t]);
+
+  const accept = useCallback((next: SettingsSnapshot) => { ++sequence.current; if (alive.current) setData(next); }, []);
+  const [changes] = useState(() => new SettingsChanges(query, {
+    changed: () => redraw(value => value + 1),
+    saved: next => accept(next),
+    failed: (id, failure) => {
+      if (!alive.current) return;
+      // Native code explains a refused shortcut (which command has it) in the person's language.
+      const explained = failure instanceof SettingsFailure && failure.code === 409 && (id.startsWith('shortcut.') || id === 'littleSolBinding' || id === 'spaceShortcutsAlt');
+      setErrors(current => ({ ...current, [id]: explained ? failure.message : translate.current('settings.saveFailed') }));
+    },
+  }));
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     try {
       const next = await query({ method: 'settings.get' } satisfies SettingsCommand);
       if (alive.current && request === sequence.current) { setData(next); setError(''); }
-    } catch (error) { if (alive.current && request === sequence.current) setError(String(error)); }
+    } catch (failure) { if (alive.current && request === sequence.current) setError(reasonOf(failure)); }
+  }, []);
+
+  const open = useCallback((next: PageId, setting?: string) => {
+    setPage(next); setExpanded(sectionOf(next).pages.length > 1 ? sectionOf(next).id : undefined);
+    setTerm(''); setError(''); setFlash(undefined); setTarget(setting ? { id: setting } : undefined);
   }, []);
   useEffect(() => {
-    // Native code opens this page on a section (Import, Search, Profiles…).
-    const open = (event: Event) => {
-      const target=(event as CustomEvent).detail;
-      if(target==='import')setSection('import');
-      if(target==='search')setSection('search');
-      if(target==='siteSearch')setSection('siteSearch');
-      if(target==='languages')setSection('languages');
-      if(target==='protectedMedia')setSection('protectedMedia');
-      if(target==='profiles'||target==='newProfile'){setSection('profiles');if(target==='newProfile')setProfileCreateRequest(value=>value+1);}
+    const show = (event: Event) => {
+      const name = String((event as CustomEvent).detail);
+      if (!Object.hasOwn(requested, name)) return;
+      open(requested[name]);
+      if (name === 'newProfile') setProfileCreateRequest(value => value + 1);
     };
-    window.addEventListener('red-settings-section', open);
-    return () => window.removeEventListener('red-settings-section', open);
-  }, []);
+    window.addEventListener('red-settings-section', show);
+    return () => window.removeEventListener('red-settings-section', show);
+  }, [open]);
+  useLayoutEffect(() => { if (!target) content.current?.scrollTo(0, 0); }, [page, term, target]);
+  // Jump to a setting: its row may come a moment later (the ad blocker answers first).
+  useEffect(() => {
+    if (!target) return;
+    let tries = 0;
+    const find = () => {
+      const row = content.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(target.id)}"]`);
+      if (!row) { if (++tries < 40) timer = window.setTimeout(find, 50); return; }
+      row.scrollIntoView({ block: 'center' });
+      row.querySelector<HTMLElement>('input:checked, input:not([type=radio]), select, .setting-control button, button, textarea')?.focus({ preventScroll: true });
+      setFlash(target.id);
+      timer = window.setTimeout(() => setFlash(undefined), 1600);
+    };
+    let timer = window.setTimeout(find);
+    return () => window.clearTimeout(timer);
+  }, [target]);
   useEffect(() => {
     alive.current = true; void refresh();
     const focus = () => void refresh();
-    window.addEventListener('focus', focus);
-    return () => { alive.current = false; window.removeEventListener('focus', focus); };
+    // Typing anywhere starts a search, unless a field, a list or a shortcut being recorded wants the key.
+    const type = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !field.current || document.querySelector('dialog[open]')) return;
+      if (event.ctrlKey && !event.altKey && !event.shiftKey && event.code === 'KeyF') { event.preventDefault(); field.current.focus(); field.current.select(); return; }
+      if (event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+      const element = event.target instanceof Element ? event.target : undefined;
+      if (element?.closest('input:not([type=range],[type=radio],[type=checkbox]), select, textarea, summary, [data-recording]')) return;
+      field.current.focus();
+    };
+    // The theme editor sends a change for every step of a drag.
+    let theme = 0;
+    const recolor = () => { window.clearTimeout(theme); theme = window.setTimeout(focus, 80); };
+    window.addEventListener('focus', focus); window.addEventListener('keydown', type); window.addEventListener('red-settings-theme', recolor);
+    return () => { alive.current = false; window.clearTimeout(theme);
+      window.removeEventListener('focus', focus); window.removeEventListener('keydown', type); window.removeEventListener('red-settings-theme', recolor); };
   }, [refresh]);
   useLayoutEffect(() => {
     // The window comes up with its data, or with the error that kept the data away (never stays hidden).
     if (!data && !error) return;
-    // The settings surfaces stay dark; the existing theme editor previews the
-    // current space in the browser while retaining its authored controls.
     if (data) applyTheme(data.theme);
     if (!readySent.current) {
       readySent.current = true;
-      void query({ method: 'settings.ready' } satisfies SettingsCommand).catch(error => setError(String(error)));
+      void query({ method: 'settings.ready' } satisfies SettingsCommand).catch(failure => setError(reasonOf(failure)));
     }
   }, [data, error]);
-  async function action(command: SettingsCommand) {
-    if (busy) return;
-    const request = ++sequence.current;
-    setBusy(true); setError('');
-    try {
-      const next = await query(command);
-      if (alive.current) {
-        if (request === sequence.current) setData(next);
-        else void refresh();
-        if (command.method === 'settings.makeDefault') setWindowsOpened(true);
-      }
-    } catch (error) { if (alive.current) setError(error instanceof Error ? error.message : String(error)); }
-    finally { if (alive.current) setBusy(false); }
-  }
-  // The tint slider saves while it moves: Settings' one-at-a-time action() would drop steps.
-  const saveBackdropTint = useCallback(async (material: 'mica' | 'acrylic', percent: number) => {
-    const next = await query({ method: 'settings.set', key: `${material}Tint`, value: percent } satisfies SettingsCommand);
-    if (alive.current) setData(next);
-  }, []);
-  const defaults = data?.defaultBrowser;
-  const integrations = data?.preferences.integrations;
-  const googleDocs = integrationEnabled(integrations, 'googleDocs');
-  const word = integrationEnabled(integrations, 'word');
-  const preferred = data?.preferences.notesProvider ?? 'googleDocs';
-  const notes = integrationEnabled(integrations, preferred) ? preferred : googleDocs ? 'googleDocs' : word ? 'word' : '';
-  const translationOffers = data?.preferences.translationOffers ?? true;
-  const languageNames = new Intl.DisplayNames(locale, { type: 'language' });
-  const sortLanguageNames = (codes: string[]) => codes.map(code => ({ code, name: translationLanguageName(languageNames, code) }))
-    .sort((a, b) => a.name.localeCompare(b.name, locale));
-  const translationLanguages = sortLanguageNames(data?.translationLanguages ?? []);
-  const excludedSites = data?.preferences.translationExcludedSites ?? [];
-  const knownLanguages = data?.preferences.translationKnownLanguages ?? [];
-  const availableSourceLanguages = sortLanguageNames((data?.translationSourceLanguages ?? []).filter(code => !knownLanguages.includes(code)));
-  const disabled = busy || !data?.ready || !!data.preferencesError;
-  const category = categoryFor(section);
-  const activeCategory = navigation.find(item => item.id === category)!;
-  const label = category === 'profiles' && data?.standalone ? 'settings.section.passwords' : activeCategory.label;
-  const subtabs = category === 'general' ? browserPages : category === 'profiles' && !data?.standalone ? dataPages : [];
-  const heading = section === 'siteSearch' ? t('settings.section.siteSearch') : t(label);
 
-  function page() {
-    switch (section) {
-      case 'general':
-        return <section className="settings-card" aria-labelledby="default-heading">
-          <div className="settings-card-label"><span className="settings-category">{t('settings.default.category')}</span>
-            {defaults?.isDefault === true && <span className="settings-badge"><Check size={13} />{t('settings.default.badge')}</span>}</div>
-          <h2 id="default-heading">{defaults?.isDefault === true ? t('settings.default.active') :
-            defaults?.isDefault === false ? t('settings.default.inactive') : t('settings.default.title')}</h2>
-          <p>{defaults?.isDefault === true ? t('settings.default.activeDescription') :
-            t('settings.default.description')}</p>
-          <div className="settings-card-actions">
-            <button type="button" className="settings-primary" disabled={busy || !defaults?.installed}
-              onClick={() => void action({ method: 'settings.makeDefault' })}>
-              {defaults?.isDefault === true ? t('settings.default.manage') : t('settings.default.make')}<ArrowUpRight size={15} /></button>
-            <button type="button" className="settings-text" disabled={busy} onClick={() => void refresh()}>{t('settings.default.check')}</button>
-          </div>
-          {defaults && !defaults.installed && <p className="settings-note">{t('settings.default.install')}</p>}
-          {defaults?.isDefault === null && <p className="settings-note">{t('settings.default.unknown')}</p>}
-          {windowsOpened && !defaults?.isDefault && <p className="settings-note" role="status">{t('settings.default.opened')}</p>}
-        </section>;
-      case 'search':
-      case 'downloads':
-      case 'startup':
-      case 'links':
-      case 'keyboard':
-      case 'tabs':
-        return <>
-          {section === 'links' && <LinkRoutingSettings
-            key={data?.linkRoutingRevision ?? 0}
-            routing={data?.preferences.linkRouting ?? { rules: [], fallback: data?.preferences.littleSolLinks === false ? 'recent' : 'littleSol' }}
-            spaces={data?.spaces ?? []} disabled={disabled} save={value => action({ method: 'settings.set', key: 'linkRouting', value,
-              expectedRevision: data?.linkRoutingRevision ?? 0 })} />}
-          <PreferencesSettings section={section} preferences={data?.preferences} keyboard={data?.keyboard ?? []}
-            disabled={disabled} save={action} onError={setError} navigate={setSection} />
-        </>;
-      case 'siteSearch':
-        return <SiteSearchSettings sites={data?.preferences.siteSearches} activation={data?.preferences.siteSearchActivation}
-          disabled={disabled} save={action} onError={setError} nativeError={error} />;
-      case 'languages':
-        return <>
-          <section className="settings-card settings-option-row settings-language-card" aria-labelledby="interface-language-heading">
-            <div>
-              <h2 id="interface-language-heading"><label htmlFor="interface-language">{t('settings.language.title')}</label></h2>
-              <p id="interface-language-note">{t('settings.language.restart')}</p>
-            </div>
-            <select id="interface-language" value={data?.preferences.interfaceLanguage ?? 'system'} aria-describedby="interface-language-note"
-                disabled={disabled}
-                onChange={event => void action({ method: 'settings.set', key: 'interfaceLanguage', value: event.target.value as InterfaceLanguage })}>
-                <option value="system">{t('settings.language.system')}</option>
-                <option value="en" lang="en">English</option>
-                <option value="uk" lang="uk">Українська</option>
-            </select>
-          </section>
-          <section className="settings-card" aria-label={t('translation.title')}>
-            <h2>{t('translation.title')}</h2>
-            <label className="settings-field" htmlFor="translation-target"><span>{t('settings.translation.target')}</span>
-              <select id="translation-target" value={data?.preferences.translationTarget ?? 'system'} disabled={disabled}
-                onChange={event => void action({ method: 'settings.set', key: 'translationTarget', value: event.target.value })}>
-                <option value="system">{t('settings.language.system')}</option>
-                {translationLanguages.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
-              </select>
-            </label>
-            <SettingsToggle title={t('settings.translation.offers')} checked={translationOffers} disabled={disabled}
-              onChange={() => void action({ method: 'settings.set', key: 'translationOffers', value: !translationOffers })} />
-          </section>
-          <section className="settings-card" aria-labelledby="translation-known">
-            <h2 id="translation-known">{t('settings.translation.known')}</h2>
-            <p>{t('settings.translation.knownDetail')}</p>
-            {sortLanguageNames(knownLanguages).map(({ code, name }) => <div className="settings-option-row" key={code}>
-              <span>{name}</span>
-              <button type="button" className="settings-text" disabled={disabled}
-                aria-label={t('settings.translation.removeKnown', { language: name })}
-                onClick={() => void action({ method: 'settings.set', key: 'translationKnownLanguages',
-                  value: knownLanguages.filter(language => language !== code) })}>{t('settings.translation.remove')}</button>
-            </div>)}
-            <label className="settings-field" htmlFor="translation-known-add"><span>{t('settings.translation.addKnown')}</span>
-              <select id="translation-known-add" value="" disabled={disabled || availableSourceLanguages.length === 0}
-                onChange={event => void action({ method: 'settings.set', key: 'translationKnownLanguages',
-                  value: [...knownLanguages, event.target.value] })}>
-                <option value="" disabled>{t('settings.translation.chooseKnown')}</option>
-                {availableSourceLanguages.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
-              </select>
-            </label>
-          </section>
-          {!!excludedSites.length && <section className="settings-card" aria-labelledby="translation-excluded">
-            <h2 id="translation-excluded">{t('settings.translation.excluded')}</h2>
-            {excludedSites.map(origin => <div className="settings-option-row" key={origin}>
-              <span style={{ overflowWrap: 'anywhere' }}>{origin}</span>
-              <button type="button" className="settings-text" disabled={disabled}
-                aria-label={t('settings.translation.removeSite', { site: origin })}
-                onClick={() => void action({ method: 'settings.allowTranslationSite', origin })}>{t('settings.translation.remove')}</button>
-            </div>)}
-          </section>}
-        </>;
-      case 'appearance':
-        return <>
-          <section className="settings-card">
-            <span className="settings-category">{t('settings.appearance.layout')}</span><h2>{t('settings.appearance.addressBar')}</h2>
-            <p>{t('settings.appearance.addressBarDetail')}</p>
-            <div className="layout-choices" role="radiogroup" aria-label={t('settings.appearance.addressBar')}>
-              {(['top', 'sidebar'] as const).map(layout => {
-                const checked = (data?.preferences.sidebarAddressBar ? 'sidebar' : 'top') === layout;
-                return <label key={layout} className="layout-choice" data-checked={checked || undefined}>
-                  <input className="sr-only" type="radio" name="address-bar-layout" value={layout} checked={checked} disabled={disabled}
-                    onChange={() => void action({ method: 'settings.set', key: 'sidebarAddressBar', value: layout === 'sidebar' })} />
-                  <span className="layout-preview" data-layout={layout} aria-hidden="true">
-                    {layout === 'top' && <span className="layout-preview-bar"><i /><b /><i /></span>}
-                    <span className="layout-preview-body">
-                      <span className="layout-preview-sidebar">
-                        {layout === 'sidebar' && <><span className="layout-preview-buttons" /><span className="layout-preview-address" /></>}
-                        <i /><i /><i />
-                      </span>
-                      <span className="layout-preview-page" />
-                    </span>
-                  </span>
-                  <strong>{t(layout === 'top' ? 'settings.appearance.layoutTop' : 'settings.appearance.layoutSidebar')}</strong>
-                  <small>{t(layout === 'top' ? 'settings.appearance.layoutTopDetail' : 'settings.appearance.layoutSidebarDetail')}</small>
-                </label>;
-              })}
-            </div>
-          </section>
-          <section className="settings-card">
-            <span className="settings-category">{t('settings.appearance.windows')}</span><h2>{t('settings.appearance.background')}</h2>
-            <p>{t('settings.appearance.backgroundDetail')}</p>
-            <label className="settings-field" htmlFor="window-backdrop"><span>{t('settings.appearance.material')}</span>
-              <select id="window-backdrop" value={data?.preferences.backdrop ?? 'none'}
-                disabled={disabled || !data?.backdrop?.available}
-                onChange={event => void action({ method: 'settings.set', key: 'backdrop', value: event.target.value as Backdrop })}>
-                <option value="none">{t('settings.appearance.solid')}</option><option value="mica">{t('settings.appearance.mica')}</option>
-                <option value="acrylic">{t('settings.appearance.acrylic')}</option>
-              </select></label>
-            {data && data.backdrop?.available && (data.preferences.backdrop === 'mica' || data.preferences.backdrop === 'acrylic') &&
-              <BackdropTintField key={data.preferences.backdrop} material={data.preferences.backdrop} disabled={disabled}
-                saved={data.preferences[`${data.preferences.backdrop}Tint`] ?? BACKDROP_TINT[data.preferences.backdrop]}
-                save={saveBackdropTint} />}
-            <p className="settings-note">{!data?.backdrop?.available ? t('settings.appearance.requirement') :
-              (data.preferences.backdrop ?? 'none') !== 'none' && !data.backdrop.active ? t('settings.appearance.restart') :
-              t('settings.appearance.inactive')}</p>
-          </section>
-          <section className="settings-card">
-            <span className="settings-category">{t('settings.clock.category')}</span><h2>{t('settings.clock.title')}</h2>
-            <p>{t('settings.clock.description')}</p>
-            <label className="settings-field" htmlFor="clock-format"><span>{t('settings.clock.label')}</span>
-              <select id="clock-format" value={data?.preferences.clock ?? 'system'}
-                disabled={disabled}
-                onChange={event => void action({ method: 'settings.set', key: 'clock', value: event.target.value as Clock })}>
-                <option value="system">{t('settings.clock.system', { example: data?.systemHour12 === false ? '14:30' : '2:30 PM' })}</option>
-                <option value="12">{t('settings.clock.12', { example: '2:30 PM' })}</option>
-                <option value="24">{t('settings.clock.24', { example: '14:30' })}</option>
-              </select></label>
-          </section>
-        </>;
-      case 'integrations':
-        return <>
-          <section className="settings-card" aria-labelledby="integration-services">
-            <h2 id="integration-services">{t('settings.integration.services')}</h2>
-            <div className="settings-option-list">
-              {integrationSettingsCatalog.filter(({id}) => !unlistedIntegrations.includes(id)).map(({id, name}) => {
-                const enabled = integrationEnabled(integrations, id);
-                return <SettingsToggle key={id} title={name} description={t(`settings.integration.${id}`)}
-                  checked={enabled} disabled={disabled}
-                  onChange={() => void action({ method: 'settings.setIntegration', provider: id, enabled: !enabled })} />;
-              })}
-            </div>
-          </section>
-          <section className="settings-card">
-            <span className="settings-category">{t('settings.notes.category')}</span><h2>{t('settings.notes.title')}</h2>
-            <p>{t('settings.notes.description')}</p>
-            <label className="settings-field" htmlFor="notes-provider"><span>{t('settings.notes.provider')}</span>
-              <select id="notes-provider" value={notes}
-                disabled={disabled || !notes}
-                onChange={event => void action({ method:'settings.set',key:'notesProvider',value:event.target.value as 'googleDocs' | 'word' })}>
-                {!notes && <option value="">{t('settings.notes.disabled')}</option>}
-                <option value="googleDocs" disabled={!googleDocs}>Google Docs</option><option value="word" disabled={!word}>Word</option>
-              </select></label>
-          </section>
-          <section className="settings-card settings-inline-card">
-            <span className="settings-card-icon"><Puzzle size={21} strokeWidth={1.6} /></span>
-            <div><h2>{t('settings.extensions.title')}</h2><p>{t('settings.extensions.description')}</p></div>
-            <button type="button" className="settings-secondary" disabled={busy || !data?.ready}
-              onClick={() => void action({ method: 'settings.extensions' })}>{t('settings.extensions.manage')}<ArrowUpRight size={14} /></button>
-          </section>
-        </>;
-      case 'profiles':
-        return <ProfilesSettings profiles={data?.profiles ?? []} spaces={data?.spaces ?? []}
-          activeProfile={data?.activeProfile} createRequest={profileCreateRequest} suggestedSpace={data?.spaceId} onCreateRequestHandled={() => setProfileCreateRequest(0)}
-          command={async command => { const next = await query(command); ++sequence.current; if (alive.current) setData(next); }} />;
-      case 'passwords':
-        return <PasswordsSettings profiles={data?.profiles ?? []} activeProfile={data?.activeProfile} ready={!!data?.ready} busy={busy}
-          onOpen={(profile, settings) => void action({ method: 'settings.passwords', profile, settings })} />;
-      case 'sync':
-        return <SyncSettings ready={!!data?.ready} />;
-      case 'protectedMedia':
-        return <ProtectedMediaSettings ready={!!data?.ready} />;
-      case 'blocker':
-        return <BlockerSettings preferences={data?.preferences} ready={!!data?.ready} busy={busy} save={action} />;
-      case 'import':
-        return <ImportSettings disabled={busy || !data?.ready} profileName={data?.profiles?.find(profile => profile.id === 'default')?.name ?? 'Default'} />;
-      case 'releases':
-        return <section className="settings-card settings-inline-card">
-          <span className="settings-card-icon"><Info size={21} strokeWidth={1.6} /></span>
-          <div><h2>Sol {data?.version ?? '…'}</h2><p>Chromium {data?.chromiumVersion ?? '…'}</p></div>
-          <button type="button" className="settings-secondary" data-action="release-notes" disabled={busy || !data?.ready}
-            onClick={() => void action({ method: 'settings.whatsNew' })}>{t('settings.releases.open')}<ArrowUpRight size={14} /></button>
-        </section>;
+  const change = useCallback<SettingsState['change']>((id, command, apply) => {
+    setErrors(current => { if (!(id in current)) return current; const next = { ...current }; delete next[id]; return next; });
+    changes.set({ id, command, apply });
+  }, [changes]);
+  const set = useCallback<SettingsState['set']>((id, key, value) =>
+    change(id, { method: 'settings.set', key, value } as SettingsCommand, preferences => ({ ...preferences, [key]: value })), [change]);
+  const action = useCallback(async (command: SettingsCommand) => {
+    setRunning(count => count + 1); setError('');
+    try { await changes.run(command); }
+    catch (failure) { if (alive.current) setError(reasonOf(failure)); }
+    finally { if (alive.current) setRunning(count => count - 1); }
+  }, [changes]);
+  const runProfile = useCallback((command: SettingsCommand) => changes.run(command), [changes]);
+
+  const preferences = data ? changes.overlay(data.preferences) : undefined;
+  const busy = running > 0, ready = !!data?.ready, disabled = !ready || !!data?.preferencesError;
+  // A private or standalone window has no profiles, sync or import.
+  const sections = useMemo(() => data?.standalone ? settingsSections.filter(section => section.id !== 'profiles') : settingsSections, [data?.standalone]);
+  const searching = !!term.trim();
+  const state: SettingsState = { data, preferences, disabled, busy, set, change, action, refresh: () => void refresh(), setError, errors, open, term, flash };
+
+  const items = useMemo<SearchItem[]>(() => [...catalogItems, ...(data?.keyboard ?? []).map(shortcut => ({ id: `shortcut.${shortcut.action}`, fields: [
+    { text: shortcut.title, weight: 10 }, { text: `${shortcut.action.replace(/([A-Z])/gu, ' $1')} ${shortcut.label}`, weight: 7 },
+    { text: 'shortcut key keyboard скорочення клавіша клавіатура', weight: 4 }] }))], [data?.keyboard]);
+  let results: Found[] = [];
+  if (searching) {
+    const pages = new Set(sections.flatMap(section => section.pages));
+    const found = searchSettings(items, term).map((id): Found => ({ id, page: settingsCatalog.find(entry => entry.id === id)?.page ?? 'keyboard' }))
+      .filter(({ id, page: place }) => pages.has(place) && settingAvailable(id, state)).slice(0, MAX_RESULTS);
+    // Together by page, the page with the best result first.
+    results = [...new Set(found.map(item => item.page))].flatMap(place => found.filter(item => item.page === place));
+  }
+  state.picked = results[Math.min(picked, results.length - 1)]?.id;
+
+  function type(next: string) { setTerm(next); setPicked(0); setTarget(undefined); setFlash(undefined); }
+  function move(step: 1 | -1) {
+    const next = Math.max(0, Math.min(results.length - 1, picked + step));
+    setPicked(next);
+    content.current?.querySelector(`[data-setting="${CSS.escape(results[next]?.id ?? '')}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+  function pageName(place: PageId) {
+    const section = sectionOf(place);
+    return section.pages.length > 1 ? `${t(section.title)} › ${t(pageTitles[place])}` : t(pageTitles[place]);
+  }
+
+  /** The page's plain rows, in the groups of the catalogue. */
+  function groups(place: PageId) {
+    const list: { title?: MessageId; ids: string[] }[] = [];
+    for (const entry of settingsCatalog) {
+      if (entry.page !== place || entry.elsewhere || !settingAvailable(entry.id, state)) continue;
+      if (list.length && list.at(-1)!.title === entry.group) list.at(-1)!.ids.push(entry.id);
+      else list.push({ title: entry.group, ids: [entry.id] });
+    }
+    return list.map(({ title, ids }) => <SettingGroup key={ids[0]} title={title && t(title)}
+      id={title === 'settings.integration.services' ? 'integration-services' : undefined}>
+      {ids.map(id => <Setting key={id} id={id} />)}</SettingGroup>);
+  }
+  function contents() {
+    switch (page) {
+      case 'siteSearch': return <SiteSearchSettings sites={data?.preferences.siteSearches} disabled={disabled || busy} save={action} onError={setError} nativeError={error} />;
+      case 'blocker': return <BlockerSettings />;
+      case 'profiles': return <ProfilesSettings profiles={data?.profiles ?? []} spaces={data?.spaces ?? []} activeProfile={data?.activeProfile}
+        createRequest={profileCreateRequest} suggestedSpace={data?.spaceId} onCreateRequestHandled={() => setProfileCreateRequest(0)} command={runProfile} />;
+      case 'sync': return <SyncSettings ready={ready} />;
+      case 'import': return <ImportSettings disabled={busy || !ready} profileName={data?.profiles?.find(profile => profile.id === 'default')?.name ?? 'Default'} />;
+      case 'protectedMedia': return <ProtectedMediaSettings ready={ready} />;
+      case 'keyboard': return <KeyboardSettings />;
+      default: return groups(page);
     }
   }
+  const resets = resettable(state, page);
 
-  return <div className="settings-shell">
-    <aside className="settings-nav">
-      <div className="settings-brand"><Icon name="logo" /><span>Sol<span>{t('settings.title')}</span></span></div>
-      <nav aria-label={t('settings.title')}>
-        {navigation.map(({ id, label, icon: Glyph }) =>
-          <button key={id} type="button" data-section={id} aria-current={category === id ? 'page' : undefined}
-            onClick={() => {
-              if (category === id && section !== 'siteSearch') return;
-              setSection(id === 'profiles' && data?.standalone ? 'passwords' : id);
-            }}>
-            <Glyph size={18} strokeWidth={1.7} />
-            <span>{t(id === 'profiles' && data?.standalone ? 'settings.section.passwords' : label)}</span>
-            {id === 'protectedMedia' && <FlaskConical className="settings-nav-experimental" size={13} strokeWidth={1.8}
-              role="img" aria-label={t('settings.protected.experimental')}><title>{t('settings.protected.experimental')}</title></FlaskConical>}
-          </button>)}
-      </nav>
-    </aside>
+  return <SettingsContext.Provider value={state}><div className="settings-shell">
+    <SettingsNav sections={sections} page={page} expanded={expanded} term={term} field={field} onTerm={type} onMove={move}
+      onEnter={() => { const result = results.find(item => item.id === state.picked); if (result) open(result.page, result.id); }}
+      onOpen={open} onExpand={setExpanded} />
     <main className="settings-content" ref={content}>
-      <div className="settings-page" key={category}>
-        {section === 'siteSearch' && <button type="button" className="settings-text site-search-back" onClick={() => setSection('search')}><Icon name="back" />{t('settings.section.search')}</button>}
-        <header className="settings-heading"><h1>{heading}{category === 'protectedMedia' &&
-          <span className="settings-beta" data-protected-media="experimental">{t('settings.protected.experimental')}</span>}</h1></header>
-        {subtabs.length > 0 && <nav className="settings-subnav" aria-label={heading}>
-          {subtabs.map(item => <button type="button" key={item} data-subsection={item}
-            aria-current={section === item ? 'page' : undefined} onClick={() => setSection(item)}>
-            {t(`settings.section.${item}`)}
-          </button>)}
-        </nav>}
+      <div className="settings-page" key={searching ? 'search' : page} data-page={searching ? undefined : page}>
+        <header className="settings-heading"><h1>{t(searching ? 'settings.search.results' : pageTitles[page])}</h1>
+          {!searching && page === 'protectedMedia' && <span className="settings-beta" data-protected-media="experimental">{t('settings.protected.experimental')}</span>}
+          {!searching && resets.length > 0 && <button type="button" className="settings-text" data-action="reset-page"
+            onClick={() => { for (const reset of resets) reset?.(); }}>{t('settings.reset.page')}</button>}</header>
         {error && <p className="settings-error" role="alert">{error}</p>}
         {data?.preferencesError && <p className="settings-error" role="alert">{data.preferencesError}</p>}
-        <div key={section}>{page()}</div>
+        {!searching && contents()}
+        {searching && [...new Set(results.map(item => item.page))].map(place => <SettingGroup key={place} title={pageName(place)}>
+          {results.filter(item => item.page === place).map(({ id }) => {
+            const shortcut = data?.keyboard.find(item => id === `shortcut.${item.action}`);
+            return shortcut ? <ShortcutRow key={id} shortcut={shortcut} /> : <Setting key={id} id={id} />;
+          })}</SettingGroup>)}
+        {searching && !results.length && <div className="settings-nothing"><strong>{t('settings.search.nothing')}</strong>{t('settings.search.nothingDetail')}</div>}
+        {searching && <p className="sr-only" role="status">{t('settings.search.count', { count: results.length })}</p>}
       </div>
     </main>
-  </div>;
+  </div></SettingsContext.Provider>;
 }

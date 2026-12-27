@@ -1,7 +1,7 @@
 import { Share, Paintbrush, CodeXml, Plus, Ellipsis, ChevronRight, Archive, Globe, Check, Pause, Play, FolderOpen,
-  Video, Mic, MapPin, Bell, Clipboard, AppWindow, LockKeyhole,
+  Video, Mic, MapPin, Bell, Clipboard, Copy, AppWindow, LockKeyhole,
   History, VolumeX, Volume2, Trash2, Search, CornerDownLeft, ArrowDown,
-  Settings, ListFilter, Undo2, VenetianMask, Zap, Pin, PinOff, SquareTerminal, Printer, Maximize, FilePlus, FileText, NotebookPen, Mail, CalendarDays, Palette, Camera, ScanLine, Crop, GitPullRequest, GitPullRequestDraft, CircleAlert, Type, ALargeSmall, MoveHorizontal, UnfoldVertical, Presentation, type LucideIcon } from 'lucide-react';
+  Settings, ListFilter, Undo2, VenetianMask, Zap, Pin, PinOff, SquareTerminal, Printer, Maximize, FilePlus, FileText, NotebookPen, Mail, CalendarDays, Palette, Camera, ScanLine, Crop, GitPullRequest, GitPullRequestDraft, CircleAlert, Type, ALargeSmall, MoveHorizontal, UnfoldVertical, Presentation, Hash, type LucideIcon } from 'lucide-react';
 import sidebar from '../../../icons/sidebar.svg?inline';
 import back from '../../../icons/back.svg?inline';
 import forward from '../../../icons/forward.svg?inline';
@@ -23,12 +23,12 @@ const icons = {
   share: Share, brush: Paintbrush, code: CodeXml,
   plus: Plus, more: Ellipsis, chevron: ChevronRight, archive: Archive, globe: Globe,
   check: Check, pause: Pause, play: Play, reveal: FolderOpen, camera: Video, mic: Mic,
-  location: MapPin, bell: Bell, clipboard: Clipboard, popup: AppWindow, lock: LockKeyhole,
+  location: MapPin, bell: Bell, clipboard: Clipboard, copy: Copy, popup: AppWindow, lock: LockKeyhole,
   history: History, muted: VolumeX, speaker: Volume2, trash: Trash2, search: Search, enter: CornerDownLeft, arrowDown: ArrowDown,
   gear: Settings, listFilter: ListFilter, undo: Undo2, private: VenetianMask, bolt: Zap,
   pin: Pin, unpin: PinOff, terminal: SquareTerminal, print: Printer, maximize: Maximize,
   filePlus: FilePlus, fileText: FileText, readerFont: Type, readerSize: ALargeSmall, readerWidth: MoveHorizontal, readerSpacing: UnfoldVertical,
-  note: NotebookPen,
+  note: NotebookPen, hash: Hash,
   mail: Mail, calendar: CalendarDays,
   palette: Palette, easel: Presentation, shot: Camera, shotFull: ScanLine, crop: Crop, pullRequest: GitPullRequest, pullRequestDraft: GitPullRequestDraft, alert: CircleAlert,
 } satisfies Record<string, LucideIcon>;

@@ -36,7 +36,9 @@ bool ExecuteShortcut(const std::shared_ptr<State>& state, Shortcut action) {
     case Shortcut::SplitFocusUp: if (!state->workspace->FocusSplitNeighbour(0,-1)) return false; break;
     case Shortcut::SplitFocusDown: if (!state->workspace->FocusSplitNeighbour(0,1)) return false; break;
     case Shortcut::SplitExpand: if (!state->workspace->ToggleSplitExpand()) return false; break;
-    case Shortcut::CopyUrl: state->workspace->CopyCleanLink(); break;
+    case Shortcut::CopyUrl: state->workspace->CopyActiveLink(LinkFormat::Clean); break;
+    case Shortcut::CopyMarkdown: state->workspace->CopyActiveLink(LinkFormat::Markdown); break;
+    case Shortcut::CopyRichLink: state->workspace->CopyActiveLink(LinkFormat::Rich); break;
     case Shortcut::Capture: StartCapturePicker(state); break;
     case Shortcut::Screenshot: CapturePage(state, false); break;
     case Shortcut::FullPageScreenshot: CapturePage(state, true); break;

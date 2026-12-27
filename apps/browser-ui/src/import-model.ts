@@ -8,10 +8,13 @@ export type DataType = 'tabs' | 'bookmarks' | 'history' | 'cookies' | 'passwords
 export type ImportProfile = { id: string; name: string };
 export type ImportSource = { id: ImportSourceId; name: string; profiles: ImportProfile[] };
 export type PasswordCounts = { found: number; ready: number; appBound: number; unreadable: number; skipped: number };
+/** Native text, or something this UI words itself. */
+export type ImportNote = string | { id: 'arcSkipped' | 'arcArchive' | 'arcNoSidebar'; count: number };
+export type ImportExtension = { id: string; name: string };
 export type ImportPreview = {
   label: string; tabs: number; bookmarks: number; spaces: number; history: number; cookies: number;
   folders: number; favorites: number; splits: number; archived: number; favicons: number;
-  passwords: PasswordCounts; notes: string[]; needsPrimaryPassword: boolean; wrongPrimaryPassword: boolean;
+  passwords: PasswordCounts; notes: ImportNote[]; extensions: ImportExtension[]; needsPrimaryPassword: boolean; wrongPrimaryPassword: boolean;
 };
 export type ImportReport = {
   label: string; tabs?: number; bookmarks?: number; spaces?: number; history?: number;
@@ -80,6 +83,33 @@ export function parseProfile(raw: string): ImportProfile | null {
   const p = value.profile;
   return typeof p.id === 'string' && /^\d{1,3}$/.test(p.id) ? { id: p.id, name: text(p.name, 120) || 'Profile' } : null;
 }
+const NOTE_IDS = ['arcSkipped', 'arcArchive', 'arcNoSidebar'] as const;
+function parseNotes(value: unknown): ImportNote[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 12).flatMap((item): ImportNote[] => {
+    if (isObject(item)) {
+      const id = NOTE_IDS.find(known => known === item.id);
+      return id ? [{ id, count: count(item.count) }] : [];
+    }
+    const line = text(item);
+    return line ? [line] : [];
+  });
+}
+function parseExtensions(value: unknown): ImportExtension[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 40).flatMap(item => isObject(item) && typeof item.id === 'string' && /^[a-p]{32}$/.test(item.id) && text(item.name, 120)
+    ? [{ id: item.id, name: text(item.name, 120) }] : []);
+}
+export function noteText(note: ImportNote, t: Translate): string {
+  if (typeof note === 'string') return note;
+  if (note.id === 'arcSkipped') return t('import.note.arcSkipped', { count: note.count });
+  return t(note.id === 'arcArchive' ? 'import.note.arcArchive' : 'import.note.arcNoSidebar');
+}
+/** Where each Chromium browser exports its passwords: a page address, or a path through its menus. */
+export function passwordExportPlace(source: ImportSourceId, t: Translate): string {
+  if (source === 'edge') return t('import.passwords.edgePlace');
+  return source === 'arc' ? 'arc://password-manager/settings' : 'chrome://password-manager/settings';
+}
 export function parsePreview(raw: string): ImportPreview | null {
   const v: unknown = JSON.parse(raw);
   if (!isObject(v) || !('label' in v)) return null;  // "{}": the person closed the picker.
@@ -88,7 +118,7 @@ export function parsePreview(raw: string): ImportPreview | null {
     label: text(v.label, 40), tabs: count(v.tabs), bookmarks: count(v.bookmarks), spaces: count(v.spaces), history: count(v.history), cookies: count(v.cookies),
     folders: count(v.folders), favorites: count(v.favorites), splits: count(v.splits), archived: count(v.archived), favicons: count(v.favicons),
     passwords: { found: count(p.found), ready: count(p.ready), appBound: count(p.appBound), unreadable: count(p.unreadable), skipped: count(p.skipped) },
-    notes: Array.isArray(v.notes) ? v.notes.slice(0, 12).map(n => text(n)).filter(Boolean) : [],
+    notes: parseNotes(v.notes), extensions: parseExtensions(v.extensions),
     needsPrimaryPassword: v.needsPrimaryPassword === true, wrongPrimaryPassword: v.wrongPrimaryPassword === true,
   };
 }

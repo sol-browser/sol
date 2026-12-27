@@ -4,7 +4,7 @@
     "description": "Settings window, navigation and main menu."
   },
   "settings.section.general": {
-    "defaultMessage": "Default browser"
+    "defaultMessage": "General"
   },
   "settings.category.browser": {
     "defaultMessage": "Browser"
@@ -16,7 +16,7 @@
     "defaultMessage": "Profiles & data"
   },
   "settings.category.integrations": {
-    "defaultMessage": "Integrations & extensions"
+    "defaultMessage": "Integrations"
   },
   "settings.category.about": {
     "defaultMessage": "About Sol"
@@ -33,23 +33,14 @@
   "settings.section.search": {
     "defaultMessage": "Search"
   },
-  "settings.section.siteSearch": {
-    "defaultMessage": "Manage search engines and site search"
-  },
   "settings.section.downloads": {
     "defaultMessage": "Downloads"
   },
   "settings.section.startup": {
     "defaultMessage": "On startup"
   },
-  "settings.section.links": {
-    "defaultMessage": "Links"
-  },
   "settings.section.tabs": {
     "defaultMessage": "Tabs"
-  },
-  "settings.section.integrations": {
-    "defaultMessage": "Integrations"
   },
   "space.create.title": { "defaultMessage": "Create a Space" },
   "space.create.detail": { "defaultMessage": "A Space keeps its own tabs, pins and theme." },
@@ -145,7 +136,10 @@
     "defaultMessage": "Show your Windows screenshots here?"
   },
   "library.screenshotsOfferDetail": {
-    "defaultMessage": "Sol can list the pictures from your Screenshots folder (Win+Print Screen, the Snipping Tool) next to your downloads. You can change this in Settings."
+    "defaultMessage": "Sol can list the pictures from your Screenshots folder (Win+Print Screen, the Snipping Tool) next to your downloads. You can change this in the filter."
+  },
+  "library.screenshotsShow": {
+    "defaultMessage": "Show Windows screenshots here"
   },
   "library.screenshotsOfferYes": {
     "defaultMessage": "Show"
@@ -260,20 +254,11 @@
   "settings.section.profiles": {
     "defaultMessage": "Profiles"
   },
-  "settings.section.passwords": {
-    "defaultMessage": "Passwords"
-  },
   "settings.section.keyboard": {
     "defaultMessage": "Shortcuts"
   },
   "settings.section.import": {
     "defaultMessage": "Import"
-  },
-  "settings.section.releases": {
-    "defaultMessage": "What’s new"
-  },
-  "settings.general.description": {
-    "defaultMessage": "A few essentials to make Sol feel at home."
   },
   "settings.language.title": {
     "defaultMessage": "Interface language"
@@ -283,12 +268,6 @@
   },
   "settings.language.restart": {
     "defaultMessage": "Quit and reopen Sol to apply the language."
-  },
-  "settings.default.category": {
-    "defaultMessage": "BROWSER"
-  },
-  "settings.default.badge": {
-    "defaultMessage": "Default"
   },
   "settings.default.active": {
     "defaultMessage": "Sol is your default browser"
@@ -323,17 +302,11 @@
   "settings.default.opened": {
     "defaultMessage": "Choose “Set default” in Windows, then return here. Status refreshes automatically."
   },
-  "settings.notes.category": {
-    "defaultMessage": "NEW DOCUMENTS"
-  },
   "settings.notes.title": {
     "defaultMessage": "New Note opens in"
   },
   "settings.notes.description": {
     "defaultMessage": "Create a document from the command bar with New Note."
-  },
-  "settings.notes.provider": {
-    "defaultMessage": "Default Notes app"
   },
   "settings.notes.disabled": {
     "defaultMessage": "No provider enabled"
@@ -341,32 +314,11 @@
   "settings.extensions.title": {
     "defaultMessage": "Extensions"
   },
-  "settings.extensions.description": {
-    "defaultMessage": "Manage the extensions you’ve added to Sol."
-  },
-  "settings.extensions.manage": {
-    "defaultMessage": "Manage"
-  },
-  "settings.clock.category": {
-    "defaultMessage": "DATE AND TIME"
-  },
   "settings.clock.title": {
     "defaultMessage": "Time format"
   },
   "settings.clock.description": {
     "defaultMessage": "How times appear in History and Downloads."
-  },
-  "settings.clock.label": {
-    "defaultMessage": "Show times as"
-  },
-  "settings.clock.system": {
-    "defaultMessage": "Same as Windows ({example})"
-  },
-  "settings.clock.12": {
-    "defaultMessage": "12-hour ({example})"
-  },
-  "settings.clock.24": {
-    "defaultMessage": "24-hour ({example})"
   },
   "sidebar.label": {
     "defaultMessage": "Tabs and folders"
@@ -440,14 +392,8 @@
   "settings.preference.invalidKey": {
     "defaultMessage": "This key is not supported."
   },
-  "settings.preference.today": {
-    "defaultMessage": "TODAY"
-  },
   "settings.preference.autoArchive": {
     "defaultMessage": "Auto-archive idle tabs"
-  },
-  "settings.preference.autoArchiveDetail": {
-    "defaultMessage": "Keep Today tidy. Idle tabs move to Archive and can be restored, including split groups."
   },
   "settings.preference.archiveAfter": {
     "defaultMessage": "Archive tabs after"
@@ -455,14 +401,8 @@
   "settings.preference.never": {
     "defaultMessage": "Never"
   },
-  "settings.preference.archiveScope": {
-    "defaultMessage": "Shared across all spaces and windows. Pinned, Favorites, visible pages and protected media or unsaved work are kept."
-  },
   "settings.preference.unloadAfter": {
     "defaultMessage": "Free memory of tabs idle for"
-  },
-  "settings.preference.unloadDetail": {
-    "defaultMessage": "When Windows is low on memory, Sol may unload inactive tabs sooner. Choose Never to turn off automatic unloading. Unloaded tabs stay in the sidebar and reopen with saved history, scroll position and form contents where supported. Playing, visible and protected tabs stay loaded. Pinned and Favorites only unload on their saved page."
   },
   "settings.blocker.title": {
     "defaultMessage": "Block ads and trackers",
@@ -476,54 +416,21 @@
     "defaultMessage": "Load saved tabs when you point at them",
     "description": "Settings > Tabs: hover preload of unloaded Pinned tabs and Favorites."
   },
-  "settings.preference.preloadHoverDetail": {
-    "defaultMessage": "An unloaded Pinned tab or Favorite starts loading when you rest the pointer on it, so it opens faster. The site sees the visit before you click. Not opened within 10 minutes, it leaves memory again.",
-    "description": "Settings > Tabs: hover preload of unloaded Pinned tabs and Favorites."
-  },
-  "settings.preference.developerHeading": { "defaultMessage": "Developer mode" },
   "settings.preference.developerMode": { "defaultMessage": "Developer mode for local sites" },
-  "settings.preference.developerModeDetail": { "defaultMessage": "Show the toolbar automatically on localhost, 127.0.0.1 and [::1]. Site controls let you switch it on or off for each port. These pages reload without cache and stay open without automatic unloading or archiving." },
   "settings.preference.autoPip": {
     "defaultMessage": "Automatic picture-in-picture"
-  },
-  "settings.preference.autoPipDetail": {
-    "defaultMessage": "When you leave a tab that is playing a video with sound, the video keeps playing in a small floating window. It closes when you return. Turn it on for single sites from the site controls in the address bar."
   },
   "settings.preference.pip": {
     "defaultMessage": "Picture-in-picture button on videos"
   },
-  "settings.preference.pipDetail": {
-    "defaultMessage": "Show a small button at the edge of a video while the pointer is over it. Applies to pages opened after the change."
-  },
-  "settings.preference.searchCategory": {
-    "defaultMessage": "SEARCH ENGINE"
-  },
-  "settings.preference.searchTitle": {
-    "defaultMessage": "Search from the address bar"
-  },
-  "settings.preference.searchDetail": {
-    "defaultMessage": "Choose where search queries go. Website addresses and saved-tab suggestions keep working as usual."
-  },
   "settings.preference.searchEngine": {
     "defaultMessage": "Default search engine"
-  },
-  "settings.preference.searchScope": {
-    "defaultMessage": "Changes apply to all windows in this profile."
   },
   "settings.preference.suggestions": {
     "defaultMessage": "Google search suggestions"
   },
   "settings.preference.suggestionsDetail": {
     "defaultMessage": "While Google is selected, send search text to Google for completions. Cookies and page addresses are excluded."
-  },
-  "settings.preference.siteSearchDetail": {
-    "defaultMessage": "Set site shortcuts and choose how to activate them."
-  },
-  "settings.preference.manage": {
-    "defaultMessage": "Manage"
-  },
-  "settings.preference.location": {
-    "defaultMessage": "LOCATION"
   },
   "settings.preference.saveTo": {
     "defaultMessage": "Save downloads to"
@@ -537,41 +444,20 @@
   "settings.preference.changeFolder": {
     "defaultMessage": "Change folder"
   },
-  "settings.preference.useSystemFolder": {
-    "defaultMessage": "Use system folder"
-  },
   "settings.preference.askLocation": {
     "defaultMessage": "Ask where to save each file"
   },
   "settings.preference.askLocationDetail": {
     "defaultMessage": "Choose a location and filename before the download starts."
   },
-  "settings.preference.libraryScreenshots": {
-    "defaultMessage": "Show Windows screenshots in Library"
-  },
-  "settings.preference.libraryScreenshotsDetail": {
-    "defaultMessage": "List the pictures from your Screenshots folder next to your downloads."
-  },
-  "settings.preference.littleCategory": {
-    "defaultMessage": "LITTLE SOL"
-  },
-  "settings.preference.littleTitle": {
-    "defaultMessage": "Quick looks without new tabs"
-  },
-  "settings.preference.littleDetail": {
-    "defaultMessage": "Keep a page with Open in Space, or close the window when you are done."
-  },
   "settings.preference.littleHotkey": {
     "defaultMessage": "Global shortcut"
-  },
-  "settings.preference.littleChangeShortcut": {
-    "defaultMessage": "Change shortcut"
   },
   "settings.preference.keyboardLittleSol": {
     "defaultMessage": "Open Little Sol from any app"
   },
   "settings.preference.keyboardGlobal": {
-    "defaultMessage": "Global"
+    "defaultMessage": "Works from any app."
   },
   "settings.preference.keyboardLittleSolDisabled": {
     "defaultMessage": "The global shortcut is off. Enable it in Browser → Links."
@@ -588,14 +474,8 @@
   "settings.preference.littleClick": {
     "defaultMessage": "Open links with Ctrl+Alt+click"
   },
-  "settings.preference.littleClickDetail": {
-    "defaultMessage": "Hold Ctrl+Alt while you click a link on a page."
-  },
   "settings.routes.title": {
     "defaultMessage": "Air Traffic Control"
-  },
-  "settings.routes.detail": {
-    "defaultMessage": "Sol checks links from other apps against these rules from top to bottom and uses the first match."
   },
   "settings.routes.recent": {
     "defaultMessage": "Most recent Space"
@@ -603,26 +483,11 @@
   "settings.routes.missing": {
     "defaultMessage": "Space unavailable"
   },
-  "settings.routes.rule": {
-    "defaultMessage": "Rule {number}"
-  },
   "settings.routes.match": {
     "defaultMessage": "Match"
   },
-  "settings.routes.contains": {
-    "defaultMessage": "URL contains"
-  },
-  "settings.routes.exact": {
-    "defaultMessage": "URL equals"
-  },
-  "settings.routes.regex": {
-    "defaultMessage": "URL matches regex"
-  },
   "settings.routes.address": {
     "defaultMessage": "Address or text"
-  },
-  "settings.routes.destination": {
-    "defaultMessage": "Open in"
   },
   "settings.routes.up": {
     "defaultMessage": "Move rule up"
@@ -639,20 +504,8 @@
   "settings.routes.fallback": {
     "defaultMessage": "When no rule matches"
   },
-  "settings.routes.invalid": {
-    "defaultMessage": "Enter text for each rule. For an exact match, enter the full HTTP(S) address."
-  },
-  "settings.preference.startupCategory": {
-    "defaultMessage": "WHEN SOL STARTS"
-  },
   "settings.preference.startupTitle": {
-    "defaultMessage": "Start your way"
-  },
-  "settings.preference.startupDetail": {
-    "defaultMessage": "Your saved tabs, folders and spaces are kept with every option."
-  },
-  "settings.preference.startupLabel": {
-    "defaultMessage": "Startup behavior"
+    "defaultMessage": "When Sol starts"
   },
   "settings.preference.startupRestore": {
     "defaultMessage": "Restore workspace"
@@ -684,9 +537,6 @@
   "settings.preference.startupNote": {
     "defaultMessage": "Applies on the next start. Links opened from other apps open directly."
   },
-  "settings.preference.keyboardCategory": {
-    "defaultMessage": "KEYBOARD"
-  },
   "settings.preference.keyboardTitle": {
     "defaultMessage": "Browser shortcuts"
   },
@@ -695,6 +545,9 @@
   },
   "settings.preference.keyboardDetail": {
     "defaultMessage": "Click a shortcut and press a new combination. Escape cancels. System and space shortcuts keep their defaults."
+  },
+  "settings.preference.keyboardNone": {
+    "defaultMessage": "Not set"
   },
   "settings.preference.keyboardFixed": {
     "defaultMessage": "Fixed shortcut"
@@ -707,9 +560,6 @@
   },
   "settings.preference.keyboardRecord": {
     "defaultMessage": "Press keys…"
-  },
-  "settings.preference.keyboardResetOne": {
-    "defaultMessage": "Reset shortcut"
   },
   "settings.preference.hours": {
     "defaultMessage": "{count, plural, one {# hour} other {# hours}}"
@@ -726,59 +576,14 @@
   "settings.preference.keyboardDefault": {
     "defaultMessage": "Default: {keys}"
   },
-  "settings.preference.keyboardResetAction": {
-    "defaultMessage": "Reset {action} shortcut"
-  },
-  "settings.description.releases": {
-    "defaultMessage": "Every release, a little better. The notes live on our website."
-  },
-  "settings.description.search": {
-    "defaultMessage": "Find things with your preferred search engine."
-  },
-  "settings.description.siteSearch": {
-    "defaultMessage": "Search your sites directly from the command bar."
-  },
-  "settings.description.downloads": {
-    "defaultMessage": "Keep new downloads where you want them."
-  },
-  "settings.description.startup": {
-    "defaultMessage": "Choose what opens when you start Sol."
-  },
-  "settings.description.links": {
-    "defaultMessage": "Little Sol is a small window for quick looks at a link."
-  },
-  "settings.description.tabs": {
-    "defaultMessage": "Keep Today tidy without losing your saved tabs."
-  },
-  "settings.description.integrations": {
-    "defaultMessage": "Choose which services Sol integrates with across all tabs and windows."
-  },
-  "settings.description.keyboard": {
-    "defaultMessage": "Make familiar actions feel natural."
-  },
-  "settings.description.passwords": {
-    "defaultMessage": "Your sign-ins, kept with the right profile."
-  },
-  "settings.description.profiles": {
-    "defaultMessage": "Keep work, personal browsing and website accounts separate."
-  },
   "settings.description.import": {
     "defaultMessage": "Move in from Zen, Chrome, Edge or Arc."
-  },
-  "settings.description.appearance": {
-    "defaultMessage": "Make {space} your own."
-  },
-  "settings.description.appearanceDefault": {
-    "defaultMessage": "Make your space your own."
   },
   "settings.appearance.addressBar": {
     "defaultMessage": "Address bar"
   },
   "settings.appearance.space": {
     "defaultMessage": "Your space"
-  },
-  "settings.appearance.windows": {
-    "defaultMessage": "ALL WINDOWS"
   },
   "settings.appearance.background": {
     "defaultMessage": "Window background"
@@ -787,16 +592,10 @@
     "defaultMessage": "Let the desktop show softly through the sidebar and top bar, tinted with your space color."
   },
   "settings.appearance.material": {
-    "defaultMessage": "Background material"
+    "defaultMessage": "Material"
   },
   "settings.appearance.solid": {
     "defaultMessage": "Solid"
-  },
-  "settings.appearance.mica": {
-    "defaultMessage": "Mica (desktop wallpaper)"
-  },
-  "settings.appearance.acrylic": {
-    "defaultMessage": "Acrylic (windows behind)"
   },
   "settings.appearance.requirement": {
     "defaultMessage": "Needs Windows 11 version 22H2 or later."
@@ -806,15 +605,6 @@
   },
   "settings.appearance.transparency": {
     "defaultMessage": "Transparency"
-  },
-  "settings.appearance.transparencyValue": {
-    "defaultMessage": "{value}%"
-  },
-  "settings.appearance.inactive": {
-    "defaultMessage": "Windows shows a solid color while Sol is not the active window."
-  },
-  "settings.releases.description": {
-    "defaultMessage": "See what’s new in this version and every earlier one on sol-browser.app."
   },
   "settings.releases.open": {
     "defaultMessage": "Open release notes"
@@ -958,6 +748,12 @@
   "command.action.print": {
     "defaultMessage": "Print Page"
   },
+  "command.action.copyMarkdown": {
+    "defaultMessage": "Copy as Markdown"
+  },
+  "command.action.copyRichLink": {
+    "defaultMessage": "Copy as Rich Link"
+  },
   "command.action.copyUrl": {
     "defaultMessage": "Copy Link Without Trackers"
   },
@@ -1063,12 +859,6 @@
   "translation.back": {
     "defaultMessage": "Back"
   },
-  "settings.section.languages": {
-    "defaultMessage": "Languages"
-  },
-  "settings.description.languages": {
-    "defaultMessage": "Choose how Sol translates web pages."
-  },
   "settings.translation.target": {
     "defaultMessage": "Translate pages into"
   },
@@ -1102,6 +892,30 @@
   "translation.selectionError": {
     "defaultMessage": "The selected text could not be translated."
   },
+  "qr.title": {
+    "defaultMessage": "QR code"
+  },
+  "qr.label": {
+    "defaultMessage": "QR code for {address}"
+  },
+  "qr.close": {
+    "defaultMessage": "Close"
+  },
+  "qr.copy": {
+    "defaultMessage": "Copy"
+  },
+  "qr.save": {
+    "defaultMessage": "Save"
+  },
+  "qr.error": {
+    "defaultMessage": "Could not create the picture."
+  },
+  "qr.local": {
+    "defaultMessage": "Only this computer can open this address."
+  },
+  "qr.tooLong": {
+    "defaultMessage": "This address is too long for a QR code."
+  },
   "translation.selectionCopy": {
     "defaultMessage": "Copy translation"
   },
@@ -1122,9 +936,6 @@
   },
   "settings.translation.addKnown": {
     "defaultMessage": "Add a language"
-  },
-  "settings.translation.chooseKnown": {
-    "defaultMessage": "Choose a language"
   },
   "settings.translation.removeKnown": {
     "defaultMessage": "Remove {language} from languages you know"
@@ -1345,50 +1156,8 @@
   "space.renameNamed": {
     "defaultMessage": "Rename space {name}"
   },
-  "settings.password.category": {
-    "defaultMessage": "PASSWORDS"
-  },
-  "settings.password.title": {
-    "defaultMessage": "A home for your sign-ins"
-  },
-  "settings.password.detail": {
-    "defaultMessage": "Save passwords when you sign in, then fill them on your next visit. Each browsing profile keeps its own passwords."
-  },
-  "settings.password.profile": {
-    "defaultMessage": "Browsing profile"
-  },
-  "settings.password.unavailable": {
-    "defaultMessage": "Password management is available in a regular browsing window."
-  },
   "settings.password.saved": {
     "defaultMessage": "Saved passwords"
-  },
-  "settings.password.manage": {
-    "defaultMessage": "Search, add, edit or remove passwords."
-  },
-  "settings.password.manageProfile": {
-    "defaultMessage": "Search, add, edit or remove passwords in {name}."
-  },
-  "settings.password.open": {
-    "defaultMessage": "Open manager"
-  },
-  "settings.password.saving": {
-    "defaultMessage": "Saving and sign-in"
-  },
-  "settings.password.savingDetail": {
-    "defaultMessage": "Manage password saving, automatic sign-in and sites you’ve excluded."
-  },
-  "settings.password.configure": {
-    "defaultMessage": "Configure"
-  },
-  "settings.password.protected": {
-    "defaultMessage": "Protected on this computer"
-  },
-  "settings.password.protectedDetail": {
-    "defaultMessage": "Passwords are stored locally in Chromium’s encrypted password store. Windows may ask you to verify your identity before showing or changing a password."
-  },
-  "settings.password.privacy": {
-    "defaultMessage": "Private browsing does not save new passwords. To use your passwords on your other PCs, turn on Sync."
   },
   "settings.section.sync": {
     "defaultMessage": "Sync",
@@ -1725,6 +1494,12 @@
   "native.menu.CloseWindow": {
     "defaultMessage": "Close Window"
   },
+  "native.menu.CopyMarkdown": {
+    "defaultMessage": "Copy as Markdown"
+  },
+  "native.menu.CopyRichLink": {
+    "defaultMessage": "Copy as Rich Link"
+  },
   "native.menu.CopyLink": {
     "defaultMessage": "Copy Link"
   },
@@ -1809,6 +1584,9 @@
   "native.sidebar.WebsiteTitle": {
     "defaultMessage": "Use Website Title"
   },
+  "native.sidebar.Volume": {
+    "defaultMessage": "Volume"
+  },
   "native.sidebar.Unmute": {
     "defaultMessage": "Unmute"
   },
@@ -1847,6 +1625,9 @@
   },
   "native.sidebar.MoveTo": {
     "defaultMessage": "Move to"
+  },
+  "native.sidebar.KeepLoaded": {
+    "defaultMessage": "Keep loaded"
   },
   "native.sidebar.Unload": {
     "defaultMessage": "Unload Tab"
@@ -2296,7 +2077,7 @@
     "defaultMessage": "No site searches. Add one to get started."
   },
   "settings.site.key": {
-    "defaultMessage": "Keyboard shortcut"
+    "defaultMessage": "Activation key"
   },
   "settings.site.keyDetail": {
     "defaultMessage": "In the command bar, press this key after a site shortcut to search that site."
@@ -2333,12 +2114,6 @@
   },
   "settings.site.actions": {
     "defaultMessage": "Actions for {name}"
-  },
-  "settings.profile.category": {
-    "defaultMessage": "YOUR BROWSING IDENTITIES"
-  },
-  "settings.profile.title": {
-    "defaultMessage": "A little separation."
   },
   "settings.profile.description": {
     "defaultMessage": "Keep work, personal browsing and different accounts in their own place."
@@ -2601,10 +2376,6 @@
   "site.volume": { "defaultMessage": "Volume" },
   "site.volumeValue": { "defaultMessage": "{percent}%" },
   "site.volumeReset": { "defaultMessage": "Back to 100%" },
-  "settings.preference.volumeHeading": { "defaultMessage": "Site volume" },
-  "settings.preference.volumeDetail": { "defaultMessage": "Each of these sites plays at its own volume in every tab. Change it in the site’s controls." },
-  "settings.preference.volumeReset": { "defaultMessage": "Reset" },
-  "settings.preference.volumeResetSite": { "defaultMessage": "Reset volume for {site}" },
   "developer.portrait": { "defaultMessage": "Portrait capture" },
   "developer.capture": { "defaultMessage": "Take screenshot" },
   "developer.padding": { "defaultMessage": "Padding" },
@@ -2862,6 +2633,12 @@
   "native.shortcut.Print": {
     "defaultMessage": "Print"
   },
+  "native.shortcut.CopyMarkdown": {
+    "defaultMessage": "Copy as Markdown"
+  },
+  "native.shortcut.CopyRichLink": {
+    "defaultMessage": "Copy as rich link"
+  },
   "native.shortcut.CopyUrl": {
     "defaultMessage": "Copy address without trackers"
   },
@@ -3069,9 +2846,6 @@
   },
   "import.again": {
     "defaultMessage": "Import something else"
-  },
-  "import.fileCategory": {
-    "defaultMessage": "FROM A FILE"
   },
   "import.file": {
     "defaultMessage": "Import a file"
@@ -3341,7 +3115,70 @@
     "defaultMessage": "What to bring"
   },
   "welcome.import.arc": {
-    "defaultMessage": "Spaces bring their Arc profile assignments. History and passwords come from the selected Arc profile and go to Sol’s Default profile."
+    "defaultMessage": "The Arc profile you pick becomes your main profile in Sol, with its history and passwords. Other Arc profiles stay separate."
+  },
+  "welcome.import.signIns": {
+    "defaultMessage": "You will need to sign in to websites again."
+  },
+  "welcome.import.moreDetail": {
+    "defaultMessage": "This part is in Sol now. A couple of things need your hand."
+  },
+  "welcome.passwords.title": {
+    "defaultMessage": "Bring your passwords"
+  },
+  "welcome.passwords.detail": {
+    "defaultMessage": "{name} locks {count, plural, one {# password} other {# passwords}} so that no other app can read them. It can save them to a file for Sol."
+  },
+  "welcome.passwords.open": {
+    "defaultMessage": "In {name}, open"
+  },
+  "welcome.passwords.export": {
+    "defaultMessage": "Export the passwords and save the file."
+  },
+  "welcome.passwords.pick": {
+    "defaultMessage": "Come back here and choose that file."
+  },
+  "welcome.passwords.choose": {
+    "defaultMessage": "Choose file"
+  },
+  "welcome.passwords.empty": {
+    "defaultMessage": "There are no passwords in this file."
+  },
+  "welcome.passwords.saved": {
+    "defaultMessage": "{count, plural, one {# password is in Sol} other {# passwords are in Sol}}"
+  },
+  "welcome.passwords.deleteFile": {
+    "defaultMessage": "Now delete that file: the passwords in it can be read by anyone."
+  },
+  "welcome.extensions.title": {
+    "defaultMessage": "Your extensions"
+  },
+  "welcome.extensions.detail": {
+    "defaultMessage": "Extensions have to be added again. Pick the ones you want: their store pages will wait in your Today tabs."
+  },
+  "welcome.extensions.add": {
+    "defaultMessage": "{count, plural, one {Prepare # page} other {Prepare # pages}}"
+  },
+  "import.note.arcSkipped": {
+    "defaultMessage": "{count, plural, one {# Arc entry was left out} other {# Arc entries were left out}}: not a web page, a duplicate or no longer in the sidebar."
+  },
+  "import.note.arcArchive": {
+    "defaultMessage": "Some of Arc’s archived tabs could not be read."
+  },
+  "import.note.arcNoSidebar": {
+    "defaultMessage": "Arc’s sidebar file was not found, so only the open tabs come over. To restore Spaces, choose an Arc sidebar file."
+  },
+  "import.passwords.edgePlace": {
+    "defaultMessage": "Settings → Passwords"
+  },
+  "import.passwords.locked": {
+    "defaultMessage": "{count, plural, one {# password} other {# passwords}} can be read only by {name} itself. Export them there ({place}), then choose the file here."
+  },
+  "import.extensions.title": {
+    "defaultMessage": "Extensions from {name}"
+  },
+  "import.extensions.detail": {
+    "defaultMessage": "Extensions have to be added again. Their store pages open as Today tabs."
   },
   "welcome.import.primary": {
     "defaultMessage": "{name} keeps its passwords behind a Primary Password. Enter it to bring them; it is used once and not kept."
@@ -3917,6 +3754,12 @@
   "native.window.ClipboardBusy": {
     "defaultMessage": "The clipboard is busy. Try again."
   },
+  "native.window.CopiedMarkdown": {
+    "defaultMessage": "Copied as Markdown"
+  },
+  "native.window.CopiedRich": {
+    "defaultMessage": "Copied as a rich link"
+  },
   "native.window.CopyFailed": {
     "defaultMessage": "Could not copy the page address"
   },
@@ -3940,6 +3783,18 @@
   },
   "native.window.BoostLoaded": {
     "defaultMessage": "Boost loaded"
+  },
+  "native.window.QrCopied": {
+    "defaultMessage": "QR code copied"
+  },
+  "native.window.QrSaved": {
+    "defaultMessage": "QR code saved"
+  },
+  "native.window.QrError": {
+    "defaultMessage": "Could not copy or save the QR code."
+  },
+  "native.window.QrDialog": {
+    "defaultMessage": "Save QR code"
   },
   "native.window.CaptureSaved": {
     "defaultMessage": "Screenshot saved"
@@ -4431,14 +4286,8 @@
   "settings.appearance.layoutTop": {
     "defaultMessage": "Top bar"
   },
-  "settings.appearance.layoutTopDetail": {
-    "defaultMessage": "Address in the middle of a bar above the page."
-  },
   "settings.appearance.layoutSidebar": {
     "defaultMessage": "Sidebar"
-  },
-  "settings.appearance.layoutSidebarDetail": {
-    "defaultMessage": "Address at the top of the sidebar, no top bar. Window buttons appear when you touch the top edge."
   },
   "native.menu.NewEasel": {
     "defaultMessage": "New Easel"
@@ -4736,5 +4585,95 @@
   },
   "easel.hint": {
     "defaultMessage": "Pick a tool, or paste text, a link or a picture"
+  },
+  "settings.search.placeholder": {
+    "defaultMessage": "Find a setting"
+  },
+  "settings.search.clear": {
+    "defaultMessage": "Clear search"
+  },
+  "settings.search.results": {
+    "defaultMessage": "Search results"
+  },
+  "settings.search.open": {
+    "defaultMessage": "Open"
+  },
+  "settings.search.nothing": {
+    "defaultMessage": "Nothing found"
+  },
+  "settings.search.nothingDetail": {
+    "defaultMessage": "Try another word, for example “startup” or “shortcut”."
+  },
+  "settings.search.count": {
+    "defaultMessage": "{count, plural, one {# setting found} other {# settings found}}"
+  },
+  "settings.reset.one": {
+    "defaultMessage": "Changed. Restore the default"
+  },
+  "settings.reset.named": {
+    "defaultMessage": "Restore the default: {setting}"
+  },
+  "settings.reset.page": {
+    "defaultMessage": "Reset section"
+  },
+  "settings.saveFailed": {
+    "defaultMessage": "Couldn’t save this change. The previous value is back."
+  },
+  "settings.group.dateTime": {
+    "defaultMessage": "Date and time"
+  },
+  "settings.group.development": {
+    "defaultMessage": "Development"
+  },
+  "settings.group.littleSol": {
+    "defaultMessage": "Little Sol"
+  },
+  "settings.group.today": {
+    "defaultMessage": "Today tabs"
+  },
+  "settings.group.layout": {
+    "defaultMessage": "Layout"
+  },
+  "settings.group.notes": {
+    "defaultMessage": "New documents"
+  },
+  "settings.group.spaces": {
+    "defaultMessage": "Spaces"
+  },
+  "settings.preference.developerModeShort": {
+    "defaultMessage": "Shows the toolbar automatically on localhost, 127.0.0.1 and [::1]."
+  },
+  "settings.preference.autoArchiveShort": {
+    "defaultMessage": "You can restore them from Archive. Pinned, Favorites and visible tabs stay."
+  },
+  "settings.preference.unloadShort": {
+    "defaultMessage": "They stay in the sidebar and reopen where you left off. When Windows runs low on memory, Sol may do this sooner."
+  },
+  "settings.preference.preloadHoverShort": {
+    "defaultMessage": "A saved tab opens faster, but its site sees the visit before you click."
+  },
+  "settings.preference.autoPipShort": {
+    "defaultMessage": "A video with sound keeps playing in a small window when you leave its tab."
+  },
+  "settings.preference.pipShort": {
+    "defaultMessage": "Appears at the edge of a video under the pointer. Applies to pages opened after the change."
+  },
+  "settings.preference.searchEngineDetail": {
+    "defaultMessage": "For searches from the address bar and the command bar."
+  },
+  "settings.preference.keyboardChangeKeys": {
+    "defaultMessage": "Change a shortcut"
+  },
+  "settings.appearance.transparencyDetail": {
+    "defaultMessage": "More lets more of the desktop through."
+  },
+  "settings.appearance.transparencyUnavailable": {
+    "defaultMessage": "Available with Mica and Acrylic."
+  },
+  "settings.import.browser": {
+    "defaultMessage": "Import from another browser"
+  },
+  "settings.version.title": {
+    "defaultMessage": "Sol version"
   }
 }
