@@ -1,12 +1,13 @@
-# Builds Sol and runs its unit tests on every push to main and every pull
-# request. A version tag (v1.2.3) also packs Sol with Velopack and attaches the
-# setup and the update feed to a draft release. Installed copies see the update
-# once a maintainer publishes the release.
+# Builds Sol and runs its unit tests on every push to dev and every pull
+# request. Once dev is green, the release branch moves to that commit and gets a
+# version tag (v1.2.3): the tag's build also packs Sol with Velopack and attaches
+# the setup and the update feed to a draft release. Installed copies see the
+# update once a maintainer publishes the release.
 name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -24,6 +25,18 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+
+      - name: Check the tag is on the release branch
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/release...$GITHUB_SHA" --jq .status)
+          case "$status" in
+            identical|behind) ;;
+            *) echo "::error::$GITHUB_REF_NAME is not on the release branch ($status)"; exit 1 ;;
+          esac
 
       - uses: actions/setup-node@v7
         with:

@@ -193,7 +193,7 @@ export function ImportSettings({ disabled, profileName = 'Default' }: { disabled
         {extensions.map(item => <label key={item.id} className="import-type">
           <input type="checkbox" checked={!skipped.includes(item.id)}
             onChange={event => { const on = event.target.checked; setSkipped(list => on ? list.filter(id => id !== item.id) : [...list, item.id]); }} />
-          <span><strong>{item.name}</strong></span>
+          <strong>{item.name}</strong>
         </label>)}
       </fieldset>
       <div className="settings-card-actions">

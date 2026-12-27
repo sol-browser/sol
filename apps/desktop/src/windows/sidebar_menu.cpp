@@ -47,10 +47,10 @@ void SidebarMenu::Fill(MenuPopup::Builder& menu, const std::vector<SidebarMenuIt
     if (item.label.empty()) { menu.Separator(); continue; }
     if (item.volume >= 0) {
       menu.Slider(Label(item.label), "volume", {kSiteVolumeMin, kSiteVolumeMax, 5}, item.volume,
-          [weak = state_, origin = item.target](int percent, bool final) {
+          [weak = state_, origin = item.target](int percent, bool settled) {
             const auto state = weak.lock();
             if (!state) return;
-            if (!final) { ApplyVolumeToOrigin(state, origin, percent); return; }
+            if (!settled) { ApplyVolumeToOrigin(state, origin, percent); return; }
             SaveSiteVolume(state, origin, percent, [weak, origin](int code, const std::string&) {
               // Not saved: the pages go back to the volume the site has.
               if (const auto s = weak.lock(); s && code && s->session && s->session->preferences)

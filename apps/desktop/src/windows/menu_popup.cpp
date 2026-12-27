@@ -151,6 +151,15 @@ void MenuPopup::Open(Builder& builder, const CefPoint& at, const std::string& an
   if (!Show(levels_[0], rows_, at, true)) Close(false);
 }
 
+// How wide the menu must be for |row|: a slider's row keeps its width while the value changes.
+float MenuPopup::RowWidth(const MenuRow& row, bool icons, float max_width) {
+  if (row.separator) return 0;
+  if (!row.slider) return drawing_.Widths(row, icons, max_width).total;
+  auto widest = row;
+  widest.shortcut = Percent(row.slider->maximum);
+  return std::max(std::min(240.f, max_width), drawing_.Widths(widest, icons, max_width).total);
+}
+
 bool MenuPopup::Show(Level& level, std::span<MenuRow> rows, CefPoint at, bool focus) {
   if (rows.empty() || !Ensure(level)) return false;
   const int index = level.index;
@@ -170,11 +179,7 @@ bool MenuPopup::Show(Level& level, std::span<MenuRow> rows, CefPoint at, bool fo
   const float max_width = static_cast<float>(std::clamp(work.width, 1, kMaxWidth));
   float width = std::min(180.f, max_width);
   for (const auto& row : rows) {
-    if (row.slider) {
-      auto widest = row;  // The menu keeps its width while the value changes.
-      widest.shortcut = Percent(row.slider->maximum);
-      width = std::max({width, std::min(240.f, max_width), drawing_.Widths(widest, level.icons, max_width).total});
-    } else if (!row.separator) width = std::max(width, drawing_.Widths(row, level.icons, max_width).total);
+    width = std::max(width, RowWidth(row, level.icons, max_width));
     level.tops.push_back(level.content_height);
     level.content_height += Height(row);
     level.states.push_back({row.enabled, row.separator});

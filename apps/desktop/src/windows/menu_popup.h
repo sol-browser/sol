@@ -85,6 +85,7 @@ class MenuPopup : public std::enable_shared_from_this<MenuPopup> {
   static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w, LPARAM l);
   LRESULT Accessible(Level& level, WPARAM w);
   bool Ensure(Level& level);
+  float RowWidth(const MenuRow& row, bool icons, float max_width);
   bool Show(Level& level, std::span<MenuRow> rows, CefPoint at, bool focus);
   void Hide(Level& level);
   bool Paint(Level& level);

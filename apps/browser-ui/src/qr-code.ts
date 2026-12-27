@@ -165,8 +165,8 @@ export function qrCode(text: string): boolean[][] | undefined {
   // Data runs in two-module columns from the bottom right, up and down in turn.
   const words = codewords(bytes, version, level);
   let at = 0;
-  for (let right = size - 1; right >= 1; right -= 2) {
-    if (right === 6) right = 5;
+  for (let edge = size - 1; edge >= 1; edge -= 2) {
+    const right = edge > 6 ? edge : edge - 1;  // The timing column (6) is skipped.
     for (let step = 0; step < size; ++step) for (let j = 0; j < 2; ++j) {
       const x = right - j, y = ((right + 1) & 2) === 0 ? size - 1 - step : step;
       if (fixed[y]![x] || at >= words.length * 8) continue;
@@ -205,7 +205,7 @@ export function qrPath(rows: readonly (readonly boolean[])[]) {
 /** The modules row by row, four to a hexadecimal digit. */
 export function qrDigits(rows: readonly (readonly boolean[])[]) {
   const bits = rows.flat().map(Number).join('');
-  return Array.from({ length: Math.ceil(bits.length / 4) }, (_, i) => parseInt(bits.slice(i * 4, i * 4 + 4).padEnd(4, '0'), 2).toString(16)).join('');
+  return Array.from({ length: Math.ceil(bits.length / 4) }, (_, i) => Number.parseInt(bits.slice(i * 4, i * 4 + 4).padEnd(4, '0'), 2).toString(16)).join('');
 }
 
 /** Whether only this computer can open the address. */
