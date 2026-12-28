@@ -127,6 +127,11 @@ void EmbeddedContent::SetDeveloperPages(std::set<int> pages) {
 }
 bool EmbeddedContent::BlocksPageActivation(int id) const {
   if (cold_cover_ && (presenting_id_ == -1 || id == leaving_id_)) return true;
+  // Chrome raises every new child window. LayoutLinkPeek may already have hidden
+  // it by then, and a raise of a hidden page reads as a request to select it.
+  constexpr unsigned long long kCreationRaiseMs = 2000;
+  if (const auto created = created_ms_.find(id); HasLinkPeek() && created != created_ms_.end() &&
+      GetTickCount64() - created->second < kCreationRaiseMs) return true;
   constexpr unsigned long long kSettleMs = 250;
   return id == leaving_id_ && !IsSplitPage(id) && (presenting_id_ != -1 || GetTickCount64() - left_ms_ < kSettleMs);
 }
@@ -715,6 +720,7 @@ void EmbeddedContent::UpdateCorners() {
 }
 void EmbeddedContent::OnCreated(CefRefPtr<CefBrowser> browser) {
   browsers_[browser->GetIdentifier()] = browser;
+  created_ms_[browser->GetIdentifier()] = GetTickCount64();
   ObservePresentation(browser);
   Shape(browser->GetHost()->GetWindowHandle());
   if (auto state = state_.lock(); state && state->workspace_mode)
@@ -871,6 +877,7 @@ void EmbeddedContent::OnClosed(int id) {
     else FinishPresentation(presentation_generation_, false);
   }
   presentations_.erase(id);
+  created_ms_.erase(id);
   if (fullscreen_id_ == id) {
     fullscreen_id_ = -1;
     ApplyFullscreenWindow(true);

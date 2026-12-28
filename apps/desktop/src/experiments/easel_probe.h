@@ -9,4 +9,6 @@ namespace red {
 // foreground window changed, and time and memory for ten cards refreshed one after another.
 // docs/easels.md has the results.
 void OnEaselProbeLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page, const std::string& url);
+// Private memory of Sol and its child processes, MiB.
+double ProbePrivateMiB();
 }

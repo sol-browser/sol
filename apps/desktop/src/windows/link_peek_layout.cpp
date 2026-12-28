@@ -230,6 +230,11 @@ void EmbeddedContent::ShapeLinkPeek(HWND handle) const {
 void EmbeddedContent::LayoutLinkPeek() {
   const auto state=state_.lock(); if (!state || !state->window || !HasLinkPeek()) return;
   const HWND root=state->window->GetWindowHandle();
+  // Chrome shows a new child again after OnCreated hid it. RaiseActive hides
+  // such pages for an ordinary tab; under a preview only this layout runs.
+  // While the preview itself is still being created (-2) its page is unknown.
+  if (link_peek_id_!=-2) for (const auto& [id,browser]:browsers_)
+    if (id!=link_peek_id_ && id!=link_peek_base_ && !IsSplitPage(id) && !pip_holds_.contains(id)) HidePage(id,browser->GetHost()->GetWindowHandle());
   if (link_peek_waiting_) {  // Nothing changes on screen until the frames are in.
     if (const auto preview=browsers_.find(link_peek_id_); preview!=browsers_.end()) ShowWindow(preview->second->GetHost()->GetWindowHandle(),SW_HIDE);
     return;

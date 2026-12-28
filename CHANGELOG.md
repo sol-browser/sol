@@ -17,6 +17,18 @@ One short line that sums up the release. Optional; the website shows it as the h
 New things first, smaller fixes under "### Fixes". Describe the result for the user, not the code.
 -->
 
+## 0.19.1 — 2026-12-28
+
+Fixes for tabs moved to a new window and for Link Peek.
+
+### Fixes
+
+- Fixed an edge case where a tab moved to a new window ignored clicks and
+  typing.
+- Fixed an edge case where a tab opened in the background from Link Peek
+  showed around the preview.
+- Fixed an edge case where closing another tab also closed Link Peek.
+
 ## 0.19.0 — 2026-12-27
 
 New Settings, and dark mode without the white flash.

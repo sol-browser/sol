@@ -16,6 +16,7 @@
 #include "easels/easel_live.h"
 #include "experiments/easel_board_probe.h"
 #include "experiments/easel_probe.h"
+#include "experiments/watch_probe.h"
 #include "experiments/reader_probe.h"
 #include "reader/reader_mode.h"
 #include "experiments/browsing_probe.h"
@@ -1060,6 +1061,8 @@ void Client::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
     if (!shell_ && !popup_ && !internal_page_) red::InstallBoosts(state_, browser);
     // Library → Boosts → Edit: the editor opens once the site is on screen (windows/boost_library.cpp).
     if (!shell_ && !popup_ && !internal_page_) red::OpenPendingBoostEditor(state_, browser);
+    // Before the status check: a kept profile may open on a page that is refused.
+    if (!shell_ && !popup_ && !foreign_ && !internal_page_) red::OnWatchProbeLoad(state_, browser);
     if (!shell_ && !popup_ && status >= 200 && status < 400) {
       if (state_->history && !foreign_) {
         const auto url = frame->GetURL().ToString();

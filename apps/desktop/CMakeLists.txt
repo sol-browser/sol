@@ -109,6 +109,7 @@ target_sources(${CEF_TARGET} PRIVATE src/experiments/browsing_probe.cpp
   src/experiments/audible_probe.cpp
   src/experiments/reader_probe.cpp
   src/experiments/easel_probe.cpp
+  src/experiments/watch_probe.cpp
   src/experiments/easel_board_probe.cpp
   src/reader/reader_mode.cpp
   src/easels/easel_store.cpp

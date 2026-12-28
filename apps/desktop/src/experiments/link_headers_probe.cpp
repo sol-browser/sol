@@ -102,6 +102,61 @@ void Park(std::weak_ptr<State> weak, std::string other) {
   at(4800, [](std::weak_ptr<State> weak, std::string) { Step(weak, "back"); });
   at(5200, [](std::weak_ptr<State> weak, std::string) { if (auto s = weak.lock()) s->link_headers_done = true; });
 }
+// Peek-tab mode: Ctrl+click a link inside the preview. The new background tab
+// must stay off screen (Chrome shows a new child again after Sol hid it), and
+// closing that tab must leave the preview open. Then closing the source tab
+// still closes its preview.
+void PeekTabStep(std::weak_ptr<State> weak, const char* name) {
+  auto state = weak.lock(); if (!state || !state->workspace || !state->window) return;
+  const HWND root = state->window->GetWindowHandle();
+  RECT client{}; GetClientRect(root, &client); MapWindowPoints(root, nullptr, reinterpret_cast<POINT*>(&client), 2);
+  int tabs = 0, on_screen = 0;
+  for (const auto& [id, browser] : state->browsers) {
+    if (browser->GetMainFrame()->GetURL().ToString().find("/other") == std::string::npos) continue;
+    ++tabs;
+    const HWND page = browser->GetHost()->GetWindowHandle();
+    RECT rect{}, shown{}; GetWindowRect(page, &rect);
+    if (IsWindowVisible(page) && IntersectRect(&shown, &rect, &client)) ++on_screen;
+  }
+  auto data = CefDictionaryValue::Create(); data->SetString("step", name);
+  data->SetBool("peek", state->workspace->HasLinkPeek());
+  data->SetBool("peek_focused", state->content && state->workspace->IsLinkPeekBrowser(state->content->GetIdentifier()));
+  data->SetInt("tabs", tabs); data->SetInt("on_screen", on_screen);
+  state->Record("peek_tab_step", data);
+}
+void CloseTab(const std::shared_ptr<State>& state, const std::string& part) {
+  const auto snapshot = state->workspace->Snapshot(); const auto nodes = snapshot->GetList("nodes");
+  for (size_t i = 0; nodes && i < nodes->GetSize(); ++i) if (const auto node = nodes->GetDictionary(i);
+      node->GetString("currentUrl").ToString().find(part) != std::string::npos || node->GetString("url").ToString().find(part) != std::string::npos) {
+    auto request = CefDictionaryValue::Create(); request->SetString("method", "tree.close"); request->SetString("id", node->GetString("id"));
+    request->SetDouble("expectedRevision", snapshot->GetDouble("treeRevision"));
+    state->workspace->Handle(request, [weak = std::weak_ptr<State>(state)](int code, const std::string&, CefRefPtr<CefDictionaryValue>) {
+      if (auto s = weak.lock()) { auto data = CefDictionaryValue::Create(); data->SetInt("code", code); s->Record("peek_tab_close", data); }
+    });
+    return;
+  }
+}
+void PeekTab(std::weak_ptr<State> weak) {
+  const auto at = [&](int ms, auto task) { CefPostDelayedTask(TID_UI, base::BindOnce(task, weak), ms); };
+  at(3500, [](std::weak_ptr<State> weak) { PeekTabStep(weak, "opened"); });
+  at(3600, [](std::weak_ptr<State> weak) {
+    auto s = weak.lock(); if (!s || !s->content) return;
+    for (const char* type : {"mousePressed", "mouseReleased"}) {
+      auto params = CefDictionaryValue::Create(); params->SetString("type", type); params->SetInt("modifiers", 2);
+      params->SetDouble("x", 60); params->SetDouble("y", 60); params->SetString("button", "left"); params->SetInt("clickCount", 1);
+      s->content->GetHost()->ExecuteDevToolsMethod(0, "Input.dispatchMouseEvent", params);
+    }
+  });
+  at(6000, [](std::weak_ptr<State> weak) { PeekTabStep(weak, "background"); });
+  at(6100, [](std::weak_ptr<State> weak) { if (auto s = weak.lock()) CloseTab(s, "/other"); });
+  at(8000, [](std::weak_ptr<State> weak) { PeekTabStep(weak, "tab_closed"); });
+  at(8100, [](std::weak_ptr<State> weak) { if (auto s = weak.lock(); s && s->workspace->HasLinkPeek()) CloseTab(s, "/source"); });
+  at(10000, [](std::weak_ptr<State> weak) { PeekTabStep(weak, "source_closed"); });
+  // Leave a page on screen for FinishProbe.
+  at(10100, [](std::weak_ptr<State> weak) {
+    if (auto s = weak.lock()) s->workspace->OpenLink(s->initial_url.substr(0, s->initial_url.rfind('/')) + "/finish", true); });
+  at(12000, [](std::weak_ptr<State> weak) { if (auto s = weak.lock()) s->link_headers_done = true; });
+}
 // Minimize mode: the visible page's native size before, while and after the
 // window is minimized (a page resized while minimized repaints on restore).
 void PageSize(std::weak_ptr<State> weak, const char* name) {
@@ -812,6 +867,8 @@ void TransferStep(std::weak_ptr<State> weak, CefRefPtr<CefBrowser> page, std::st
       const HWND handle = page->GetHost()->GetWindowHandle(); RECT r{};
       GetWindowRect(handle, &r);
       data->SetBool("active", window->content && window->content->IsSame(page)); data->SetBool("page_visible", IsWindowVisible(handle) != FALSE);
+      // A disabled page window still paints and runs scripts, but takes no mouse or keyboard input.
+      data->SetBool("page_enabled", IsWindowEnabled(handle) != FALSE);
       data->SetBool("window_visible", IsWindowVisible(window->window->GetWindowHandle()) != FALSE);
       data->SetBool("shown", window->content && window->content->IsSame(page) && IsWindowVisible(handle) && IsWindowVisible(window->window->GetWindowHandle()));
       data->SetInt("left", r.left); data->SetInt("top", r.top);
@@ -854,8 +911,8 @@ void Transfer(std::weak_ptr<State> weak, CefRefPtr<CefBrowser> page) {
       TreeRequest(s, activate);
     } });
   at(4800, [](std::weak_ptr<State> weak, CefRefPtr<CefBrowser> page) {
-    // A Link Peek open over the tab moves with it.
-    if (auto s = weak.lock()) {
+    // A Link Peek open over the tab moves with it (/source?plain moves the tab alone).
+    if (auto s = weak.lock(); s && !s->initial_url.ends_with("/source?plain")) {
       const auto url = page->GetMainFrame()->GetURL().ToString();
       auto d = CefDictionaryValue::Create(); d->SetBool("ok", s->workspace->RouteLinkPeek(page, url.substr(0, url.find("/source")) + "/peek", true));
       s->Record("transfer_peek_call", d);
@@ -918,6 +975,10 @@ void OnLinkHeadersProbeLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBr
   if (url.ends_with("/source?status")) { LinkStatus(std::weak_ptr<State>(state),page); return; }
   if (url.ends_with("/source?motion")) { ProbePageContainerMotion(state,page); return; }
   if (url.ends_with("/source?background")) { ProbePageBackground(state, page); return; }
+  if (url.ends_with("/source?peek-tab") && state->workspace) {
+    state->workspace->TogglePin(); CefPostDelayedTask(TID_UI, base::BindOnce(&Click, page), 1200);
+    PeekTab(std::weak_ptr<State>(state)); return;
+  }
   if (state->link_headers_minimize) { Minimize(std::weak_ptr<State>(state)); return; }
   if (state->link_headers_print) { Print(std::weak_ptr<State>(state), page); return; }
   if (state->link_headers_zoom) { Zoom(std::weak_ptr<State>(state), page); return; }

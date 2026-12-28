@@ -1853,7 +1853,10 @@ void WorkspaceController::OnClosed(int browser_id, const std::string& cef_url) {
   Publish();
 }
 void WorkspaceController::Close(const std::string& id, bool archive, Reply done) {
-  if (HasLinkPeek()) {
+  // Only the preview's source (or a pane shown beside it) takes the preview
+  // along; any other tab closes behind it.
+  if (HasLinkPeek() && (id == link_peek_opener_ || id == link_peek_id_ || id == tree_.active_id ||
+      std::any_of(tree_.splits.begin(), tree_.splits.end(), [&](const auto& split) { return split.Contains(id) && split.Contains(link_peek_opener_); }))) {
     DismissLinkPeek([weak=weak_from_this(),id,archive,done](bool closed) {
       if (auto self=weak.lock()) { if (closed) self->Close(id,archive,done); else if (done) done(409,"Close cancelled; preview kept",self->Snapshot()); }
     }); return;

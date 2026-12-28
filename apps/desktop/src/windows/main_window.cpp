@@ -185,6 +185,10 @@ class WindowDelegate final : public CefWindowDelegate {
       // A launcher shows once its command bar opens a page; a start from the notification area
       // shows only its Little Sol (FinishBackgroundStart).
       else if (state_->background_start != State::BackgroundStart::None) FinishBackgroundStart(state_, 200);
+      else if (state_->watch_probe) {
+        // Behind the user's windows and never active: this experiment runs while they work.
+        SetWindowPos(window->GetWindowHandle(), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+      }
       else if (!state_->little_launcher) {
         window->Show();
         // A private window opens over the window it was asked from (it starts its own
@@ -207,7 +211,7 @@ class WindowDelegate final : public CefWindowDelegate {
         const auto mode = CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-sidebar-peek").ToString();
         if (mode.empty() || mode == "child" || mode == "owned") sidebar_probe_timeout = 73000;
       }
-      if (state_->probe && !state_->input_probe && state_->lifecycle_mode != "hold" && state_->spotify_probe_slot.empty()) CefPostDelayedTask(TID_UI, base::BindOnce(&WindowDelegate::FinishProbe, CefRefPtr<WindowDelegate>(this)), state_->reader_probe ? (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-reader") == "toggle" ? 50000 : 240000) : state_->sidebar_perf_probe ? 150000 : state_->easel_probe ? 75000 : !state_->easel_board_probe.empty() ? (state_->easel_board_probe == "card" || state_->easel_board_probe == "live" ? 60000 : state_->easel_board_probe == "site" ? 100000 : 20000) : state_->video_frames_probe || state_->tab_volume_probe ? 60000 : state_->pip_probe && state_->initial_url.find("://music.youtube.com/") != std::string::npos ? 120000 : state_->sidebar_peek_probe ? sidebar_probe_timeout : proxy_auth_probe ? 37000 : state_->split_probe ? 105000 : state_->downloads_probe ? 60000 : state_->google_integrations_probe || state_->live_folders_probe || state_->organization_probe || state_->browsing_probe || state_->lifecycle_probe || state_->downloads_probe || state_->fullscreen_probe || state_->site_probe || !state_->history_probe.empty() || state_->tab_actions_probe || state_->audible_probe || state_->web_audio_probe || state_->downloads_page_probe || state_->extension_popup_probe || !state_->protocols_probe.empty() || state_->close_motion_probe || state_->sidebar_perf_probe || state_->pip_probe || state_->split_probe || state_->capture_mute_probe || state_->theme_probe || state_->spaces_probe || !state_->ua_brand_probe.empty() || state_->boost_probe || state_->menu_probe || state_->private_probe || state_->little_probe || state_->pin_probe || !state_->import_probe.empty() || state_->link_headers_tabmenu || state_->link_headers_inspect || state_->link_headers_transfer || state_->link_headers_cycles || state_->passwords_probe || state_->link_headers_discard || state_->link_headers_unload ? 30000 : 15000);
+      if (state_->probe && !state_->input_probe && state_->lifecycle_mode != "hold" && state_->spotify_probe_slot.empty()) CefPostDelayedTask(TID_UI, base::BindOnce(&WindowDelegate::FinishProbe, CefRefPtr<WindowDelegate>(this)), state_->reader_probe ? (CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-reader") == "toggle" ? 50000 : 240000) : state_->sidebar_perf_probe ? 150000 : state_->easel_probe ? 75000 : state_->watch_probe ? 5000 : !state_->easel_board_probe.empty() ? (state_->easel_board_probe == "card" || state_->easel_board_probe == "live" ? 60000 : state_->easel_board_probe == "site" ? 100000 : 20000) : state_->video_frames_probe || state_->tab_volume_probe ? 60000 : state_->pip_probe && state_->initial_url.find("://music.youtube.com/") != std::string::npos ? 120000 : state_->sidebar_peek_probe ? sidebar_probe_timeout : proxy_auth_probe ? 37000 : state_->split_probe ? 105000 : state_->downloads_probe ? 60000 : state_->google_integrations_probe || state_->live_folders_probe || state_->organization_probe || state_->browsing_probe || state_->lifecycle_probe || state_->downloads_probe || state_->fullscreen_probe || state_->site_probe || !state_->history_probe.empty() || state_->tab_actions_probe || state_->audible_probe || state_->web_audio_probe || state_->downloads_page_probe || state_->extension_popup_probe || !state_->protocols_probe.empty() || state_->close_motion_probe || state_->sidebar_perf_probe || state_->pip_probe || state_->split_probe || state_->capture_mute_probe || state_->theme_probe || state_->spaces_probe || !state_->ua_brand_probe.empty() || state_->boost_probe || state_->menu_probe || state_->private_probe || state_->little_probe || state_->pin_probe || !state_->import_probe.empty() || state_->link_headers_tabmenu || state_->link_headers_inspect || state_->link_headers_transfer || state_->link_headers_cycles || (state_->link_headers_probe && state_->initial_url.ends_with("/set?peek-tab")) || state_->passwords_probe || state_->link_headers_discard || state_->link_headers_unload ? 30000 : 15000);
       if (state_->input_probe) red::ObserveNativeInput(state_);
       if (!state_->import_probe.empty()) CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak) {
         if (auto s = weak.lock()) red::RunImportProbe(s);
@@ -257,6 +261,10 @@ class WindowDelegate final : public CefWindowDelegate {
     // their isolated window. Keep the normal foreground checks intact.
     if(state_->palette_probe&&!state_->palette_checks&&state_->theme_phase<5){
       ++state_->theme_phase;CefPostDelayedTask(TID_UI,base::BindOnce(&WindowDelegate::FinishProbe,CefRefPtr<WindowDelegate>(this)),15000);return;
+    }
+    // The watch experiment ends when its pages are read; the runner bounds the whole time.
+    if (state_->watch_probe && !state_->watch_done) {
+      CefPostDelayedTask(TID_UI, base::BindOnce(&WindowDelegate::FinishProbe, CefRefPtr<WindowDelegate>(this)), 1000); return;
     }
     const auto shell = shell_->GetBounds();
     const auto content = state_->workspace_mode ? WorkspaceBounds(state_->window) :
@@ -318,7 +326,7 @@ class WindowDelegate final : public CefWindowDelegate {
         (!state_->palette_probe || state_->palette_checks) &&
         (!state_->spaces_probe || state_->spaces_done) &&
         (state_->ua_brand_probe.empty() || state_->ua_brand_done) &&
-        (!state_->boost_probe || state_->boost_done) && (!state_->reader_probe || state_->reader_done) && (!state_->easel_probe || state_->easel_done) && (state_->easel_board_probe.empty() || state_->easel_board_done) && (!state_->menu_probe || state_->menu_done) &&
+        (!state_->boost_probe || state_->boost_done) && (!state_->reader_probe || state_->reader_done) && (!state_->easel_probe || state_->easel_done) && (!state_->watch_probe || state_->watch_done) && (state_->easel_board_probe.empty() || state_->easel_board_done) && (!state_->menu_probe || state_->menu_done) &&
         (!state_->private_probe || state_->private_done) && (!state_->little_probe || state_->little_done) &&
         (!state_->pin_probe || state_->pin_done) &&
         (!state_->link_headers_probe || state_->link_headers_done) &&
@@ -615,6 +623,9 @@ bool TransferPage(const std::shared_ptr<State>& from, const std::shared_ptr<Stat
     if (from->content && from->content->IsSame(page)) from->content = nullptr;
     const HWND handle = page->GetHost()->GetWindowHandle();
     ShowWindow(handle, SW_HIDE);
+    // The source window switched to another tab a moment ago and blocked this page's input for that
+    // transition (BlockPresentationInput); it has forgotten the page now, so nothing would undo it.
+    EnableWindow(handle, TRUE);
     SetParent(handle, to->window->GetWindowHandle());
     RetargetPageClient(page_id, to, node);
     to->browsers[page_id] = page;

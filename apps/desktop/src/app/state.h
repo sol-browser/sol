@@ -271,6 +271,7 @@ struct State {
   int easel_board_phase = 0;
   bool easel_board_done = false;
   bool easel_probe = false, easel_done = false;  // --probe-easel (experiments/easel_probe.cpp).
+  bool watch_probe = false, watch_done = false;  // --probe-watch (experiments/watch_probe.cpp).
   // --probe-reader (experiments/reader_probe.cpp).
   bool reader_probe = false, reader_done = false, reader_busy = false;
   int reader_index = -1, reader_generation = 0;

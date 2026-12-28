@@ -281,6 +281,7 @@ class EmbeddedContent {
   // Panes of a split being left: kept in place until the next page has painted.
   std::set<int> split_leaving_;
   std::set<int> pip_holds_;
+  std::map<int, unsigned long long> created_ms_;  // When each page's window appeared (BlocksPageActivation).
   int leaving_id_ = -1;  // The page Activate switched away from (automatic PiP).
   unsigned long long left_ms_ = 0;  // When it was left, or its transition ended.
   void HidePage(int id, HWND handle);

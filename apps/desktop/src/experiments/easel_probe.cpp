@@ -291,6 +291,8 @@ void Live(const std::shared_ptr<State>& state) {
 }
 }  // namespace
 
+double ProbePrivateMiB() { return PrivateMiB(); }
+
 void OnEaselProbeLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page, const std::string& url) {
   if (!state->easel_probe || state->easel_done || run || !url.starts_with("http")) return;
 #if RED_CEF_NAVIGATION_STATE
