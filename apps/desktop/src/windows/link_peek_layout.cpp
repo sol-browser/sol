@@ -88,7 +88,7 @@ CefRect EmbeddedContent::LinkPeekCard() const {
 }
 CefRect EmbeddedContent::LinkPeekViewport() const { return IsFullscreenPage(link_peek_id_) ? FullClientBounds() : LinkPeekCard(); }
 void EmbeddedContent::SetLinkPeek(int id,bool resume) {
-  if (id != link_peek_id_) HideLinkStatus();
+  if (id != link_peek_id_) { ClearToolbarHint(); HideLinkStatus(); }
   const auto state=state_.lock(); if (!state || !state->window) return;
   const bool fresh=!HasLinkPeek();
   if (fresh) {

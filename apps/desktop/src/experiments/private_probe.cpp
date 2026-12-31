@@ -3,6 +3,7 @@
 #include "history/history_service.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
+#include "windows/command_bar.h"
 #include "workspace/controller.h"
 namespace red {
 namespace {
@@ -31,8 +32,13 @@ void OnPrivateProbeLoad(const std::shared_ptr<State>& state, const std::string& 
     auto details = CefDictionaryValue::Create(); details->SetBool("private_context", state->web_context != nullptr);
     details->SetBool("isolated", state->web_context && !state->web_context->IsSharingWith(CefRequestContext::GetGlobalContext()));
     prober->Record("private_loaded", details);
+    // The same search text in both windows: only the normal one may ask for suggestions.
+    for (const auto& window : {state, prober})
+      if (window->command_bar) window->command_bar->ProbeSuggestionQuery(prober, "weather tomorrow");
     // Back in the normal window: its request shows whether the private cookie leaked.
-    prober->workspace->OpenLink(origin + "/check", true);
+    CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, std::string address) {
+      if (const auto prober = weak.lock()) prober->workspace->OpenLink(address, true);
+    }, std::weak_ptr<State>(prober), origin + "/check"), 800);
     return;
   }
   if (state != prober) return;

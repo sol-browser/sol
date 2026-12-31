@@ -48,15 +48,30 @@ bool PointerOverSidebar(const State& state, CefRefPtr<CefBrowser> source) {
   const int width = SidebarWidth(state.sidebar_width, state.window->GetClientAreaBoundsInScreen().width);
   return cursor.x < std::lround(width * scale) && cursor.y >= std::lround(WorkspaceTop(state.sidebar_address) * scale);
 }
-// The pointer is over |source|'s own window (not the page, a popup or another
-// app). The page is not a child of the chrome's widget, so a hit there is not.
-bool PointerOverDocument(CefRefPtr<CefBrowser> source) {
+}  // namespace
+
+bool PointerOverDocument(const State& state, CefRefPtr<CefBrowser> source, POINT& cursor) {
   const auto widget = source ? source->GetHost()->GetWindowHandle() : nullptr;
-  POINT cursor{};
   if (!widget || !GetCursorPos(&cursor)) return false;
   const HWND hit = WindowFromPoint(cursor);
-  return hit == widget || IsChild(widget, hit);
+  if (hit == widget) return true;
+  if (!IsChild(widget, hit)) return false;
+  // The shell can report the root HWND. A native page can then also be
+  // its child, including a non-focused pane in Split View.
+  if (source->GetIdentifier() != state.shell_id.load()) return true;
+  const auto page_hit = [hit](CefRefPtr<CefBrowser> page) {
+    const HWND hwnd = page->GetHost()->GetWindowHandle();
+    return hwnd && (hit == hwnd || IsChild(hwnd, hit));
+  };
+  if (state.content && page_hit(state.content)) return false;
+  if (state.embedded && state.embedded->HasSplit()) {
+    for (const auto& [id, browser] : state.browsers)
+      if (state.embedded->IsSplitPage(id) && page_hit(browser)) return false;
+  }
+  return true;
 }
+
+namespace {
 // x/y/width/height (DIP in |source|, the docked or floating sidebar) as root client DIP.
 // False when they are not numbers inside that sidebar document.
 bool SidebarAnchor(const State& s, CefRefPtr<CefBrowser> source, CefRefPtr<CefDictionaryValue> d, int max_width, int max_height, CefRect& out) {
@@ -139,8 +154,10 @@ bool HandleSidebarAction(const std::shared_ptr<State>& s,CefRefPtr<CefBrowser> s
   if (method == "workspace.pointerGuard") {
     if (!s || !s->workspace || persistent || d->GetSize() != 1) { cb->Failure(400, "Invalid pointer guard request"); return true; }
     const bool held = ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000) != 0;
-    const bool over = held || PointerOverDocument(source);
+    POINT cursor{};
+    const bool over = held || PointerOverDocument(*s, source, cursor);
     if (!over && source) {
+      if (s->embedded && source->GetIdentifier() == s->shell_id.load()) s->embedded->ClearToolbarHint();
       CefMouseEvent away;
       away.x = -1; away.y = -1;
       source->GetHost()->SendMouseMoveEvent(away, true);

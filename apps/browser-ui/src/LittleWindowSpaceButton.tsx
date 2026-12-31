@@ -28,12 +28,12 @@ export function LittleWindowSpaceButton({ littleWindow, ready, command }: Props)
   }
 
   return <div className="little-space-actions" role="group" aria-label={t('little.group')}>
-    <button type="button" className="icon-button little-space-button" aria-label={label} title={label}
+    <button type="button" className="icon-button little-space-button" aria-label={label}
       disabled={!canSend} onClick={() => void openInSpace()}>
       {destination ? intl.formatMessage(messageDescriptor('little.open'), { name: <strong>{destination.name}</strong> }) : label}
     </button>
     <button type="button" className="icon-button little-space-picker" aria-label={t('little.other')} aria-haspopup="menu"
-      title={t('little.other')} disabled={!canSend} onClick={event => {
+      disabled={!canSend} onClick={event => {
         const { x, y, width, height } = event.currentTarget.getBoundingClientRect();
         void command({ method: 'menu.littleSpaces', x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) });
       }}>

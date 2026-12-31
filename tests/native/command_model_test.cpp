@@ -170,6 +170,17 @@ bool EdgeCases() {
   if (std::ranges::none_of(developer_actions(), [](const auto& row) { return row.target == "developerSite"; })) return false;
   command_context->SetBool("privateWindow", true);
   if (std::ranges::any_of(developer_actions(), [](const auto& row) { return row.target == "developerSite"; })) return false;
+  // A private window never asks for or shows Google's completions, whatever the setting says.
+  command_context->SetBool("searchSuggestions", true);
+  const std::string completions[] = {"weather tomorrow morning"};
+  const auto completion_shown = [&] {
+    const auto snapshot = ReadCommandSnapshot(command_context);
+    const auto rows = CommandRows(snapshot, "weather tomorrow", true, "", {}, completions);
+    return snapshot.suggestions || std::ranges::any_of(rows, [&](const auto& row) { return row.title.starts_with(completions[0]); });
+  };
+  if (completion_shown()) return false;
+  command_context->SetBool("privateWindow", false);
+  if (!completion_shown()) return false;
 
   const auto address = ResolveCommandInput("https://[2001:db8::1]:443/a");
   if (!address || address->url != "https://[2001:db8::1]/a") return false;

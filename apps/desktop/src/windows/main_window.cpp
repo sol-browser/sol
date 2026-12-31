@@ -359,6 +359,7 @@ class WindowDelegate final : public CefWindowDelegate {
     if (shell_ && shell_->GetBrowser()) capture_ = red::CaptureShell(shell_->GetBrowser(), state_->evidence_directory / "shell.png");
   }
   bool CanClose(CefRefPtr<CefWindow>) override {
+    if (state_->embedded) state_->embedded->ClearToolbarHint();
     if (state_->window_close) return state_->window_close->CanClose();
     bool ready = true;
     // Check each browser even if one isn't ready; never force-close renderers.
@@ -370,6 +371,7 @@ class WindowDelegate final : public CefWindowDelegate {
   }
   CefSize GetMinimumSize(CefRefPtr<CefView>) override { return state_->little_window ? CefSize(390, 290) : CefSize(700, 420); }
   void OnWindowBoundsChanged(CefRefPtr<CefWindow> window, const CefRect&) override {
+    if (state_->embedded) state_->embedded->ClearToolbarHint();
     // Minimized, the client area is empty: laying out would shrink the pages
     // (to 14x14), and restoring would make them repaint from scratch, showing
     // a gray flash (e.g. a playing video). Keep everything as it is.
@@ -414,6 +416,7 @@ class WindowDelegate final : public CefWindowDelegate {
     TraceGeometry(started, notify_ended.QuadPart - notify_started.QuadPart, changed, notify_page, layouts);
   }
   void OnWindowActivationChanged(CefRefPtr<CefWindow>, bool active) override {
+    if (!active && state_->embedded) state_->embedded->ClearToolbarHint();
     if (state_->probe) {
       auto details = CefDictionaryValue::Create(); details->SetBool("active", active);
       details->SetBool("private", state_->private_window); state_->Record("window_activation", details);
@@ -449,6 +452,7 @@ class WindowDelegate final : public CefWindowDelegate {
     RestoreContentStack(state_);
   }
   void OnWindowFullscreenTransition(CefRefPtr<CefWindow> window, bool) override {
+    if (state_->embedded) state_->embedded->ClearToolbarHint();
     client_geometry_.reset();
     if (state_->workspace_mode) red::ApplyWindowCorners(window);
   }

@@ -141,6 +141,7 @@ void EmbeddedContent::Relayout() {
 }
 void EmbeddedContent::SetModalShade(bool visible) {
   if (!visible) { corners_.HideModalShade(); return; }
+  ClearToolbarHint();
   if (const auto state = state_.lock(); state && state->window)
     corners_.ShowModalShade(state->window->GetWindowHandle());
 }
@@ -437,6 +438,7 @@ void EmbeddedContent::SetFullscreen(CefRefPtr<CefBrowser> browser, bool fullscre
   state->Record("page_fullscreen", data);
 }
 void EmbeddedContent::ApplyFullscreenWindow(bool was_fullscreen) {
+  ClearToolbarHint();
   HideLinkStatus();
   auto state = state_.lock(); if (!state || !state->window) return;
   const bool fullscreen = IsFullscreen();
@@ -495,6 +497,7 @@ void EmbeddedContent::NotifyFullscreenExit(const State& state) {
   Notify("fullscreen", CefString(std::string(before)).ToWString(), {L"Esc"}, CefString(std::string(after)).ToWString());
 }
 bool EmbeddedContent::ShowTabSwitcher(const std::vector<PageCorners::SwitcherCard>& cards, int selected) {
+  ClearToolbarHint();
   const auto state = state_.lock();
   if (!state || !state->window) return false;
   // The page area, also when it shows no page (an empty tab); the whole window in full screen.
@@ -730,7 +733,7 @@ void EmbeddedContent::OnCreated(CefRefPtr<CefBrowser> browser) {
 void EmbeddedContent::Activate(CefRefPtr<CefBrowser> browser, bool cold) {
   auto state = state_.lock();
   if (!state || !browsers_.contains(browser->GetIdentifier())) return;
-  if (state->content != browser) HideLinkStatus();
+  if (state->content != browser) { ClearToolbarHint(); HideLinkStatus(); }
   if (HasLinkPeek()) { LayoutLinkPeek(); return; }
   if (state->content != browser) {
     leaving_id_ = state->content ? state->content->GetIdentifier() : -1;
@@ -891,6 +894,7 @@ void EmbeddedContent::OnClosed(int id) {
   UpdateCorners();
 }
 void EmbeddedContent::HideAll() {
+  ClearToolbarHint();
   HideLinkStatus();
   if (HasLinkPeek()) ClearLinkPeek();
   FinishPresentation(presentation_generation_, false);

@@ -131,11 +131,14 @@ def main():
         checks = {
             'shell': json.loads((directory / 'summary.json').read_text())['passed'],
             'toolbar': first.get('height') == 40 and first.get('url') == origin + '/source',
+            'no_address_tooltip': all(shell.get(phase, {}).get('addressTooltip') == ''
+                                      for phase in ('initial', 'history', 'edited')),
             'standard_address': all(shell.get(phase, {}).get('compact') == '127.0.0.1'
                                     and shell[phase]['duplicates'] is False
                                     for phase in ('initial', 'history', 'edited', 'disabled')),
             'tab_label': first.get('label') == host,
             'tools': first.get('tools') == ['site', 'copy', 'portrait', 'capture', 'console', 'network', 'inspect'],
+            'no_native_tool_titles': first.get('toolTitles') is False,
             'native_inset': abs(first.get('bottom', 0) - top) <= 1 and all(g['bounds'] for g in geometry.values()),
             'history': shell.get('history', {}).get('url') == origin + '/tools?q=1#hello',
             'edit': shell.get('edited', {}).get('url') == origin + '/edited?q=1#hello',

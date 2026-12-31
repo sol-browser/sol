@@ -6,6 +6,7 @@
 #include <string_view>
 #include "app/state.h"
 #include "windows/page_corners.h"
+#include "windows/toolbar_hint.h"
 #include "windows/popup_animation_host.h"
 #include "workspace/split_layout.h"
 
@@ -112,6 +113,9 @@ class EmbeddedContent {
   void RaiseActive();
   void SetLinkStatus(CefRefPtr<CefBrowser> browser, const CefString& value);
   void HideLinkStatus();
+  void ClearToolbarHint();
+  // Only the authenticated main shell calls this. Negative results reject invalid requests.
+  int ToolbarHintQuery(CefRefPtr<CefBrowser> shell, CefRefPtr<CefDictionaryValue> data);
   void QueueRaise();
   bool AllContained() const;
   bool HasSingleVisibleActive() const;
@@ -244,6 +248,7 @@ class EmbeddedContent {
   int split_focused_ = -1;
   std::set<int> split_crashed_;
   PageCorners corners_;
+  ToolbarHintToken toolbar_hint_;
   bool link_status_available_ = false;
   int link_status_browser_ = -1;
   std::wstring link_status_text_;

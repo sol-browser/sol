@@ -46,6 +46,9 @@ class PageCorners {
   bool ShowLinkStatus(HWND parent, const RECT& area, float scale,
                       const std::wstring& text, const Theme& theme);
   void HideLinkStatus();
+  bool ShowToolbarHint(HWND parent, const RECT& anchor, float scale, const std::wstring& text,
+                       bool information, const Theme& theme, bool dark, RECT& bounds);
+  void HideToolbarHint();
   bool link_status_visible() const { return link_status_visible_; }
   RECT link_status_bounds() const { return link_status_bounds_; }
   RECT link_status_area() const { return link_status_area_; }
@@ -163,6 +166,7 @@ class PageCorners {
   int radius_ = 0;
   bool failed_ = false, visible_ = false;
   Microsoft::WRL::ComPtr<IDCompositionVisual> link_status_;
+  Microsoft::WRL::ComPtr<IDCompositionVisual> toolbar_hint_;
   Microsoft::WRL::ComPtr<IDCompositionSurface> link_status_surface_;
   Microsoft::WRL::ComPtr<IDCompositionEffectGroup> link_status_opacity_;
   std::wstring link_status_text_;

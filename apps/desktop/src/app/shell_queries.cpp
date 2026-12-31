@@ -79,6 +79,13 @@ bool Client::OnQuery(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
     auto method = dict->GetString("method").ToString();
     if (request.length() > 8192 && method != "library.saveRoutes") { callback->Failure(413, "Request too large"); return true; }
     // A passive tooltip check must not raise the native page stack.
+    if (method == "toolbar.hint") {
+      const int result = !persistent && state_->workspace && state_->embedded
+          ? state_->embedded->ToolbarHintQuery(browser, dict) : -1;
+      if (result < 0) callback->Failure(400, "Invalid toolbar hint");
+      else callback->Success(std::to_string(result));
+      return true;
+    }
     if (method == "workspace.sidebarHovered" || method == "workspace.pointerGuard")
       return red::HandleSidebarAction(state_, browser, method, dict, persistent, callback);
     // Passive as well (sent after layout changes): it must not raise the native page stack.

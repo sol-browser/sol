@@ -655,6 +655,7 @@ void PanelPopup::Toggle(const std::string& kind, const CefRect& anchor, int auto
   DropDraftTheme();
   if (kind != "selectionTranslation") selection_ = {};
   kind_ = kind; anchor_ = anchor; ++request_; open_ = true;
+  if (s->embedded) s->embedded->ClearToolbarHint();
   site_blocker_ = nullptr;
   if (kind == "site") ReadSiteBlocker();
   opened_ms_ = GetTickCount64();

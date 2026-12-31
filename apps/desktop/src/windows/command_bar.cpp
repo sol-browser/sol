@@ -1,4 +1,5 @@
 #include "windows/command_bar.h"
+#include "windows/embedded_content.h"
 #include "windows/developer_mode.h"
 #include "app/preferences.h"
 #include "app/session.h"
@@ -158,6 +159,7 @@ void CommandBar::Open(bool new_tab, std::optional<CefRect> anchor) {
   source_id_ = snapshot->GetString("activeId");
   source_url_ = snapshot->GetString("url");
   snapshot_ = ReadCommandSnapshot(snapshot);
+  if (state->embedded) state->embedded->ClearToolbarHint();
   open_ = true;
   gesture_pending_ = composing_ = actions_ = suppress_space_ = false;
   scroll_ = 0;
@@ -383,7 +385,7 @@ void CommandBar::QueryChanged(bool allow_inline) {
     if (!self || !self->open_ || self->query_ != query) return;
     const auto s = self->state_.lock();
     const auto prefs = s && s->session ? s->session->preferences : nullptr;
-    if (!s) return;
+    if (!s || s->private_window) return;
     if (s->probe) { s->Record("command_suggestion_query"); return; }
     if (!prefs || !prefs->error().empty() || prefs->Get().search_engine != "google" || !prefs->Get().search_suggestions) return;
     if (!self->suggestions_) self->suggestions_ = std::make_shared<SearchSuggestions>();

@@ -299,4 +299,6 @@ Sol is licensed under the [Mozilla Public License 2.0](LICENSE).
 Changes to MPL-covered files must remain available under the MPL.
 Third-party components retain their [own licenses](THIRD_PARTY.md).
 
+What Sol stores and what it connects to is in the [privacy policy](PRIVACY.md).
+
 Sol is an independent project, not affiliated with The Browser Company.

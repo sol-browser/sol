@@ -416,6 +416,8 @@ void StartDevToolsProbe(const std::shared_ptr<State>& state, CefRefPtr<CefBrowse
       Evaluate(Shell(s), "(() => {const bar=document.querySelector('.developer-toolbar'),field=bar?.querySelector('input');"
           "const address=document.querySelector('.address-trigger');"
           "return {red_devtools_probe:true,kind:'shell',phase:'" + phase + "',url:field?.value,label:document.querySelector('.developer-tab-label small')?.textContent,"
+          "addressTooltip:field?.closest('[title]')?.title ?? '',"
+          "toolTitles:!!document.querySelector('.developer-toolbar [data-tool][title]'),"
           "compact:address?.textContent.trim(),duplicates:!!document.querySelector('.address-dev,[data-action=devtools],.address-trigger[data-development]'),"
           "height:bar?.offsetHeight,bottom:bar?.getBoundingClientRect().bottom*devicePixelRatio,"
           "tools:[...document.querySelectorAll('[data-tool]')].map(b=>b.dataset.tool)}})()");

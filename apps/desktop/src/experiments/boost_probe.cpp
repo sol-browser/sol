@@ -5,6 +5,7 @@
 #include "include/wrapper/cef_closure_task.h"
 #include "app/session.h"
 #include "site/boost_store.h"
+#include "trust_policy.h"
 #include "windows/boosts.h"
 #include "windows/image_scale.h"
 #include <windows.h>
@@ -70,6 +71,23 @@ void Click(CefRefPtr<CefBrowser> page, int x, int y) {
     page->GetHost()->ExecuteDevToolsMethod(0, "Input.dispatchMouseEvent", params);
   }
 }
+// Start the mode in the real editor, then click a number inside the page's closed shadow root.
+void ClickPickNumber(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page,
+                     std::string mode, int number, int delay) {
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<State> weak, std::string mode) {
+    const auto state = weak.lock();
+    if (!state) return;
+    const auto editor = state->browsers.find(state->boost_id.load());
+    if (editor == state->browsers.end()) return;
+    const auto frame = editor->second->GetMainFrame();
+    if (frame && IsBoostUi(editor->first, state->boost_id, frame->IsMain(), frame->GetURL().ToString()))
+      frame->ExecuteJavaScript("document.querySelector('button[data-mode=" + mode + "]')?.click()", frame->GetURL(), 0);
+  }, std::weak_ptr<State>(state), std::move(mode)), delay);
+  CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefBrowser> page, int number) {
+    const auto view = CefBrowserView::GetForBrowser(page);
+    if (view) Click(page, 27 + 36 * (number - 1), view->GetSize().height - 25);
+  }, page, number), delay + 600);
+}
 void PickLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page) {
   if (state->boost_phase) return;
   state->boost_phase = 1;
@@ -97,9 +115,12 @@ void PickLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page) {
         PlayBoostScatter(*state->session, page->GetIdentifier(), BoostScatterScript(*state->boost_scatter));
       }
       std::string error; red::Boost boost; boost.zaps = {selector};
-      state->boost_seen["saved"] = std::to_string(state->session->boosts->Put("localhost", BoostEntry{state->session->boosts->NewId(), "", boost}, true, error));
+      boost.focus = {"h1", selector}; boost.focus_labels = {"Heading", "Ad"};
+      const auto id = state->session->boosts->NewId();
+      state->boost_seen["saved"] = std::to_string(state->session->boosts->Put("localhost", BoostEntry{id, "", boost}, true, error));
       RefreshBoosts(*state->session);
       StopBoostPick(*state->session, page->GetIdentifier());
+      ShowBoostEditor(state, page, id);
       // Mid-scatter: the overlay is up and the element already hidden by the Zap; after it: all gone.
       auto look = [](CefRefPtr<CefBrowser> page, const char* expression, int delay) {
         CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefBrowser> page, std::string expression) {
@@ -109,9 +130,16 @@ void PickLoad(const std::shared_ptr<State>& state, CefRefPtr<CefBrowser> page) {
       };
       look(page, "console.info('RED_BOOST:' + JSON.stringify({ path: 'scatter', top: true, overlay: !!document.querySelector('red-boost-scatter'),"
                  " ad: getComputedStyle(document.getElementById('ad')).display, calm: matchMedia('(prefers-reduced-motion: reduce)').matches }))", 350);
-      look(page, "console.info('RED_BOOST:' + (document.getElementById('ad').style.removeProperty('display'), JSON.stringify({ path: 'picked',"
+      look(page, "console.info('RED_BOOST:' + (document.getElementById('ad').style.removeProperty('display'), JSON.stringify({ path: 'hidden', top: true,"
                  " display: getComputedStyle(document.getElementById('ad')).display, h1: getComputedStyle(document.querySelector('h1')).display,"
                  " overlay: !!document.querySelector('red-boost-scatter') })))", 2600);
+      ClickPickNumber(state, page, "zap", 1, 2900);
+      look(page, "console.info('RED_BOOST:' + JSON.stringify({ path: 'unzap', top: true,"
+                 " display: getComputedStyle(document.getElementById('ad')).display }))", 4100);
+      ClickPickNumber(state, page, "focus", 2, 4400);
+      look(page, "console.info('RED_BOOST:' + JSON.stringify({ path: 'picked',"
+                 " display: getComputedStyle(document.getElementById('ad')).display, h1: getComputedStyle(document.querySelector('h1')).display,"
+                 " bar: !!document.querySelector('red-boost-picker') }))", 5600);
     };
     double box[4] = {}, view[2] = {};
     const auto numbers = [&](const char* name, double* out, size_t count) {

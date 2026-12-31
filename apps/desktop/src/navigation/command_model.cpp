@@ -184,9 +184,10 @@ CommandSnapshot ReadCommandSnapshot(CefRefPtr<CefDictionaryValue> value) {
   if (!value) return snapshot;
   snapshot.active = value->GetString("activeId");
   if (value->HasKey("searchEngine")) snapshot.engine = value->GetString("searchEngine");
-  snapshot.suggestions = !value->HasKey("searchSuggestions") || value->GetBool("searchSuggestions");
   snapshot.standalone = value->GetString("windowKind") == "standalone";
   snapshot.private_window = value->GetBool("privateWindow");
+  // Typed text in a private window never goes to Google for completions.
+  snapshot.suggestions = !snapshot.private_window && (!value->HasKey("searchSuggestions") || value->GetBool("searchSuggestions"));
   snapshot.closing = value->GetBool("windowClosing");
   snapshot.back = value->GetBool("canGoBack");
   snapshot.forward = value->GetBool("canGoForward");

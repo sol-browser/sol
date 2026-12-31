@@ -30,6 +30,7 @@ import { lifecycleProbe } from './lifecycle-probe';
 import { downloadsProbe } from './downloads-probe';
 import { installPerfProbe } from './perf-probe';
 import { useHoverGuard } from './hover-guard';
+import { installToolbarHints } from './toolbar-hints';
 import type { ShortcutAction } from '../../../packages/browser-contracts/src';
 import './style.css';
 import { applyBackdropTint, applyTheme } from './theme-apply';
@@ -147,6 +148,9 @@ function Shell() {
   useEffect(() => { if (snapshot?.probeMode) installPerfProbe(); }, [snapshot?.probeMode]);
   // Stuck :hover after the pointer crosses into the native page (hover-guard.ts).
   useHoverGuard(snapshot?.workspaceEnabled === true);
+  useEffect(() => {
+    if (snapshot?.workspaceEnabled) return installToolbarHints();
+  }, [snapshot?.workspaceEnabled, snapshot?.activeId, snapshot?.browserFullscreen, snapshot?.sidebarAddressBar]);
   useEffect(() => {
     if (!snapshot?.probeMode || probeStarted.current) return;
     if (snapshot.workspaceEnabled && (!snapshot.ready || snapshot.isLoading || !snapshot.nodes?.some(n => n.id === snapshot.activeId && n.live))) return;
@@ -333,7 +337,7 @@ function Shell() {
           <span className="brand-mark" title="Sol"><Icon name="logo" /></span>}
           {/* Private windows say so, with what private browsing does not hide in the tooltip. */}
           {snapshot?.privateWindow && <span className="private-badge" role="note"
-            title={t('toolbar.privateHint')}>
+            aria-description={t('toolbar.privateHint')}>
             <VenetianMask size={14} strokeWidth={2} aria-hidden="true" />{t('toolbar.private')}</span>}
           {workspace && <button className="icon-button sidebar-toggle" data-action="toggle-sidebar" type="button" aria-label={library ? t('library.close') : snapshot.sidebarVisible ? t('toolbar.hideSidebar') : t('toolbar.showSidebar')}
             aria-expanded={library || snapshot.sidebarVisible} aria-controls={library ? 'browser-library' : 'browser-sidebar'}

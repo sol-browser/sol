@@ -6,6 +6,7 @@
 #include "navigation/shortcuts.h"
 #include "windows/command_edit_scale.h"
 #include "workspace/controller.h"
+#include <algorithm>
 #include <cmath>
 
 namespace red {
@@ -19,6 +20,33 @@ void CommandBar::ProbeType(const std::string& text, bool insertion) {
   SetEdit(text, TextLength(text), -1);
   input_ = EditText();
   QueryChanged(insertion);
+}
+// Runs a typed search through this window's own query path without showing the bar, which needs the
+// foreground. Reports whether the text went on to Google: a normal probe window records its query
+// instead of sending it; a private window has no probe State of its own, so there it would be sent.
+void CommandBar::ProbeSuggestionQuery(const std::shared_ptr<State>& prober, const std::string& text) {
+  const auto state = state_.lock();
+  if (!prober || !prober->probe || !state || !state->window || !state->workspace || open_ ||
+      !Ensure(state->window->GetWindowHandle())) return;
+  snapshot_ = ReadCommandSnapshot(state->workspace->Snapshot());
+  new_tab_ = open_ = true;
+  SetEdit(text, TextLength(text), -1);
+  input_ = EditText();
+  QueryChanged(false);
+  CefPostDelayedTask(TID_UI, base::BindOnce([](std::weak_ptr<CommandBar> weak, std::weak_ptr<State> weak_prober, std::string text) {
+    const auto self = weak.lock();
+    const auto prober = weak_prober.lock();
+    const auto state = self ? self->state_.lock() : nullptr;
+    if (!state || !prober) return;
+    auto details = CefDictionaryValue::Create();
+    details->SetBool("private", state->private_window);
+    details->SetBool("typed", self->open_ && self->input_ == text);
+    details->SetBool("search_row", std::ranges::any_of(self->rows_, [](const auto& row) { return row.kind == CommandKind::Search; }));
+    details->SetBool("asked", self->suggestions_ != nullptr);
+    prober->Record("private_suggestions", details);
+    self->open_ = false;
+    ++self->query_;
+  }, weak_from_this(), std::weak_ptr<State>(prober), text), 500);
 }
 // The history reply for the current edit, as HistoryService::Suggest would deliver it.
 void CommandBar::ProbeHistory(std::vector<CommandVisit> visits) {

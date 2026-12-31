@@ -1,4 +1,5 @@
 #include "windows/menu_popup.h"
+#include "windows/embedded_content.h"
 #include "experiments/focus_probe.h"
 #include "windows/menu_placement.h"
 #include "windows/motion.h"
@@ -122,6 +123,7 @@ void MenuPopup::Open(Builder& builder, const CefPoint& at, const std::string& an
     if (dismissed) dismissed();
     return;
   }
+  if (s->embedded) s->embedded->ClearToolbarHint();
   if (s->probe && (s->menu_probe || s->tab_actions_probe || s->sidebar_peek_probe || s->organization_probe)) {
     const HWND target = native_return_to ? native_return_to : return_to ? return_to->GetWindowHandle() : s->window->GetWindowHandle();
     const HWND foreground = GetForegroundWindow();

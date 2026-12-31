@@ -31,6 +31,7 @@ class CommandBar : public std::enable_shared_from_this<CommandBar> {
   void ProbeLauncher(const std::shared_ptr<State>& prober, const std::string& url);
   void ProbeTextScale(const std::shared_ptr<State>& prober);
   void ProbeType(const std::string& text, bool insertion = false);
+  void ProbeSuggestionQuery(const std::shared_ptr<State>& prober, const std::string& text);
   void ProbeHistory(std::vector<CommandVisit> visits);
   bool ProbeKey(int key, bool shift = false, bool composing = false);
   std::span<const CommandRow> ProbeRows() const;

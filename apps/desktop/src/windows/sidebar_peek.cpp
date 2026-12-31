@@ -469,6 +469,7 @@ void SidebarPeek::Show() {
   if (!s || !s->window || !s->workspace || !enabled_ || open_ || pending_show_ || shutdown_ || Now() < retry_after_) return;
   if (s->workspace->WindowClosing() || s->window->IsMinimized() || FullscreenBlocksPeek(s)) return;
   pending_show_ = true;
+  if (s->embedded) s->embedded->ClearToolbarHint();
   Mark(s, "peek_show_requested", Now());
   if (!Ensure()) return;
   ConfigureHost();

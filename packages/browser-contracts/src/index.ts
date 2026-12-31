@@ -414,6 +414,13 @@ export type TreeMutation =
   | { method: 'space.edit'; id: string; title: string; icon: string }
   | { method: 'space.delete' | 'space.switch'; id: string }
   | { method: 'space.move'; id: string; position: number };
+// Passive shell-only queries. arm returns a positive token, show/hide return 0, never a snapshot.
+export type ToolbarHintRequest =
+  | { method: 'toolbar.hint'; action: 'arm' }
+  | { method: 'toolbar.hint'; action: 'show'; token: number; kind: 'button' | 'information'; text: string;
+      x: number; y: number; width: number; height: number }
+  | { method: 'toolbar.hint'; action: 'hide'; token: number };
+
 export type Command = { method: 'browser.getSnapshot' | 'navigation.back' | 'navigation.forward' | 'navigation.reload' | 'navigation.stop' | 'navigation.copyLink' | 'navigation.resetZoom' | 'workspace.openDroppedFiles' | 'settings.openProfiles' }
   | { method: 'translation.accept'; id: number }
   | { method: 'probe.translationPanel'; action: 'options' | 'choose' | 'english' | 'original' | 'undo' | 'never' | 'excluded' |

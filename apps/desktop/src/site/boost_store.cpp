@@ -168,7 +168,7 @@ Object.assign(pk.style,{display:'block',left:r.left+'px',top:r.top+'px',width:r.
 P.forEach(([s,l],i)=>{const b=document.createElement('button');b.className='num';b.textContent=String(i+1);
 b.title=(B.unpick||'Remove')+(l?' \u00b7 '+l:'');b.setAttribute('aria-label',b.title);
 b.onmouseenter=b.onfocus=()=>{b.textContent='\u00d7';peek(s)};b.onmouseleave=b.onblur=()=>{b.textContent=String(i+1);unpeek()};
-b.onclick=()=>{unpeek();send({unpick:s})};list.append(b)});
+b.onclick=()=>{unpeek();send({mode:M,selector:s,unpick:true})};list.append(b)});
 help.textContent=P.length?(B.remove||''):(B.add||'');bar.classList.toggle('empty',!P.length);list.append(help);
 done.onclick=()=>{unpeek();send({cancel:true});stop()};bar.append(list,done);
 root.append(box,pk,tag,bar);(document.body||document.documentElement).append(host);

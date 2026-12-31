@@ -1,5 +1,6 @@
 import { request, type Command, type Snapshot, type TreeMutation } from './bridge';
 import { authoredIcons } from './Icon';
+import { toolbarHintTargets } from './toolbar-hints';
 import { SIDEBAR_MIN_WIDTH } from './sidebar-model';
 
 export async function ipcProbe() {
@@ -15,6 +16,9 @@ export async function ipcProbe() {
   ];
   const initial = await request({ method: 'browser.getSnapshot' });
   if (initial.workspaceEnabled) cases.push(
+    [{ method: 'toolbar.hint', action: 'arm', text: 'unexpected' }, 400],
+    [{ method: 'toolbar.hint', action: 'hide', token: 0 }, 400],
+    [{ method: 'toolbar.hint', action: 'show', token: 1 }, 400],
     [{ method: 'workspace.contextMenu', id: 'invalid', x: 10, y: 40 }, 400],
     [{ method: 'workspace.contextMenu', id: initial.activeId, x: -1, y: 40 }, 400],
     [{ method: 'workspace.contextMenu', id: initial.activeId, x: 900, y: 40 }, 400],
@@ -366,7 +370,9 @@ export async function workspaceProbe() {
     for (const button of document.querySelectorAll<HTMLButtonElement>('.topbar button')) {
       const label = button.getAttribute('aria-label') ?? (button.matches('.notice-dismiss') ? button.textContent : '');
       if (!label?.trim() || button.closest('[title]') || button.querySelector('[title]'))
-        throw new Error(`Toolbar button needs an accessible name and no hover tooltip: ${button.className}`);
+        throw new Error(`Toolbar button needs an accessible name and no native title: ${button.className}`);
+      if (button.matches(toolbarHintTargets) === button.matches('.address-trigger, .notice-dismiss'))
+        throw new Error(`Incorrect toolbar hint target: ${button.className}`);
     }
     const header = document.querySelector<HTMLElement>('.topbar')!.getBoundingClientRect();
     if (header.height !== 31 || slot.top !== header.bottom || area.y !== 31)

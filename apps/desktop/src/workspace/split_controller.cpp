@@ -255,6 +255,7 @@ void WorkspaceController::OnPageFocused(CefRefPtr<CefBrowser> browser) {
   const auto binding = browser_nodes_.find(browser->GetIdentifier());
   if (!state || !state->embedded || !split || binding == browser_nodes_.end() || tree_.active_id == binding->second ||
       !split->Contains(binding->second) || !IsWindowVisible(browser->GetHost()->GetWindowHandle())) return;
+  if (state->embedded) state->embedded->ClearToolbarHint();
   tree_.active_id = binding->second; state->content = browser;
   state->ui_editing = false; state->keyboard_target = browser->GetIdentifier();
 #if CEF_API_ADDED(CEF_EXPERIMENTAL)

@@ -227,6 +227,7 @@ SET_LIBRARY_TARGET_PROPERTIES(${CEF_TARGET})
 target_compile_options(${CEF_TARGET} PRIVATE /W4 /utf-8)
 target_sources(${CEF_TARGET} PRIVATE src/windows/page_transition.cpp src/windows/page_presentation.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/windows/page_link_status.cpp src/windows/link_status.cpp)
+target_sources(${CEF_TARGET} PRIVATE src/windows/toolbar_hint.cpp src/windows/page_toolbar_hint.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/experiments/page_load_trace.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/experiments/platform_codecs_probe.cpp)
 target_sources(${CEF_TARGET} PRIVATE src/experiments/devtools_probe.cpp)
@@ -521,6 +522,19 @@ add_executable(link_status_text_test "${CMAKE_SOURCE_DIR}/tests/native/link_stat
 target_include_directories(link_status_text_test PRIVATE src)
 target_compile_options(link_status_text_test PRIVATE /W4 /WX /utf-8 /EHsc)
 add_test(NAME link_status_text COMMAND link_status_text_test)
+add_executable(toolbar_hint_test "${CMAKE_SOURCE_DIR}/tests/native/toolbar_hint_test.cpp")
+target_include_directories(toolbar_hint_test PRIVATE src)
+target_compile_options(toolbar_hint_test PRIVATE /W4 /WX /utf-8 /EHsc)
+add_test(NAME toolbar_hint COMMAND toolbar_hint_test)
+add_executable(toolbar_hint_render_test "${CMAKE_SOURCE_DIR}/tests/native/toolbar_hint_render_test.cpp"
+  src/windows/page_toolbar_hint.cpp src/windows/page_corners.cpp src/windows/graphics_device.cpp
+  src/windows/sidebar_shadow.cpp src/windows/link_peek_scene.cpp src/app/theme.cpp)
+target_include_directories(toolbar_hint_render_test PRIVATE src)
+target_compile_definitions(toolbar_hint_render_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(toolbar_hint_render_test PRIVATE /utf-8 /EHsc)
+target_link_libraries(toolbar_hint_render_test PRIVATE advapi32 dwmapi dcomp d3d11 d2d1 dwrite dxgi dxguid windowscodecs)
+add_test(NAME toolbar_hint_render COMMAND toolbar_hint_render_test)
+set_tests_properties(toolbar_hint_render PROPERTIES SKIP_RETURN_CODE 77)
 
 target_sources(${CEF_TARGET} PRIVATE src/experiments/passwords_probe.cpp)
 

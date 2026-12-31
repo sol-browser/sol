@@ -297,20 +297,22 @@ void BoostWindow::Picked(CefRefPtr<CefDictionaryValue> pick) {
   const auto state = state_.lock();
   if (!state || !state->session || !state->session->boosts) return;
   if (pick->GetBool("cancel")) { StopPick(); return; }
+  const auto selector = pick->GetString("selector").ToString();
+  if (!ValidBoostSelector(selector)) return;
   // A number in the picker's bar: that pick goes back.
-  if (pick->GetType("unpick") == VTYPE_STRING) {
-    const auto selector = pick->GetString("unpick").ToString();
+  if (pick->HasKey("unpick")) {
+    if (!pick->GetBool("unpick") || (picking_ != "zap" && picking_ != "focus")) return;
     Boost next = draft_;
     auto& list = picking_ == "focus" ? next.focus : next.zaps;
     auto& labels = picking_ == "focus" ? next.focus_labels : next.zap_labels;
+    const auto item = std::find(list.begin(), list.end(), selector);
+    if (item == list.end()) return;
     labels.resize(list.size());
-    for (size_t i = 0; i < list.size(); ++i)
-      if (list[i] == selector) { list.erase(list.begin() + i); labels.erase(labels.begin() + i); break; }
+    labels.erase(labels.begin() + (item - list.begin()));
+    list.erase(item);
     std::string error; Save(std::move(next), error); Resolve();
     return;
   }
-  const auto selector = pick->GetString("selector").ToString();
-  if (!ValidBoostSelector(selector)) return;
   // The code editor's picker: the selector goes to the editor, nothing is saved.
   if (picking_ == "css") { const auto pending = pending_pick_; StopBoostPick(*state->session, page_->GetIdentifier()); picking_.clear(); pending_pick_ = pending; Resolve(selector); return; }
   // The page's own words for the element (its text, aria-label...): shown in the editor's list only.

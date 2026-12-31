@@ -17,6 +17,18 @@ One short line that sums up the release. Optional; the website shows it as the h
 New things first, smaller fixes under "### Fixes". Describe the result for the user, not the code.
 -->
 
+## 0.19.2 — 2027-01-01
+
+Toolbar hints, and quieter private windows.
+
+- **Toolbar hints:** point at a toolbar button to see what it does.
+
+### Fixes
+
+- Private windows no longer send what you type in the command bar to Google
+  for search suggestions.
+- In a Boost's Zap and Focus, clicking a numbered button takes that pick back.
+
 ## 0.19.1 — 2026-12-28
 
 Fixes for tabs moved to a new window and for Link Peek.

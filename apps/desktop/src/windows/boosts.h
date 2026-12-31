@@ -31,7 +31,7 @@ void ForgetBoostPage(AppSession& session, int browser_id);
 bool BoostPageColors(const AppSession& session, const std::string& url, CefRefPtr<CefDictionaryValue> colors);
 // Element picker on one page ("zap", "focus" or "css"), its bar showing |text| (add, remove, done,
 // unpick: BoostPickerBar) and the picks set with SetBoostPickItems. |picked| receives each
-// pick ({mode, selector, label} or {cancel: true}) on the UI thread until StopBoostPick or the next
+// pick ({mode, selector, label}, {mode, selector, unpick: true} or {cancel: true}) on the UI thread until StopBoostPick or the next
 // StartBoostPick, which switches the mode. False when the page has no Boost slot.
 bool StartBoostPick(AppSession& session, int browser_id, const std::string& mode,
                     std::function<void(CefRefPtr<CefDictionaryValue>)> picked, std::vector<std::string> text = {});

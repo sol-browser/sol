@@ -91,7 +91,7 @@ struct BoostPickerBar {
 // Isolated-world element picker: "zap", "focus" or "css" (one pick for the code editor); an empty mode
 // stops a running picker. It runs in the top frame only (frames are picked as a whole, through their
 // container). Reports through the world's redBoostPick binding, as JSON: {"mode","selector","label"}
-// (a Zap also {"rect","view"} for its scatter), {"unpick": selector} (a number in the bar) or
+// (a Zap also {"rect","view"} for its scatter), {"mode","selector","unpick":true} (a number in the bar) or
 // {"cancel":true} (Escape, Done).
 std::string BoostPicker(const std::string& mode, const BoostPickerBar& bar = {});
 

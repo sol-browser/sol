@@ -93,7 +93,7 @@ bool PageCorners::ShowLinkStatus(HWND parent, const RECT& area, float scale,
   link_status_area_ = area;
   link_status_->SetOffsetX(static_cast<float>(x)); link_status_->SetOffsetY(static_cast<float>(y));
   if (FAILED(link_status_->SetContent(link_status_surface_.Get()))) return false;
-  // A reused label must appear above a subsequently created Peek scene too.
+  // With no reference, TRUE inserts the label below its siblings.
   if (opening) {
     root_->RemoveVisual(link_status_.Get());
     if (FAILED(root_->AddVisual(link_status_.Get(), TRUE, nullptr))) return false;

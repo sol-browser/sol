@@ -40,7 +40,7 @@ function Bar({ node, address, disabled, command, searchEngine }: Props & { addre
     return () => window.removeEventListener('blur', release);
   }, []);
   const button = (action: Tool, label: string, Glyph: LucideIcon) =>
-    <button type="button" aria-label={label} title={label} data-tool={action} disabled={disabled}
+    <button type="button" aria-label={label} data-tool={action} disabled={disabled}
       onClick={() => void command({ method: 'developer.action', id: node.id, action })}>
       <Glyph size={action === 'site' ? 18 : 16} strokeWidth={1.8} aria-hidden="true" />
     </button>;
@@ -49,7 +49,7 @@ function Bar({ node, address, disabled, command, searchEngine }: Props & { addre
     {button('site', t('toolbar.siteSettings'), CodeXml)}
     <input ref={field} aria-label={t('toolbar.address')} dir="ltr" type="text" spellCheck={false} autoComplete="off"
       readOnly={draft === undefined} value={draft ?? address} disabled={disabled} maxLength={4096}
-      aria-invalid={invalid} title={invalid ? t('developer.invalid') : address}
+      aria-invalid={invalid} title={invalid ? t('developer.invalid') : undefined}
       onClick={({ currentTarget: input }) => {
         if (draft === undefined && input.selectionStart === input.selectionEnd) { setDraft(address); input.select(); }
       }}

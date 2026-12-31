@@ -11,6 +11,7 @@
 #include "app/state.h"
 #include "downloads/download_manager.h"
 #include "experiments/audible_probe.h"
+#include "experiments/input_probe.h"
 #include "experiments/video_frames_probe.h"
 #include "experiments/boost_probe.h"
 #include "easels/easel_live.h"
@@ -410,6 +411,7 @@ void Client::OnDraggableRegionsChanged(CefRefPtr<CefBrowser> browser, CefRefPtr<
 
 bool Client::OnPreKeyEvent(CefRefPtr<CefBrowser> browser, const CefKeyEvent& event, CefEventHandle,
                     bool*) {
+    if (event.type == KEYEVENT_RAWKEYDOWN && state_->embedded) state_->embedded->ClearToolbarHint();
     if (!shell_ && !popup_ && !foreign_ && !internal_page_ && state_->content &&
         browser->GetIdentifier() == state_->content->GetIdentifier() && !event.focus_on_editable_field &&
         event.type == KEYEVENT_RAWKEYDOWN && event.windows_key_code == 'Z' && (event.modifiers & EVENTFLAG_CONTROL_DOWN) &&
@@ -781,6 +783,7 @@ bool Client::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>
 bool Client::OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
                       CefRefPtr<CefRequest> request, bool gesture, bool redirect) {
     router_->OnBeforeBrowse(browser, frame);
+    if (shell_ && frame->IsMain() && state_->embedded) state_->embedded->ClearToolbarHint();
     if (!shell_ && !popup_ && !foreign_ && !internal_page_ && frame->IsMain() && state_->tab_trace.is_open()) {
       auto metrics = CefDictionaryValue::Create(); metrics->SetInt("browser_id", browser->GetIdentifier());
       state_->Record("page_load_navigation", metrics);
@@ -846,6 +849,7 @@ bool Client::OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
 void Client::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser, TerminationStatus status,
       int error_code, const CefString&) {
     router_->OnRenderProcessTerminated(browser);
+    if (shell_ && state_->embedded) state_->embedded->ClearToolbarHint();
     // A dead renderer cannot report that its frames stopped playing.
     if (state_->audible_frames.erase(browser->GetIdentifier()) && state_->workspace) state_->workspace->Refresh();
     if (foreign_) return;
@@ -1229,7 +1233,12 @@ bool Client::OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severity_t 
       if (!popup_) state_->content_bridge_absent = true;
       state_->Record(popup_ ? "popup_bridge_absent" : "content_bridge_absent");
     }
+    if (state_->probe && state_->input_probe && shell_ && message.ToString().starts_with("RED_HINT:")) {
+      const auto value = CefParseJSON(message.ToString().substr(9), JSON_PARSER_RFC);
+      if (value && value->GetType() == VTYPE_DICTIONARY) state_->Record("toolbar_hint_targets", value->GetDictionary());
+    }
     if (state_->probe && shell_ && message == "RED_PROBE_IPC_REJECTIONS:pass") {
+      if (state_->input_probe) red::ProbeToolbarHints(browser, CefCommandLine::GetGlobalCommandLine()->GetSwitchValue("probe-input"));
       state_->ipc_rejections = true;
       state_->Record("ipc_rejections_pass");
     }
