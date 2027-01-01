@@ -24,10 +24,10 @@
 </p>
 
 <p align="center">
-  <a href="#a-place-for-every-part-of-your-day">Spaces</a>
-  &nbsp; · &nbsp; <a href="#up-to-four-pages-one-train-of-thought">Split View</a>
-  &nbsp; · &nbsp; <a href="#follow-the-link-keep-your-place">Link Peek</a>
-  &nbsp; · &nbsp; <a href="#everything-in-one-place">Library</a>
+  <a href="#-a-place-for-every-part-of-your-day">Spaces</a>
+  &nbsp; · &nbsp; <a href="#-up-to-four-pages-one-train-of-thought">Split View</a>
+  &nbsp; · &nbsp; <a href="#-follow-the-link-keep-your-place">Link Peek</a>
+  &nbsp; · &nbsp; <a href="#-everything-in-one-place">Library</a>
   &nbsp; · &nbsp; <a href="#from-arc-to-sol">Compare with Arc</a>
   &nbsp; · &nbsp; <a href="CHANGELOG.md">Changelog</a>
   &nbsp; · &nbsp; <a href="https://sol-browser.app">Website</a>
